@@ -183,9 +183,7 @@ pub fn style_preview(style: &Value, subtitles: bool) -> El {
             } else {
                 w.to_string()
             };
-            let c = if preset == "pop" {
-                high
-            } else if preset == "karaoke" && i == 1 {
+            let c = if preset == "pop" || (preset == "karaoke" && i == 1) {
                 high
             } else {
                 main
@@ -423,6 +421,9 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
 
 // ─── voz de ElevenLabs ───────────────────────────────────────────────────────
 
+/// Lo que hace un ajuste de voz: manda su trozo de `voice_settings` al reel.
+pub type VoiceApply = Arc<dyn Fn(&mut State, Value)>;
+
 /// Controles de ElevenLabs de una voz (la del narrador o la de un personaje). `apply` manda un trozo de `voice_settings`.
 pub fn voice_controls(
     s: &State,
@@ -430,7 +431,7 @@ pub fn voice_controls(
     vs: &Value,
     voice_id: Option<String>,
     hide_mode: bool,
-    apply: Arc<dyn Fn(&mut State, Value)>,
+    apply: VoiceApply,
 ) -> El {
     let d = &s.video.shown;
     let models = d.status["voice_models"]
@@ -482,7 +483,7 @@ pub fn voice_controls(
     }
     let pct = |v: f64| format!("{} %", (v * 100.0).round());
     let num = |k: &str, dflt: f64| vs[k].as_f64().unwrap_or(dflt);
-    let ap = |a: &Arc<dyn Fn(&mut State, Value)>, field: &'static str| {
+    let ap = |a: &VoiceApply, field: &'static str| {
         let a = a.clone();
         move |s: &mut State, v: f64| a(s, json!({field: v}))
     };

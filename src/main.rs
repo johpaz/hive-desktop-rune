@@ -7892,7 +7892,7 @@ mod ui_tests {
                 .set_origin(&format!("http://127.0.0.1:{port}"), None);
             let r = json!({"id": "r1", "title": "Con imágenes", "status": "draft", "brief": "x",
                 "characters": [{"id": "c1", "name": "Ana", "description": "", "face_artifact_id": "face1", "image_artifact_id": null}],
-                "scenes": [{"id": "a", "seconds": 4, "source": "clip", "prompt": "Ana", "status": "done", "look_artifact_id": "look1", "character_ids": ["c1"]}],
+                "scenes": [{"id": "a", "seconds": 4, "source": "clip", "prompt": "Ana", "status": "done", "look_artifact_id": "look1", "poster_artifact_id": "poster1", "character_ids": ["c1"]}],
                 "cost": {}, "identity": {"preset": "swiss"}, "style": {}});
             let mut d = s.video.shown.clone();
             d.projects = vec![r];
@@ -7907,7 +7907,8 @@ mod ui_tests {
             "el personaje enseña su rostro"
         );
         assert!(
-            rt.find("video/r1/scene/0/look").is_some(),
+            rt.find("video/r1/scene/0/look").is_some()
+                && rt.find("video/r1/scene/0/poster").is_some(),
             "la escena enseña su imagen"
         );
         let end = std::time::Instant::now() + std::time::Duration::from_secs(3);

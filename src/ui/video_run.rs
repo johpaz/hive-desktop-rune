@@ -104,7 +104,9 @@ pub fn live_panel(s: &State, id: &str, p: &Value, producing: bool) -> Option<El>
                     .child(thumb(
                         s,
                         format!("video/{id}/live/{i}/img"),
-                        sc["look_artifact_id"].as_str(),
+                        sc["poster_artifact_id"]
+                            .as_str()
+                            .or(sc["look_artifact_id"].as_str()),
                         72.0,
                         128.0,
                     ))

@@ -1360,6 +1360,18 @@ fn scene_card(s: &State, id: &str, i: usize, sc: &SceneEdit, p: &Value) -> El {
             ))
             .child(thumb(s, format!("{key}/look"), Some(look), 108.0, 192.0));
     }
+    if let Some(poster) = server["poster_artifact_id"]
+        .as_str()
+        .filter(|a| !a.is_empty())
+    {
+        c = c.child(label("FOTOGRAMA DEL CLIP")).child(thumb(
+            s,
+            format!("{key}/poster"),
+            Some(poster),
+            108.0,
+            192.0,
+        ));
+    }
     c = c
         .child(pills(
             &format!("{key}/source"),
