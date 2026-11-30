@@ -1019,7 +1019,7 @@ fn build(
 }
 
 /// Valor de una pista de deslizador a partir de la posición del puntero: se ajusta al paso y se limita al rango.
-fn slider_value(x: f32, w: f32, min: f64, max: f64, step: f64) -> f64 {
+pub(crate) fn slider_value(x: f32, w: f32, min: f64, max: f64, step: f64) -> f64 {
     if w <= 0.0 || max <= min {
         return min;
     }

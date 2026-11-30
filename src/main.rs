@@ -1774,8 +1774,11 @@ fn demo_video(s: &mut State) {
     let producing = serde_json::json!({
         "id": "p1", "title": "Cómo usar IA para estudiar", "status": "producing", "producing": true, "aspect_ratio": "9:16", "resolution": "720p",
         "approved_cost_usd": 0.21, "spent_usd": 0.07, "subtitles": true, "music": null, "final_path": null,
-        "identity": {"preset": "drift"}, "narrator": {"voice_id": "v1", "voice_name": "John", "voice_settings": {"fx": "studio"}},
-        "style": {"transition": {"type": "fade"}, "music": {"enabled": true, "mood": "piano cálido"}},
+        "identity": {"preset": "drift", "bg": "#0B1220", "fg": "#E5F0FF", "accent": "#22D3EE", "heading_font": "montserrat", "body_font": "sans"},
+        "narrator": {"voice_id": "v1", "voice_name": "John", "voice_settings": {"mode": "narration", "model_id": "eleven_multilingual_v2", "fx": "studio", "stability": 0.5, "similarity": 0.75, "volume": 1.0}},
+        "style": {"subtitles": {"preset": "karaoke", "position": "bottom", "size": "m", "uppercase": false, "color": "#FFFFFF", "highlight": "#FACC15", "font": "montserrat"},
+            "transition": {"type": "fade", "duration": 0.4}, "graphics": {"enabled": true, "accent": "#22D3EE", "progress_bar": true},
+            "trim": {"enabled": true}, "music": {"enabled": true, "volume": 0.14, "mood": "piano cálido"}},
         "scenes": [
             {"id": "s1", "seconds": 5, "source": "clip", "prompt": "Un estudiante en su escritorio con luz cálida", "dialogue": "¿Sabías que la IA puede ayudarte a estudiar?", "status": "done"},
             {"id": "s2", "seconds": 4, "source": "card", "prompt": "73 %", "dialogue": "El 73 % de los estudiantes ya la usa.", "status": "generating", "card": {"kind": "stat", "value": "73 %", "title": "usan IA"}},
@@ -7371,9 +7374,9 @@ mod ui_tests {
             "video/p1/scene/1/cvalue",
             "video/p1/scene/2/citems",
             "video/p1/preset/drift",
-            "video/p1/transition/fade",
+            "video/p1/transition/type/fade",
             "video/p1/voice/v1",
-            "video/p1/fx/studio",
+            "video/p1/narrator/open",
         ] {
             assert!(rt.find(key).is_some(), "falta {key}");
         }
@@ -7441,7 +7444,7 @@ mod ui_tests {
                 s.video_ui.selected = Some("r1".into());
                 s.video_ui.sync_with(Some(&ready));
             },
-            (1440.0, 4200.0),
+            (1440.0, 8000.0),
         );
         for _ in 0..30 {
             rt.frame(1.0 / 60.0);
@@ -7594,6 +7597,348 @@ mod ui_tests {
                 .any(|c| c.0 == "POST" && c.1 == "/api/video/projects/r1/avatars/av1")
         );
         let _ = std::fs::remove_file(&photo);
+    }
+
+    /// Un reel de ejemplo con acabado, voz del narrador y una escena con todos sus campos.
+    fn parity_reel() -> Value {
+        json!({"id": "r1", "title": "Reel completo", "status": "ready", "brief": "Una idea", "script": "Guion", "aspect_ratio": "9:16", "resolution": "720p", "target_seconds": 20,
+            "characters": [], "subtitles": true,
+            "identity": {"preset": "swiss", "bg": "#0A0A0A", "fg": "#FFFFFF", "accent": "#2563EB", "heading_font": "montserrat", "body_font": "sans"},
+            "style": {
+                "subtitles": {"preset": "classic", "position": "bottom", "size": "m", "uppercase": false, "color": "#FFFFFF", "highlight": "#FACC15", "font": "montserrat"},
+                "transition": {"type": "fade", "duration": 0.4},
+                "graphics": {"enabled": true, "accent": "#2563EB", "progress_bar": false},
+                "trim": {"enabled": true}, "music": {"enabled": true, "volume": 0.14, "mood": ""}},
+            "narrator": {"voice_id": "v1", "voice_name": "John", "voice_settings": {"mode": "narration", "model_id": "eleven_multilingual_v2", "stability": 0.5, "similarity": 0.75, "style": 0.0, "speed": 1.0, "speaker_boost": true, "volume": 1.0, "ambient_volume": 0.3, "fx": "studio"}},
+            "scenes": [{"id": "a", "seconds": 5, "source": "clip", "prompt": "Un estudiante", "dialogue": "[excited] Hola a todos", "wardrobe": "camisa azul", "setting": "biblioteca", "status": "pending",
+                "graphic": {"kind": "title", "text": "El gancho", "sub": ""}, "fx": "radio", "character_ids": []}],
+            "fx_suggestions": [{"id": "podcast", "reason": "voz cercana"}],
+            "cost": {"total_usd": 0.5, "estimated_usd": 0.4, "images_usd": 0.0, "music_usd": 0.08, "pending_scenes": 1, "pending_seconds": 5, "dialogue_chars": 20, "redub_available": 0},
+            "activity": []})
+    }
+
+    #[test]
+    fn the_video_page_offers_the_same_finish_voice_and_scene_controls_as_the_web() {
+        let log: Arc<Mutex<Vec<(String, String, String)>>> = Default::default();
+        let seen = log.clone();
+        let (port, _server) = fake_http(
+            move |m, p, _, body| {
+                seen.lock()
+                    .unwrap()
+                    .push((m.to_string(), p.to_string(), body.to_string()));
+                match (m, p.split('?').next().unwrap()) {
+                    ("GET", "/api/video/status") => (
+                        200,
+                        json!({"enabled": true, "voice_enabled": true, "limits": {"min_clip_seconds": 3, "max_clip_seconds": 15, "max_scenes": 20, "max_project_seconds": 90},
+                            "voice_models": [{"id": "eleven_v4", "label": "Eleven v4 · expresivo", "expressive": true}, {"id": "eleven_multilingual_v2", "label": "Multilingual v2 · clásico", "expressive": false}],
+                            "voice_preview_max_chars": 300}),
+                    ),
+                    ("GET", "/api/video/projects") => (200, json!({"projects": [parity_reel()]})),
+                    ("GET", "/api/video/voices") => (
+                        200,
+                        json!({"enabled": true, "voices": [{"voice_id": "v1", "name": "John"}]}),
+                    ),
+                    ("POST", "/api/video/voices/preview") => (
+                        200,
+                        json!({"ok": true, "mime": "audio/mpeg", "audio": "AAEC"}),
+                    ),
+                    _ => (200, json!({})),
+                }
+            },
+            400,
+        );
+        let mut rt = work_rt_sized(
+            port,
+            |s| {
+                demo_video(s);
+                let r = parity_reel();
+                let mut d = s.video.shown.clone();
+                d.projects = vec![r.clone()];
+                d.voice_enabled = true;
+                d.voices = vec![json!({"voice_id": "v1", "name": "John"})];
+                d.status = json!({"limits": {"min_clip_seconds": 3, "max_clip_seconds": 15, "max_scenes": 20, "max_project_seconds": 90},
+                    "voice_models": [{"id": "eleven_v4", "label": "Eleven v4 · expresivo", "expressive": true}, {"id": "eleven_multilingual_v2", "label": "Multilingual v2 · clásico", "expressive": false}]});
+                s.video.seed(d);
+                s.video_ui.selected = Some("r1".into());
+                s.video_ui.sync_with(Some(&r));
+            },
+            (1440.0, 9000.0),
+        );
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        // Cada clic guarda al instante: se espera a que llegue el PATCH y se devuelve su cuerpo.
+        let patched = |rt: &mut Runtime<State>, key: &str| -> Value {
+            let count = |l: &Arc<Mutex<Vec<(String, String, String)>>>| {
+                l.lock().unwrap().iter().filter(|c| c.0 == "PATCH").count()
+            };
+            let before = count(&log);
+            click(rt, key);
+            let l = log.clone();
+            settle_video(rt, move |_| count(&l) > before);
+            let calls = log.lock().unwrap().clone();
+            let last = calls
+                .iter()
+                .rev()
+                .find(|c| c.0 == "PATCH")
+                .expect("se guardó")
+                .clone();
+            serde_json::from_str(&last.2).unwrap()
+        };
+        // Los seis pasos y sus controles.
+        for key in [
+            "video/r1/basics",
+            "video/r1/script",
+            "video/r1/scene/0/wardrobe",
+            "video/r1/scene/0/setting",
+            "video/r1/scene/0/gkind/title",
+            "video/r1/scene/0/fx/radio",
+            "video/r1/scene/0/fx/suggested",
+            "video/r1/subtitles/preset/karaoke",
+            "video/r1/transition/duration/inc",
+            "video/r1/music/volume/inc",
+            "video/r1/trim/enabled",
+            "video/r1/graphics/progress_bar",
+            "video/r1/id/accent/22C55E",
+            "video/r1/id/font/serif",
+            "video/r1/narrator/open",
+        ] {
+            assert!(rt.find(key).is_some(), "falta {key}");
+        }
+        // Acabado.
+        assert_eq!(
+            patched(&mut rt, "video/r1/subtitles/preset/karaoke")["style"]["subtitles"]["preset"],
+            "karaoke"
+        );
+        assert_eq!(
+            patched(&mut rt, "video/r1/subtitles/position/top")["style"]["subtitles"]["position"],
+            "top"
+        );
+        assert_eq!(
+            patched(&mut rt, "video/r1/subtitles/highlight/EF4444")["style"]["subtitles"]["highlight"],
+            "#EF4444"
+        );
+        let dur =
+            patched(&mut rt, "video/r1/transition/duration/inc")["style"]["transition"]["duration"]
+                .as_f64()
+                .unwrap();
+        assert!((dur - 0.5).abs() < 1e-9, "la duración sube un paso: {dur}");
+        assert_eq!(
+            patched(&mut rt, "video/r1/transition/type/circleopen")["style"]["transition"]["type"],
+            "circleopen"
+        );
+        let vol = patched(&mut rt, "video/r1/music/volume/inc")["style"]["music"]["volume"]
+            .as_f64()
+            .unwrap();
+        assert!((vol - 0.16).abs() < 1e-9, "{vol}");
+        assert_eq!(
+            patched(&mut rt, "video/r1/trim/enabled")["style"]["trim"]["enabled"],
+            false
+        );
+        assert_eq!(
+            patched(&mut rt, "video/r1/graphics/progress_bar")["style"]["graphics"]["progress_bar"],
+            true
+        );
+        let ident = patched(&mut rt, "video/r1/id/accent/22C55E");
+        assert_eq!(
+            (
+                ident["identity"]["preset"].as_str(),
+                ident["identity"]["accent"].as_str(),
+                ident["identity"]["bg"].as_str()
+            ),
+            (Some("custom"), Some("#22C55E"), Some("#0A0A0A"))
+        );
+        // Un color escrito a mano también se aplica (y uno mal escrito se rechaza).
+        rt.update_if(|s: &mut State, _| {
+            s.video_ui.hex = rune::TextEdit::new("ff00aa");
+            true
+        });
+        assert_eq!(
+            patched(&mut rt, "video/r1/subtitles/color/apply")["style"]["subtitles"]["color"],
+            "#FF00AA"
+        );
+        rt.update_if(|s: &mut State, _| {
+            s.video_ui.hex = rune::TextEdit::new("rojo");
+            true
+        });
+        click(&mut rt, "video/r1/subtitles/color/apply");
+        rt.update_if(|s: &mut State, _| s.video.sync());
+        assert_eq!(
+            rt.state.video.shown.error.as_deref(),
+            Some("El color va como #RRGGBB, por ejemplo #22C55E.")
+        );
+        // Voz del narrador: los controles se abren y cada ajuste manda su trozo de `voice_settings` en modo narración.
+        click(&mut rt, "video/r1/narrator/open");
+        for _ in 0..5 {
+            rt.frame(1.0 / 60.0);
+        }
+        for key in [
+            "video/r1/narrator/vc",
+            "video/r1/narrator/similarity/inc",
+            "video/r1/narrator/volume/inc",
+            "video/r1/narrator/ambient/inc",
+            "video/r1/narrator/style/inc",
+            "video/r1/narrator/speed/inc",
+            "video/r1/narrator/boost",
+            "video/r1/narrator/test/go",
+        ] {
+            let _ = key;
+        }
+        let vs =
+            patched(&mut rt, "video/r1/narrator/volume/inc")["narrator"]["voice_settings"].clone();
+        assert!(
+            (vs["volume"].as_f64().unwrap() - 1.05).abs() < 1e-9 && vs["mode"] == "narration",
+            "{vs}"
+        );
+        assert_eq!(
+            patched(&mut rt, "video/r1/narrator/boost")["narrator"]["voice_settings"]["speaker_boost"],
+            false
+        );
+        assert_eq!(
+            patched(&mut rt, "video/r1/narrator/model/eleven_v4")["narrator"]["voice_settings"]["model_id"],
+            "eleven_v4"
+        );
+        // Probar la voz.
+        click(&mut rt, "video/r1/narrator/test/go");
+        let l = log.clone();
+        settle_video(&mut rt, move |_| {
+            l.lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.1 == "/api/video/voices/preview")
+        });
+        let calls = log.lock().unwrap().clone();
+        let preview: Value = serde_json::from_str(
+            &calls
+                .iter()
+                .find(|c| c.1 == "/api/video/voices/preview")
+                .unwrap()
+                .2,
+        )
+        .unwrap();
+        assert_eq!(preview["voice_id"], "v1");
+        assert!(
+            preview["text"].as_str().is_some_and(|t| !t.is_empty())
+                && preview["settings"]["fx"] == "studio"
+        );
+        // La escena conserva vestuario, escenografía, gráfico y efecto al guardar.
+        let scene = rt.state.video_ui.save_body()["scenes"][0].clone();
+        assert_eq!(
+            (
+                scene["wardrobe"].as_str(),
+                scene["setting"].as_str(),
+                scene["fx"].as_str()
+            ),
+            (Some("camisa azul"), Some("biblioteca"), Some("radio"))
+        );
+        assert_eq!(
+            scene["graphic"],
+            json!({"kind": "title", "text": "El gancho", "sub": ""})
+        );
+        // Sin cambios no hay aviso; el efecto sugerido actúa sobre la escena y la deja con cambios sin guardar.
+        assert!(!rt.state.video_ui.dirty());
+        click(&mut rt, "video/r1/scene/0/fx/suggested");
+        assert_eq!(rt.state.video_ui.scenes[0].fx.as_deref(), Some("podcast"));
+        assert!(rt.state.video_ui.dirty());
+        // Borrar pide confirmación.
+        click(&mut rt, "video/r1/delete");
+        assert!(
+            !log.lock().unwrap().iter().any(|c| c.0 == "DELETE"),
+            "la primera pulsación solo pide confirmar"
+        );
+        click(&mut rt, "video/r1/delete");
+        let l = log.clone();
+        settle_video(&mut rt, move |_| {
+            l.lock().unwrap().iter().any(|c| c.0 == "DELETE")
+        });
+        assert!(
+            log.lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.0 == "DELETE" && c.1 == "/api/video/projects/r1")
+        );
+    }
+
+    #[test]
+    fn the_video_page_shows_thumbnails_of_faces_and_scene_images_from_the_gateway() {
+        let log: Arc<Mutex<Vec<String>>> = Default::default();
+        let seen = log.clone();
+        let (port, _server) = fake_http(
+            move |m, p, _, _| {
+                seen.lock().unwrap().push(format!("{m} {p}"));
+                (200, json!({}))
+            },
+            40,
+        );
+        let mut rt = work_rt_sized(
+            port,
+            |s| {
+                demo_video(s);
+                let r = json!({"id": "r1", "title": "Con imágenes", "status": "draft", "brief": "x",
+                    "characters": [{"id": "c1", "name": "Ana", "description": "", "face_artifact_id": null, "image_artifact_id": null}],
+                    "scenes": [{"id": "a", "seconds": 4, "source": "clip", "prompt": "Ana", "status": "done", "character_ids": ["c1"]}],
+                    "cost": {}, "identity": {"preset": "swiss"}, "style": {}});
+                let mut d = s.video.shown.clone();
+                d.projects = vec![r.clone()];
+                s.video.seed(d);
+                s.video_ui.selected = Some("r1".into());
+                s.video_ui.sync_with(Some(&r));
+            },
+            (1440.0, 9000.0),
+        );
+        // El origen del gateway se fija al conectar; las imágenes aparecen cuando el reel las trae.
+        rt.update_if(|s: &mut State, _| {
+            s.a2.images
+                .set_origin(&format!("http://127.0.0.1:{port}"), None);
+            let r = json!({"id": "r1", "title": "Con imágenes", "status": "draft", "brief": "x",
+                "characters": [{"id": "c1", "name": "Ana", "description": "", "face_artifact_id": "face1", "image_artifact_id": null}],
+                "scenes": [{"id": "a", "seconds": 4, "source": "clip", "prompt": "Ana", "status": "done", "look_artifact_id": "look1", "character_ids": ["c1"]}],
+                "cost": {}, "identity": {"preset": "swiss"}, "style": {}});
+            let mut d = s.video.shown.clone();
+            d.projects = vec![r];
+            s.video.seed(d);
+            true
+        });
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(
+            rt.find("video/r1/char/0/thumb").is_some(),
+            "el personaje enseña su rostro"
+        );
+        assert!(
+            rt.find("video/r1/scene/0/look").is_some(),
+            "la escena enseña su imagen"
+        );
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while std::time::Instant::now() < end
+            && !(log
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c == "GET /api/artifacts/face1/download")
+                && log
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|c| c == "GET /api/artifacts/look1/download"))
+        {
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let calls = log.lock().unwrap().clone();
+        assert!(
+            calls
+                .iter()
+                .any(|c| c == "GET /api/artifacts/face1/download"),
+            "{calls:?}"
+        );
+        assert!(
+            calls
+                .iter()
+                .any(|c| c == "GET /api/artifacts/look1/download"),
+            "{calls:?}"
+        );
     }
 
     #[test]

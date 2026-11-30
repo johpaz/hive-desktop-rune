@@ -12,7 +12,10 @@ pub mod panel;
 pub mod shell;
 pub mod system_pages;
 pub mod theme;
+pub mod video_finish;
 pub mod video_page;
+pub mod video_parts;
+pub mod video_run;
 pub mod work_pages;
 
 /// Un elemento que se puede pulsar, con la respuesta que tiene en la web: cursor de mano, un velo al pasar el puntero,

@@ -10,10 +10,11 @@ use rune::tok::{TextStyle, type_};
 use rune::{Color, El, TextEdit, col, row};
 use serde_json::{Value, json};
 
+use super::video_parts::{area, hint, step_card, thumb};
 use super::{icons, theme as th};
 use crate::State;
 use crate::settings::view::{button, cardx, chip, field, header, icon_box, mono, pill};
-use crate::video::{activity, create_body, status_label, usd};
+use crate::video::{create_body, status_label, usd};
 
 pub const RESOLUTIONS: [&str; 3] = ["360p", "720p", "1080p"];
 pub const ASPECTS: [&str; 2] = ["9:16", "16:9"];
@@ -50,14 +51,6 @@ pub const FX: [(&str, &str); 9] = [
     ("cinematic", "Cinematográfica"),
     ("hall", "Sala amplia"),
 ];
-pub const TRANSITIONS: [(&str, &str); 6] = [
-    ("none", "Corte"),
-    ("fade", "Fundido"),
-    ("dissolve", "Disolver"),
-    ("wipeleft", "Cortinilla"),
-    ("slideleft", "Deslizar"),
-    ("zoomin", "Zoom"),
-];
 
 /// Lo que se edita de una escena.
 pub struct SceneEdit {
@@ -74,7 +67,29 @@ pub struct SceneEdit {
     pub c_items: TextEdit,
     /// Quién sale en la escena (ids de los personajes ya guardados).
     pub characters: Vec<String>,
+    /// Vestuario y escenografía (los decide el Director de video; se pueden afinar a mano).
+    pub wardrobe: TextEdit,
+    pub setting: TextEdit,
+    /// Efecto de voz propio de la escena (`None` = el del personaje o el narrador).
+    pub fx: Option<String>,
+    /// Gráfico animado encima del clip: tipo, texto y subtexto.
+    pub g_kind: &'static str,
+    pub g_text: TextEdit,
+    pub g_sub: TextEdit,
+    /// Barra (0 a 100, opcional) de la tarjeta de cifra.
+    pub c_fill: TextEdit,
+    /// Las dos columnas de la comparación: etiqueta y texto.
+    pub col_label: [TextEdit; 2],
+    pub col_text: [TextEdit; 2],
 }
+
+pub const GRAPHICS: [(&str, &str); 5] = [
+    ("none", "Sin gráfico"),
+    ("title", "Título arriba"),
+    ("lower_third", "Tercio inferior"),
+    ("stat", "Dato destacado"),
+    ("cta", "Llamada a la acción"),
+];
 
 impl SceneEdit {
     pub fn blank(source: &'static str) -> Self {
@@ -90,6 +105,15 @@ impl SceneEdit {
             c_value: TextEdit::new(""),
             c_items: TextEdit::new(""),
             characters: vec![],
+            wardrobe: TextEdit::new(""),
+            setting: TextEdit::new(""),
+            fx: None,
+            g_kind: "none",
+            g_text: TextEdit::new(""),
+            g_sub: TextEdit::new(""),
+            c_fill: TextEdit::new(""),
+            col_label: [TextEdit::new(""), TextEdit::new("")],
+            col_text: [TextEdit::new(""), TextEdit::new("")],
         }
     }
 
@@ -106,27 +130,20 @@ impl SceneEdit {
             .map(|x| x.0)
             .find(|x| *x == card["kind"].as_str().unwrap_or("title"))
             .unwrap_or("title");
-        let items: Vec<String> = if kind == "compare" {
-            card["columns"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|c| {
-                    format!(
-                        "{}: {}",
-                        c["label"].as_str().unwrap_or_default(),
-                        c["text"].as_str().unwrap_or_default()
-                    )
-                })
-                .collect()
-        } else {
-            card["items"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|i| i.as_str().map(str::to_string))
-                .collect()
-        };
+        let items: Vec<String> = card["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|i| i.as_str().map(str::to_string))
+            .collect();
+        let column =
+            |i: usize, k: &str| TextEdit::new(card["columns"][i][k].as_str().unwrap_or_default());
+        let graphic = &s["graphic"];
+        let g_kind = GRAPHICS
+            .iter()
+            .map(|x| x.0)
+            .find(|x| *x == graphic["kind"].as_str().unwrap_or("none"))
+            .unwrap_or("none");
         Self {
             id: s["id"].as_str().map(str::to_string),
             source,
@@ -153,6 +170,19 @@ impl SceneEdit {
                 .flatten()
                 .filter_map(|i| i.as_str().map(str::to_string))
                 .collect(),
+            wardrobe: TextEdit::new(&get("wardrobe")),
+            setting: TextEdit::new(&get("setting")),
+            fx: s["fx"].as_str().map(str::to_string),
+            g_kind,
+            g_text: TextEdit::new(graphic["text"].as_str().unwrap_or_default()),
+            g_sub: TextEdit::new(graphic["sub"].as_str().unwrap_or_default()),
+            c_fill: TextEdit::new(
+                &card["fill"]
+                    .as_i64()
+                    .map_or(String::new(), |n| n.to_string()),
+            ),
+            col_label: [column(0, "label"), column(1, "label")],
+            col_text: [column(0, "text"), column(1, "text")],
         }
     }
 
@@ -171,19 +201,25 @@ impl SceneEdit {
                 .map(str::trim)
                 .filter(|l| !l.is_empty())
                 .collect();
-            let columns: Vec<Value> = lines
-                .iter()
-                .take(2)
-                .map(|l| {
-                    let (label, body) = l.split_once(':').unwrap_or(("", l));
-                    json!({"label": label.trim(), "text": body.trim()})
-                })
+            let columns: Vec<Value> = (0..2)
+                .map(|i| json!({"label": self.col_label[i].text.trim(), "text": self.col_text[i].text.trim()}))
                 .collect();
-            v["card"] = json!({"kind": self.card_kind, "title": self.c_title.text.trim(), "sub": self.c_sub.text.trim(), "value": self.c_value.text.trim(), "items": lines, "columns": columns});
+            let fill = self
+                .c_fill
+                .text
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|n| n.is_finite());
+            v["card"] = json!({"kind": self.card_kind, "title": self.c_title.text.trim(), "sub": self.c_sub.text.trim(), "value": self.c_value.text.trim(), "fill": fill, "items": lines, "columns": columns});
         } else {
             v["prompt"] = json!(self.prompt.text.trim());
             v["character_ids"] = json!(self.characters);
+            v["wardrobe"] = json!(self.wardrobe.text.trim());
+            v["setting"] = json!(self.setting.text.trim());
         }
+        v["graphic"] = json!({"kind": self.g_kind, "text": self.g_text.text.trim(), "sub": self.g_sub.text.trim()});
+        v["fx"] = json!(self.fx);
         v
     }
 }
@@ -233,6 +269,17 @@ pub struct VideoUi {
     pub title: TextEdit,
     pub brief: TextEdit,
     pub mood: TextEdit,
+    /// Texto de la prueba de voz y de qué voz están abiertos los controles de ElevenLabs.
+    pub voice_test: TextEdit,
+    pub voice_open: Option<String>,
+    /// Color en hexadecimal que se escribe a mano para aplicarlo a una paleta.
+    pub hex: TextEdit,
+    /// Título e idea en edición (si no, se ven como resumen), bitácora desplegada y borrado pendiente de confirmar.
+    pub editing_basics: bool,
+    pub log_open: bool,
+    pub confirm_delete: bool,
+    /// Lo guardado la última vez que se cargó el reel: sirve para saber si hay cambios sin guardar.
+    baseline: String,
     pub scenes: Vec<SceneEdit>,
     pub chars: Vec<CharEdit>,
     pub spare_char: CharEdit,
@@ -253,7 +300,7 @@ pub struct VideoUi {
     /// Archivo elegido en el diálogo del sistema: a qué campo va (`face` o `clone`) y su ruta.
     pub picked: Arc<Mutex<Option<(String, String)>>>,
     /// El guion que acompaña a las escenas (lo escribe la IA; se guarda con el reel).
-    pub script: String,
+    pub script: TextEdit,
 }
 
 impl Default for VideoUi {
@@ -269,6 +316,13 @@ impl Default for VideoUi {
             title: TextEdit::new(""),
             brief: TextEdit::new(""),
             mood: TextEdit::new(""),
+            voice_test: TextEdit::new("Hola, esta es mi voz en el reel."),
+            voice_open: None,
+            hex: TextEdit::new(""),
+            editing_basics: true,
+            log_open: false,
+            confirm_delete: false,
+            baseline: String::new(),
             scenes: vec![],
             chars: vec![],
             spare_char: CharEdit::blank(""),
@@ -282,7 +336,7 @@ impl Default for VideoUi {
             created: Default::default(),
             ai: Default::default(),
             picked: Default::default(),
-            script: String::new(),
+            script: TextEdit::new(""),
         }
     }
 }
@@ -316,7 +370,7 @@ impl VideoUi {
                 self.title = TextEdit::new(v["title"].as_str().unwrap_or_default());
                 self.brief = TextEdit::new(v["brief"].as_str().unwrap_or_default());
             } else {
-                self.script = v["script"].as_str().unwrap_or_default().to_string();
+                self.script = TextEdit::new(v["script"].as_str().unwrap_or_default());
                 self.scenes = v["scenes"]
                     .as_array()
                     .into_iter()
@@ -349,20 +403,28 @@ impl VideoUi {
             .flatten()
             .map(SceneEdit::from_json)
             .collect();
-        self.script = p["script"].as_str().unwrap_or_default().to_string();
+        self.script = TextEdit::new(p["script"].as_str().unwrap_or_default());
         self.chars = p["characters"]
             .as_array()
             .into_iter()
             .flatten()
             .map(CharEdit::from_json)
             .collect();
+        self.editing_basics = self.brief.text.trim().is_empty();
+        self.confirm_delete = false;
+        self.baseline = self.save_body().to_string();
+    }
+
+    /// ¿Hay cambios sin guardar?
+    pub fn dirty(&self) -> bool {
+        self.baseline != self.save_body().to_string()
     }
 
     /// Lo que se guarda al pulsar «Guardar cambios».
     pub fn save_body(&self) -> Value {
         json!({
             "title": self.title.text.trim(), "brief": self.brief.text.trim(),
-            "script": self.script,
+            "script": self.script.text,
             "style": {"music": {"mood": self.mood.text.trim()}},
             "characters": self.chars.iter().map(CharEdit::to_json).collect::<Vec<_>>(),
             "scenes": self.scenes.iter().map(SceneEdit::to_json).collect::<Vec<_>>(),
@@ -387,17 +449,23 @@ fn page(content: El) -> El {
     )
 }
 
-fn label(t: &str) -> El {
+pub(super) fn label(t: &str) -> El {
     text(t.to_string())
         .font(mono(10.0, 1.2))
         .color(th::text_muted())
 }
 
-fn note(t: &str, tone: Color) -> El {
+pub(super) fn note(t: &str, tone: Color) -> El {
     text(t.to_string()).font(type_::LABEL).color(tone).wrap()
 }
 
-fn act(s: &mut State, method: &'static str, path: String, body: Option<Value>, done: &'static str) {
+pub(super) fn act(
+    s: &mut State,
+    method: &'static str,
+    path: String,
+    body: Option<Value>,
+    done: &'static str,
+) {
     if let Some(c) = s.settings.conn.clone() {
         s.video.act(&c, method, path, body, done);
     }
@@ -558,7 +626,7 @@ fn refresh_button(s: &State) -> El {
         })
 }
 
-fn pills(
+pub(super) fn pills(
     key: &str,
     items: &[(&'static str, &'static str)],
     current: &str,
@@ -635,7 +703,7 @@ fn new_reel(s: &State) -> El {
             u.new_narrator.is_none(),
             |s: &mut State| s.video_ui.new_narrator = None,
         ));
-        for v in d.voices.iter().take(10) {
+        for v in d.voices.iter().take(24) {
             let (id, name) = (
                 v["voice_id"].as_str().unwrap_or_default().to_string(),
                 v["name"].as_str().unwrap_or_default().to_string(),
@@ -775,58 +843,160 @@ fn editor(s: &State, p: &Value) -> El {
     let id = p["id"].as_str().unwrap_or_default().to_string();
     let u = &s.video_ui;
     let producing = p["producing"] == true || p["status"] == "producing";
-    let mut body = col().w_full().gap(16.0);
-    body = body
-        .child(label("TÍTULO"))
-        .child(field(
-            &u.title,
-            format!("video/{id}/title"),
-            "Título",
-            |s| &mut s.video_ui.title,
-        ))
-        .child(label("IDEA"))
-        .child(field(&u.brief, format!("video/{id}/brief"), "Idea", |s| {
-            &mut s.video_ui.brief
-        }));
+    let dirty = u.dirty();
+    let local: f64 = u
+        .scenes
+        .iter()
+        .map(|sc| sc.seconds.text.trim().parse::<f64>().unwrap_or(0.0))
+        .sum();
+    let limits = &s.video.shown.status["limits"];
+    let max_total = limits["max_project_seconds"].as_f64().unwrap_or(90.0);
+    let mut page_body = col().w_full().gap(16.0);
 
-    body = body.child(characters_panel(s, &id, p, producing));
+    // Encabezado: título, datos del reel y las dos acciones del proyecto.
+    let (sid, save_producing) = (id.clone(), producing);
+    let mut actions = row().gap(10.0).flex_wrap().center_y();
+    if dirty {
+        actions = actions.child(chip("CAMBIOS SIN GUARDAR", th::amber()));
+    }
+    actions = actions.child(button(
+        "Guardar cambios",
+        format!("video/{id}/save"),
+        if dirty {
+            th::blue()
+        } else {
+            th::glass_strong()
+        },
+        move |s: &mut State| {
+            if save_producing {
+                return;
+            }
+            let body = s.video_ui.save_body();
+            s.video_ui.loaded_for_reset();
+            act(
+                s,
+                "PATCH",
+                format!("/api/video/projects/{sid}"),
+                Some(body),
+                "Cambios guardados.",
+            );
+        },
+    ));
+    let del_id = id.clone();
+    actions = actions.child(if u.confirm_delete {
+        button(
+            "¿Borrar el reel? Pulsa otra vez",
+            format!("video/{id}/delete"),
+            th::red().alpha(0.4),
+            move |s: &mut State| {
+                s.video_ui.selected = None;
+                s.video_ui.confirm_delete = false;
+                act(
+                    s,
+                    "DELETE",
+                    format!("/api/video/projects/{del_id}"),
+                    None,
+                    "Reel borrado.",
+                );
+            },
+        )
+    } else {
+        button(
+            "Borrar reel",
+            format!("video/{id}/delete"),
+            th::red().alpha(0.25),
+            |s: &mut State| s.video_ui.confirm_delete = true,
+        )
+    });
+    page_body = page_body.child(
+        row()
+            .w_full()
+            .gap(12.0)
+            .flex_wrap()
+            .justify_between()
+            .child(
+                col()
+                    .gap(3.0)
+                    .child(
+                        text(p["title"].as_str().unwrap_or("Reel").to_string())
+                            .font(TextStyle::new(22.0, 800.0))
+                            .color(th::foreground())
+                            .wrap(),
+                    )
+                    .child(hint(&format!(
+                        "{} · {} · objetivo {} s · {} s en escenas",
+                        p["aspect_ratio"].as_str().unwrap_or("9:16"),
+                        p["resolution"].as_str().unwrap_or("720p"),
+                        p["target_seconds"].as_f64().unwrap_or(0.0).round(),
+                        local.round()
+                    ))),
+            )
+            .child(actions),
+    );
+    if let Some(err) = p["error"].as_str().filter(|e| !e.is_empty()) {
+        page_body = page_body.child(note(err, th::red()));
+    }
 
-    // Escenas
-    let mut scenes = col().w_full().gap(12.0);
-    if u.scenes.is_empty() {
-        scenes = scenes.child(note("Agrega la primera escena: un clip de Gemini, una tarjeta de gráficos o una imagen con movimiento.", th::muted_foreground()));
+    // 1 · Idea y guion
+    let mut idea = col().w_full().gap(10.0);
+    let toggle_basics = button(
+        if u.editing_basics {
+            "Listo"
+        } else {
+            "Editar título e idea"
+        },
+        format!("video/{id}/basics"),
+        th::glass_strong(),
+        |s: &mut State| s.video_ui.editing_basics = !s.video_ui.editing_basics,
+    );
+    if u.editing_basics {
+        idea = idea
+            .child(label("TÍTULO"))
+            .child(field(
+                &u.title,
+                format!("video/{id}/title"),
+                "Título del reel",
+                |s| &mut s.video_ui.title,
+            ))
+            .child(label("IDEA"))
+            .child(area(
+                &u.brief,
+                format!("video/{id}/brief"),
+                "Idea del video: de qué trata, para quién y con qué tono",
+                84.0,
+                |s| &mut s.video_ui.brief,
+            ));
+    } else {
+        idea = idea.child(
+            col()
+                .w_full()
+                .padding(12.0)
+                .gap(4.0)
+                .radius(10.0)
+                .fill(th::glass())
+                .border(1.0, th::border_subtle())
+                .child(
+                    text(if u.title.text.trim().is_empty() {
+                        "Sin título".to_string()
+                    } else {
+                        u.title.text.trim().to_string()
+                    })
+                    .font(TextStyle::new(14.0, 700.0))
+                    .color(th::foreground())
+                    .wrap(),
+                )
+                .child(
+                    text(if u.brief.text.trim().is_empty() {
+                        "Sin idea todavía.".to_string()
+                    } else {
+                        u.brief.text.trim().to_string()
+                    })
+                    .font(TextStyle::new(13.0, 400.0))
+                    .color(th::muted_foreground())
+                    .wrap(),
+                ),
+        );
     }
-    for (i, sc) in u.scenes.iter().enumerate() {
-        scenes = scenes.child(scene_card(
-            &id,
-            i,
-            sc,
-            p["scenes"][i]["status"].as_str().unwrap_or("pending"),
-            &u.chars,
-        ));
-    }
-    let id_add = id.clone();
-    let add = row()
-        .gap(8.0)
-        .flex_wrap()
-        .child(button(
-            "+ Clip",
-            format!("video/{id_add}/add/clip"),
-            th::glass_strong(),
-            |s: &mut State| s.video_ui.scenes.push(SceneEdit::blank("clip")),
-        ))
-        .child(button(
-            "+ Tarjeta",
-            format!("video/{id_add}/add/card"),
-            th::glass_strong(),
-            |s: &mut State| s.video_ui.scenes.push(SceneEdit::blank("card")),
-        ))
-        .child(button(
-            "+ Imagen",
-            format!("video/{id_add}/add/image"),
-            th::glass_strong(),
-            |s: &mut State| s.video_ui.scenes.push(SceneEdit::blank("image")),
-        ));
     let (pj_a, pj_b, pj_c) = (p.clone(), p.clone(), p.clone());
     let writer = row()
         .gap(8.0)
@@ -844,100 +1014,302 @@ fn editor(s: &State, p: &Value) -> El {
             move |s: &mut State| ask_ai(s, &pj_a, false),
         ))
         .child(button(
-            "Escribir escenas con IA (reemplaza las de abajo)",
+            "Escribir guion y escenas con IA (reemplaza las de abajo)",
             format!("video/{id}/ai/script"),
             th::glass_strong(),
             move |s: &mut State| ask_ai(s, &pj_b, true),
         ));
-    body = body.child(label("ESCRITURA CON IA")).child(writer);
-    body = body.child(label("ESCENAS")).child(scenes).child(add);
+    idea = idea
+        .child(label("ESCRITURA CON IA"))
+        .child(writer)
+        .child(label("GUION"))
+        .child(area(
+            &u.script,
+            format!("video/{id}/script"),
+            "Narración, diálogos y acciones. Pídele a la IA que lo redacte a partir de tu idea, o escríbelo tú.",
+            130.0,
+            |s| &mut s.video_ui.script,
+        ));
+    page_body = page_body.child(step_card(
+        1,
+        "Idea y guion",
+        "De qué trata el reel y cómo se cuenta.",
+        Some(toggle_basics),
+        idea,
+    ));
 
-    // Guardar
-    let (sid, save_producing) = (id.clone(), producing);
-    body = body.child(row().gap(10.0).child(button(
-        "Guardar cambios",
-        format!("video/{id}/save"),
-        th::blue(),
-        move |s: &mut State| {
-            if save_producing {
-                return;
-            }
-            let body = s.video_ui.save_body();
-            s.video_ui.loaded_for_reset();
-            act(
-                s,
-                "PATCH",
-                format!("/api/video/projects/{sid}"),
-                Some(body),
-                "Cambios guardados.",
-            );
-        },
-    )));
+    // 2 · Personajes
+    page_body = page_body.child(step_card(
+        2,
+        "Personajes",
+        "Sube una foto de tu rostro como referencia: la identidad no cambia nunca. El Director de video decide el vestuario y la escenografía de cada escena.",
+        None,
+        characters_panel(s, &id, p, producing),
+    ));
 
-    // Costo y producción
-    body = body.child(cost_panel(&id, p, producing));
-
-    // Acabado y voz
-    body = body.child(finish_panel(s, &id, p));
-    body = body.child(voice_panel(s, &id, p));
-
-    // Bitácora y resultado
-    body = body.child(activity_panel(p));
-    if let Some(path) = p["final_path"].as_str().filter(|x| !x.is_empty()) {
-        body = body.child(
-            col()
-                .w_full()
-                .gap(6.0)
-                .child(label("REEL TERMINADO"))
-                .child(button(
-                    "Ver el reel",
-                    format!("video/{id}/watch"),
-                    th::green().alpha(0.35),
-                    {
-                        let path = path.to_string();
-                        move |_: &mut State| {
-                            let _ = std::process::Command::new("xdg-open")
-                                .arg(&path)
-                                .stdin(std::process::Stdio::null())
-                                .stdout(std::process::Stdio::null())
-                                .stderr(std::process::Stdio::null())
-                                .spawn();
-                        }
-                    },
-                ))
-                .child(
-                    text(path.to_string())
-                        .font(TextStyle::new(12.5, 400.0).mono())
-                        .color(th::green())
-                        .wrap()
-                        .selectable(true),
-                ),
-        );
+    // 3 · Escenas
+    let mut scenes = col().w_full().gap(12.0);
+    if u.chars.is_empty() {
+        scenes = scenes.child(voice_panel(s, &id, p));
     }
-    let del_id = id.clone();
-    body = body.child(row().child(button(
-        "Borrar reel",
-        format!("video/{del_id}/delete"),
-        th::red().alpha(0.25),
-        move |s: &mut State| {
-            s.video_ui.selected = None;
-            act(
-                s,
-                "DELETE",
-                format!("/api/video/projects/{del_id}"),
-                None,
-                "Reel borrado.",
-            );
-        },
-    )));
-    section(
-        p["title"].as_str().unwrap_or("Reel"),
-        "Escribe las escenas, aprueba el costo y produce.",
-        body,
-    )
+    if u.scenes.is_empty() {
+        scenes = scenes.child(note(
+            "Añade escenas a mano o pídele al Director de video que las prepare.",
+            th::muted_foreground(),
+        ));
+    }
+    if local > max_total {
+        scenes = scenes.child(note(
+            &format!(
+                "Las escenas suman {} s; el máximo es {} s.",
+                local.round(),
+                max_total.round()
+            ),
+            th::red(),
+        ));
+    }
+    for (i, sc) in u.scenes.iter().enumerate() {
+        scenes = scenes.child(scene_card(s, &id, i, sc, p));
+    }
+    let id_add = id.clone();
+    let can_add = (u.scenes.len() as u64) < limits["max_scenes"].as_u64().unwrap_or(20);
+    let mut add = row().gap(8.0).flex_wrap();
+    if can_add {
+        add = add
+            .child(button(
+                "+ Clip",
+                format!("video/{id_add}/add/clip"),
+                th::glass_strong(),
+                |s: &mut State| s.video_ui.scenes.push(SceneEdit::blank("clip")),
+            ))
+            .child(button(
+                "+ Tarjeta",
+                format!("video/{id_add}/add/card"),
+                th::glass_strong(),
+                |s: &mut State| s.video_ui.scenes.push(SceneEdit::blank("card")),
+            ))
+            .child(button(
+                "+ Imagen",
+                format!("video/{id_add}/add/image"),
+                th::glass_strong(),
+                |s: &mut State| s.video_ui.scenes.push(SceneEdit::blank("image")),
+            ));
+    }
+    let suggested: Vec<Option<String>> = (0..u.scenes.len())
+        .map(|i| p["fx_suggestions"][i]["id"].as_str().map(str::to_string))
+        .collect();
+    if u.scenes
+        .iter()
+        .any(|sc| !sc.dialogue.text.trim().is_empty())
+    {
+        add = add.child(button(
+            "Efectos de voz sugeridos",
+            format!("video/{id}/fx/suggest"),
+            th::blue().alpha(0.35),
+            move |s: &mut State| {
+                for (i, sc) in s.video_ui.scenes.iter_mut().enumerate() {
+                    if let Some(Some(fx)) = suggested.get(i)
+                        && !sc.dialogue.text.trim().is_empty()
+                    {
+                        sc.fx = Some(fx.clone());
+                    }
+                }
+            },
+        ));
+    }
+    page_body = page_body.child(step_card(
+        3,
+        "Escenas",
+        &format!(
+            "Cada escena es un clip de {} a {} s. El vestuario y la escenografía los propone el Director de video; puedes ajustarlos.",
+            limits["min_clip_seconds"].as_u64().unwrap_or(3),
+            limits["max_clip_seconds"].as_u64().unwrap_or(15)
+        ),
+        None,
+        scenes.child(add),
+    ));
+
+    // 4 · Acabado
+    page_body = page_body.child(step_card(
+        4,
+        "Acabado: subtítulos, efectos y gráficos",
+        "Se aplica al unir los clips: cambiarlo no cuesta nada ni vuelve a generar video.",
+        None,
+        super::video_finish::finish_panel(s, &id, p),
+    ));
+
+    // 5 · Costo y producción
+    page_body = page_body.child(step_card(
+        5,
+        "Costo y producción",
+        "Aprueba el costo antes de producir: los clips cuestan dinero y no se puede deshacer.",
+        None,
+        super::video_run::cost_panel(s, &id, p, producing, dirty),
+    ));
+
+    // 6 · Reel terminado
+    if let Some(done) = super::video_run::finished_panel(&id, p) {
+        page_body = page_body.child(step_card(
+            6,
+            "Reel terminado",
+            "Ya puedes verlo.",
+            None,
+            done,
+        ));
+    }
+    page_body
 }
 
-fn scene_card(id: &str, i: usize, sc: &SceneEdit, status: &str, chars: &[CharEdit]) -> El {
+/// Caracteres de diálogo que caben por segundo de clip (referencia del backend).
+const DIALOGUE_CHARS_PER_SECOND: f64 = 14.0;
+/// Etiquetas de audio que entiende Eleven v4: dirigen la entonación y no cuentan para el tiempo.
+const AUDIO_TAGS: [&str; 7] = [
+    "[curious]",
+    "[excited]",
+    "[serious]",
+    "[whispering]",
+    "[sighs]",
+    "[laughing]",
+    "[sarcastic]",
+];
+
+/// El texto sin las etiquetas de audio (lo que de verdad se pronuncia).
+fn strip_tags(t: &str) -> String {
+    let mut out = String::new();
+    let mut rest = t;
+    while let Some(open) = rest.find('[') {
+        match rest[open..].find(']') {
+            Some(close) if close <= 41 && !rest[open..open + close].contains('\n') => {
+                out.push_str(&rest[..open]);
+                rest = &rest[open + close + 1..];
+            }
+            _ => {
+                out.push_str(&rest[..=open]);
+                rest = &rest[open + 1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out.trim().to_string()
+}
+
+fn fx_label(id: &str) -> &str {
+    FX.iter().find(|f| f.0 == id).map_or(id, |f| f.1)
+}
+
+fn card_hint(kind: &str) -> &'static str {
+    match kind {
+        "title" => "El gancho o el título de una parte, con subtítulo.",
+        "stat" => "Un número grande con barra de progreso; solo con datos reales.",
+        "list" => "Hasta 5 puntos que van entrando de a uno.",
+        "quote" => "Una frase destacada con su autor.",
+        "compare" => "Dos columnas: antes y ahora, mito y realidad.",
+        _ => "Pide comentar, seguir o visitar, con @usuario o enlace.",
+    }
+}
+
+/// El editor de una tarjeta de gráficos según su tipo.
+fn card_editor(key: &str, i: usize, sc: &SceneEdit) -> El {
+    let (title_label, sub_label): (&str, Option<&str>) = match sc.card_kind {
+        "title" => (
+            "TÍTULO (30 A 45 CARACTERES RINDE MEJOR)",
+            Some("SUBTÍTULO (OPCIONAL)"),
+        ),
+        "stat" => (
+            "QUÉ SIGNIFICA LA CIFRA",
+            Some("FUENTE O ACLARACIÓN (OPCIONAL)"),
+        ),
+        "list" => ("ENCABEZADO (OPCIONAL)", None),
+        "quote" => ("LA CITA", Some("AUTOR (OPCIONAL)")),
+        "compare" => ("ENCABEZADO (OPCIONAL)", None),
+        _ => ("QUÉ QUIERES QUE HAGAN", Some("@USUARIO O ENLACE")),
+    };
+    let mut c = col().w_full().gap(8.0).child(pills(
+        &format!("{key}/kind"),
+        &CARD_KINDS,
+        sc.card_kind,
+        move |s, v| {
+            pick_scene(s, i).card_kind = CARD_KINDS
+                .iter()
+                .map(|x| x.0)
+                .find(|x| *x == v)
+                .unwrap_or("title")
+        },
+    ));
+    c = c.child(hint(card_hint(sc.card_kind)));
+    if sc.card_kind == "stat" {
+        c = c
+            .child(label("CIFRA (SOLO DATOS REALES)"))
+            .child(field(
+                &sc.c_value,
+                format!("{key}/cvalue"),
+                "73 %",
+                move |s| &mut pick_scene(s, i).c_value,
+            ))
+            .child(label("BARRA (0-100, OPCIONAL)"))
+            .child(field(
+                &sc.c_fill,
+                format!("{key}/cfill"),
+                "auto",
+                move |s| &mut pick_scene(s, i).c_fill,
+            ));
+    }
+    c = c.child(label(title_label)).child(field(
+        &sc.c_title,
+        format!("{key}/ctitle"),
+        "Texto principal",
+        move |s| &mut pick_scene(s, i).c_title,
+    ));
+    if sc.card_kind == "list" {
+        c = c
+            .child(label("ELEMENTOS (UNO POR LÍNEA, HASTA 5)"))
+            .child(area(
+                &sc.c_items,
+                format!("{key}/citems"),
+                "Pregunta\nPractica\nRepasa",
+                90.0,
+                move |s| &mut pick_scene(s, i).c_items,
+            ));
+    }
+    if sc.card_kind == "compare" {
+        let mut cols = row().w_full().gap(10.0);
+        for n in 0..2usize {
+            cols = cols.child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(6.0)
+                    .child(field(
+                        &sc.col_label[n],
+                        format!("{key}/clabel{n}"),
+                        if n == 0 { "Antes" } else { "Ahora" },
+                        move |s| &mut pick_scene(s, i).col_label[n],
+                    ))
+                    .child(field(
+                        &sc.col_text[n],
+                        format!("{key}/ctext{n}"),
+                        "Una frase corta",
+                        move |s| &mut pick_scene(s, i).col_text[n],
+                    )),
+            );
+        }
+        c = c.child(cols);
+    }
+    if let Some(sub) = sub_label {
+        c = c.child(label(sub)).child(field(
+            &sc.c_sub,
+            format!("{key}/csub"),
+            "Opcional",
+            move |s| &mut pick_scene(s, i).c_sub,
+        ));
+    }
+    c
+}
+
+fn scene_card(s: &State, id: &str, i: usize, sc: &SceneEdit, p: &Value) -> El {
+    let chars = &s.video_ui.chars;
+    let server = &p["scenes"][i];
+    let status = server["status"].as_str().unwrap_or("pending");
     let tone = match status {
         "done" => th::green(),
         "failed" => th::red(),
@@ -968,7 +1340,7 @@ fn scene_card(id: &str, i: usize, sc: &SceneEdit, status: &str, chars: &[CharEdi
             ))
             .child(row().grow(1.0))
             .child(button(
-                "Quitar",
+                "Quitar escena",
                 format!("{key}/remove"),
                 th::glass_strong(),
                 move |s: &mut State| {
@@ -978,90 +1350,76 @@ fn scene_card(id: &str, i: usize, sc: &SceneEdit, status: &str, chars: &[CharEdi
                 },
             )),
     );
-    c = c.child(pills(
-        &format!("{key}/source"),
-        &SOURCES,
-        sc.source,
-        move |s, v| {
-            pick_scene(s, i).source = SOURCES
-                .iter()
-                .map(|x| x.0)
-                .find(|x| *x == v)
-                .unwrap_or("clip")
-        },
-    ));
-    c = c.child(label("SEGUNDOS")).child(field(
+    if let Some(look) = server["look_artifact_id"]
+        .as_str()
+        .filter(|a| !a.is_empty())
+    {
+        c = c
+            .child(label(
+                "IMAGEN DE LA ESCENA (tu rostro con el vestuario y la escenografía elegidos)",
+            ))
+            .child(thumb(s, format!("{key}/look"), Some(look), 108.0, 192.0));
+    }
+    c = c
+        .child(pills(
+            &format!("{key}/source"),
+            &SOURCES,
+            sc.source,
+            move |s, v| {
+                let sc = pick_scene(s, i);
+                sc.source = SOURCES
+                    .iter()
+                    .map(|x| x.0)
+                    .find(|x| *x == v)
+                    .unwrap_or("clip");
+                if sc.source != "clip" {
+                    sc.characters.clear();
+                }
+            },
+        ))
+        .child(hint(match sc.source {
+            "card" => "Texto exacto con tu identidad visual, sin avatar y sin costo.",
+            "image" => "Una imagen de Nano Banana con zoom o paneo (≈ US$ 0,04). Sin avatar.",
+            _ => "Video de Gemini: movimiento real, personas, acción.",
+        }));
+    c = c.child(label("DURACIÓN (SEGUNDOS)")).child(field(
         &sc.seconds,
         format!("{key}/seconds"),
         "5",
         move |s| &mut pick_scene(s, i).seconds,
     ));
     if sc.source == "card" {
-        c = c.child(pills(
-            &format!("{key}/kind"),
-            &CARD_KINDS,
-            sc.card_kind,
-            move |s, v| {
-                pick_scene(s, i).card_kind = CARD_KINDS
-                    .iter()
-                    .map(|x| x.0)
-                    .find(|x| *x == v)
-                    .unwrap_or("title")
-            },
-        ));
-        c = c.child(label("TÍTULO DE LA TARJETA")).child(field(
-            &sc.c_title,
-            format!("{key}/ctitle"),
-            "Texto principal",
-            move |s| &mut pick_scene(s, i).c_title,
-        ));
-        if sc.card_kind == "stat" {
-            c = c.child(label("CIFRA")).child(field(
-                &sc.c_value,
-                format!("{key}/cvalue"),
-                "73 %",
-                move |s| &mut pick_scene(s, i).c_value,
-            ));
-        }
-        if matches!(sc.card_kind, "title" | "stat" | "quote" | "cta") {
-            c = c.child(label("TEXTO DE APOYO")).child(field(
-                &sc.c_sub,
-                format!("{key}/csub"),
-                "Opcional",
-                move |s| &mut pick_scene(s, i).c_sub,
-            ));
-        }
-        if matches!(sc.card_kind, "list" | "compare") {
-            let hint = if sc.card_kind == "list" {
-                "Un elemento por línea (hasta 5)"
-            } else {
-                "Dos líneas: «Antes: texto» y «Después: texto»"
-            };
-            c = c
-                .child(label(if sc.card_kind == "list" {
-                    "ELEMENTOS"
-                } else {
-                    "COLUMNAS"
-                }))
-                .child(field(
-                    &sc.c_items,
-                    format!("{key}/citems"),
-                    hint,
-                    move |s| &mut pick_scene(s, i).c_items,
-                ));
-        }
+        c = c.child(card_editor(&key, i, sc));
     } else {
         let what = if sc.source == "image" {
-            "QUÉ SE VE (texto entre comillas)"
+            "QUÉ SE VE (TEXTO ENTRE COMILLAS Y CORTO)"
         } else {
             "QUÉ SE VE EN EL CLIP"
         };
-        c = c.child(label(what)).child(field(
+        c = c.child(label(what)).child(area(
             &sc.prompt,
             format!("{key}/prompt"),
-            "Describe la escena",
+            "Qué se ve y qué pasa: sujeto, acción, cámara y luz.",
+            64.0,
             move |s| &mut pick_scene(s, i).prompt,
         ));
+        if sc.source == "clip" {
+            c = c
+                .child(label("VESTUARIO"))
+                .child(field(
+                    &sc.wardrobe,
+                    format!("{key}/wardrobe"),
+                    "Lo decide el Director de video",
+                    move |s| &mut pick_scene(s, i).wardrobe,
+                ))
+                .child(label("ESCENOGRAFÍA"))
+                .child(field(
+                    &sc.setting,
+                    format!("{key}/setting"),
+                    "Lugar, luz y ambiente",
+                    move |s| &mut pick_scene(s, i).setting,
+                ));
+        }
         // Quién sale: solo los clips llevan personajes (hasta 2); las tarjetas y las imágenes de apoyo no.
         let saved: Vec<&CharEdit> = chars.iter().filter(|c| c.id.is_some()).collect();
         if sc.source == "clip" && !saved.is_empty() {
@@ -1092,12 +1450,178 @@ fn scene_card(id: &str, i: usize, sc: &SceneEdit, status: &str, chars: &[CharEdi
             c = c.child(label("QUIÉN SALE (hasta 2)")).child(who);
         }
     }
-    c.child(label("LO QUE SE DICE (voz en off)")).child(field(
-        &sc.dialogue,
-        format!("{key}/dialogue"),
-        "Vacío = sin voz",
-        move |s| &mut pick_scene(s, i).dialogue,
-    ))
+    // Diálogo con su cupo de caracteres.
+    let max = (sc.seconds.text.trim().parse::<f64>().unwrap_or(0.0) * DIALOGUE_CHARS_PER_SECOND)
+        .floor() as usize;
+    let spoken = strip_tags(&sc.dialogue.text).chars().count();
+    c = c
+        .child(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(label(if sc.source == "clip" {
+                    "DIÁLOGO"
+                } else {
+                    "LO QUE SE DICE (voz en off)"
+                }))
+                .child(chip(
+                    &format!("{spoken}/{max}"),
+                    if spoken > max {
+                        th::red()
+                    } else {
+                        th::muted_foreground()
+                    },
+                )),
+        )
+        .child(area(
+            &sc.dialogue,
+            format!("{key}/dialogue"),
+            if sc.source == "clip" {
+                "Lo que dice el personaje (opcional). Con voz de ElevenLabs se narra con ella."
+            } else {
+                "Lo que cuenta el narrador sobre esta escena (opcional)."
+            },
+            64.0,
+            move |s| &mut pick_scene(s, i).dialogue,
+        ));
+    // Quien habla en la escena: el primer personaje con voz; si su modelo es expresivo se ofrecen etiquetas de audio.
+    let speaker = sc
+        .characters
+        .iter()
+        .filter_map(|cid| {
+            p["characters"]
+                .as_array()?
+                .iter()
+                .find(|c| c["id"] == cid.as_str())
+        })
+        .find(|c| c["voice_id"].as_str().is_some_and(|v| !v.is_empty()));
+    let expressive = speaker.is_some_and(|c| {
+        c["voice_settings"]["mode"] != "convert"
+            && s.video.shown.status["voice_models"]
+                .as_array()
+                .is_some_and(|m| {
+                    m.iter().any(|x| {
+                        x["id"] == c["voice_settings"]["model_id"] && x["expressive"] == true
+                    })
+                })
+    });
+    if expressive {
+        let mut tags = row().gap(6.0).flex_wrap().center_y();
+        tags = tags.child(hint("Etiquetas de audio (Eleven v4):"));
+        for (n, tag) in AUDIO_TAGS.iter().enumerate() {
+            tags = tags.child(button(
+                tag,
+                format!("{key}/tag/{n}"),
+                th::glass_strong(),
+                move |s: &mut State| {
+                    let d = &mut pick_scene(s, i).dialogue;
+                    let sep = if d.text.is_empty() || d.text.ends_with(' ') {
+                        ""
+                    } else {
+                        " "
+                    };
+                    *d = TextEdit::new(&format!("{}{sep}{tag} ", d.text));
+                },
+            ));
+        }
+        c = c.child(tags);
+    }
+    // Efecto de voz de la escena.
+    if !sc.dialogue.text.trim().is_empty() {
+        let inherited = match sc.characters.first().and_then(|cid| {
+            p["characters"]
+                .as_array()?
+                .iter()
+                .find(|c| c["id"] == cid.as_str())
+        }) {
+            Some(ch) => ch["voice_settings"]["fx"]
+                .as_str()
+                .unwrap_or("none")
+                .to_string(),
+            None if sc.characters.is_empty() && p["narrator"]["voice_id"].as_str().is_some() => {
+                p["narrator"]["voice_settings"]["fx"]
+                    .as_str()
+                    .unwrap_or("none")
+                    .to_string()
+            }
+            None => "none".to_string(),
+        };
+        let who = if sc.characters.is_empty() {
+            "narrador"
+        } else {
+            "personaje"
+        };
+        let current = sc.fx.clone().unwrap_or_else(|| inherited.clone());
+        let mut fxs = row().gap(6.0).flex_wrap();
+        fxs = fxs.child(pill(
+            format!("Como el {who} ({})", fx_label(&inherited)),
+            format!("{key}/fx/inherit"),
+            sc.fx.is_none(),
+            move |s: &mut State| pick_scene(s, i).fx = None,
+        ));
+        for (fid, name) in FX {
+            fxs = fxs.child(pill(
+                name.to_string(),
+                format!("{key}/fx/{fid}"),
+                sc.fx.as_deref() == Some(fid),
+                move |s: &mut State| pick_scene(s, i).fx = Some(fid.to_string()),
+            ));
+        }
+        c = c.child(label("EFECTO DE VOZ DE ESTA ESCENA")).child(fxs);
+        let sug = &p["fx_suggestions"][i];
+        if let Some(sid) = sug["id"].as_str().filter(|x| *x != current) {
+            let sid = sid.to_string();
+            let reason = sug["reason"].as_str().unwrap_or_default();
+            c = c.child(button(
+                &format!("Sugerido: {} · {reason}", fx_label(&sid)),
+                format!("{key}/fx/suggested"),
+                th::blue().alpha(0.35),
+                move |s: &mut State| pick_scene(s, i).fx = Some(sid.clone()),
+            ));
+        }
+    }
+    // Gráfico animado.
+    c = c.child(label("GRÁFICO")).child(pills(
+        &format!("{key}/gkind"),
+        &GRAPHICS,
+        sc.g_kind,
+        move |s, v| {
+            pick_scene(s, i).g_kind = GRAPHICS
+                .iter()
+                .map(|x| x.0)
+                .find(|x| *x == v)
+                .unwrap_or("none")
+        },
+    ));
+    if sc.g_kind != "none" {
+        let (text_label, text_hint) = match sc.g_kind {
+            "title" => ("TÍTULO", "El gancho en pocas palabras"),
+            "lower_third" => ("NOMBRE", "Ana García"),
+            "stat" => ("CIFRA", "73 %"),
+            _ => ("LLAMADA", "Comenta tu caso"),
+        };
+        c = c.child(label(text_label)).child(field(
+            &sc.g_text,
+            format!("{key}/gtext"),
+            text_hint,
+            move |s| &mut pick_scene(s, i).g_text,
+        ));
+        if matches!(sc.g_kind, "lower_third" | "stat") {
+            c = c
+                .child(label(if sc.g_kind == "stat" {
+                    "QUÉ SIGNIFICA"
+                } else {
+                    "CARGO O ROL"
+                }))
+                .child(field(&sc.g_sub, format!("{key}/gsub"), "", move |s| {
+                    &mut pick_scene(s, i).g_sub
+                }));
+        }
+    }
+    if let Some(err) = server["error"].as_str().filter(|e| !e.is_empty()) {
+        c = c.child(note(err, th::red()));
+    }
+    c
 }
 
 /// Personajes del reel: su rostro (foto propia con permiso) o una imagen que dibuja Gemini, su voz y los avatares guardados.
@@ -1144,6 +1668,13 @@ fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
             },
         ));
         c = c.child(head);
+        if let Some(sv) = saved {
+            let art = sv["face_artifact_id"]
+                .as_str()
+                .filter(|a| !a.is_empty())
+                .or_else(|| sv["image_artifact_id"].as_str());
+            c = c.child(thumb(s, format!("{key}/thumb"), art, 96.0, 128.0));
+        }
         c = c.child(label("NOMBRE")).child(field(
             &ch.name,
             format!("{key}/name"),
@@ -1236,6 +1767,31 @@ fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
                     ));
                 }
                 c = c.child(label("VOZ DEL PERSONAJE")).child(voices);
+                if current.is_some() {
+                    let (pidv, cidv, allv) = (id.to_string(), cid.clone(), all.clone());
+                    let apply: std::sync::Arc<dyn Fn(&mut State, Value)> =
+                        std::sync::Arc::new(move |s, patch| {
+                            let mut list = allv.clone();
+                            for c in list.iter_mut().filter(|c| c["id"] == cidv.as_str()) {
+                                c["voice_settings"] = patch.clone();
+                            }
+                            act(
+                                s,
+                                "PATCH",
+                                format!("/api/video/projects/{pidv}"),
+                                Some(json!({"characters": list})),
+                                "Voz ajustada.",
+                            );
+                        });
+                    c = c.child(super::video_finish::voice_controls(
+                        s,
+                        &format!("{key}/vc"),
+                        &sv["voice_settings"],
+                        current.clone(),
+                        false,
+                        apply,
+                    ));
+                }
             }
             // Foto propia: la ruta del archivo y la confirmación de que el rostro es suyo o tiene permiso.
             if !producing {
@@ -1346,120 +1902,7 @@ fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
     r
 }
 
-fn cost_panel(id: &str, p: &Value, producing: bool) -> El {
-    let cost = &p["cost"];
-    let total = cost["total_usd"].as_f64().unwrap_or(0.0);
-    let approved = p["approved_cost_usd"].as_f64();
-    let is_approved = approved.is_some_and(|a| a + 1e-9 >= total);
-    let pending = cost["pending_scenes"].as_u64().unwrap_or(0);
-    let mut r = col().w_full().gap(10.0).child(label("COSTO"));
-    r = r.child(
-        row()
-            .gap(8.0)
-            .flex_wrap()
-            .child(chip(
-                &format!("CLIPS {}", usd(&cost["estimated_usd"])),
-                th::muted_foreground(),
-            ))
-            .child(chip(
-                &format!("IMÁGENES {}", usd(&cost["images_usd"])),
-                th::muted_foreground(),
-            ))
-            .child(chip(
-                &format!("MÚSICA {}", usd(&cost["music_usd"])),
-                th::muted_foreground(),
-            ))
-            .child(chip(
-                &format!("TOTAL {}", usd(&cost["total_usd"])),
-                th::amber(),
-            ))
-            .child(chip(
-                &format!("GASTADO {}", usd(&p["spent_usd"])),
-                th::muted_foreground(),
-            )),
-    );
-    let mut actions = row().gap(10.0).flex_wrap();
-    let (a_id, p_id, r_id) = (id.to_string(), id.to_string(), id.to_string());
-    if pending > 0 && !is_approved && !producing {
-        actions = actions.child(button(
-            &format!("Aprobar {}", usd(&cost["total_usd"])),
-            format!("video/{id}/approve"),
-            th::blue(),
-            move |s: &mut State| {
-                act(
-                    s,
-                    "POST",
-                    format!("/api/video/projects/{a_id}/approve"),
-                    None,
-                    "Costo aprobado.",
-                )
-            },
-        ));
-    }
-    if (is_approved || pending == 0)
-        && !producing
-        && p["scenes"].as_array().is_some_and(|a| !a.is_empty())
-        && p["final_path"].is_null()
-    {
-        actions = actions.child(button(
-            "Producir reel",
-            format!("video/{id}/produce"),
-            th::green().alpha(0.35),
-            move |s: &mut State| {
-                act(
-                    s,
-                    "POST",
-                    format!("/api/video/projects/{p_id}/produce"),
-                    None,
-                    "Producción iniciada.",
-                )
-            },
-        ));
-    }
-    if is_approved && !producing {
-        actions = actions.child(button(
-            "Quitar aprobación",
-            format!("video/{id}/revoke"),
-            th::glass_strong(),
-            move |s: &mut State| {
-                act(
-                    s,
-                    "POST",
-                    format!("/api/video/projects/{r_id}/revoke"),
-                    None,
-                    "Aprobación retirada.",
-                )
-            },
-        ));
-    }
-    if producing {
-        actions = actions.child(note(
-            "Produciendo… esto puede tardar varios minutos.",
-            th::amber(),
-        ));
-    }
-    let redub = cost["redub_available"].as_u64().unwrap_or(0) > 0;
-    if redub && !producing {
-        let rid = id.to_string();
-        actions = actions.child(button(
-            "Rehacer la voz (sin costo de video)",
-            format!("video/{id}/redub"),
-            th::glass_strong(),
-            move |s: &mut State| {
-                act(
-                    s,
-                    "POST",
-                    format!("/api/video/projects/{rid}/redub"),
-                    None,
-                    "Rehaciendo la voz.",
-                )
-            },
-        ));
-    }
-    r.child(actions)
-}
-
-fn toggle(
+pub(super) fn toggle(
     key: String,
     on_label: &str,
     off_label: &str,
@@ -1472,116 +1915,6 @@ fn toggle(
         on,
         press,
     )
-}
-
-fn finish_panel(s: &State, id: &str, p: &Value) -> El {
-    let style = &p["style"];
-    let mut r = col().w_full().gap(10.0).child(label("ACABADO"));
-    let ident = p["identity"]["preset"]
-        .as_str()
-        .unwrap_or("swiss")
-        .to_string();
-    let idc = id.to_string();
-    r = r.child(label("ESTILO VISUAL")).child(pills(
-        &format!("video/{id}/preset"),
-        &PRESETS,
-        &ident,
-        move |s, v| {
-            act(
-                s,
-                "PATCH",
-                format!("/api/video/projects/{idc}"),
-                Some(json!({"identity": {"preset": v}})),
-                "Estilo cambiado.",
-            )
-        },
-    ));
-    let tr = style["transition"]["type"]
-        .as_str()
-        .unwrap_or("fade")
-        .to_string();
-    let idt = id.to_string();
-    r = r.child(label("TRANSICIÓN")).child(pills(
-        &format!("video/{id}/transition"),
-        &TRANSITIONS,
-        &tr,
-        move |s, v| {
-            act(
-                s,
-                "PATCH",
-                format!("/api/video/projects/{idt}"),
-                Some(json!({"style": {"transition": {"type": v}}})),
-                "Transición cambiada.",
-            )
-        },
-    ));
-    let (subs, music) = (p["subtitles"] == true, style["music"]["enabled"] == true);
-    let (ids, idm) = (id.to_string(), id.to_string());
-    r = r.child(
-        row()
-            .gap(8.0)
-            .flex_wrap()
-            .child(toggle(
-                format!("video/{id}/subs"),
-                "Subtítulos: sí",
-                "Subtítulos: no",
-                subs,
-                move |s: &mut State| {
-                    act(
-                        s,
-                        "PATCH",
-                        format!("/api/video/projects/{ids}"),
-                        Some(json!({"subtitles": !subs})),
-                        "Subtítulos cambiados.",
-                    )
-                },
-            ))
-            .child(toggle(
-                format!("video/{id}/music"),
-                "Música de fondo: sí",
-                "Música de fondo: no",
-                music,
-                move |s: &mut State| {
-                    act(
-                        s,
-                        "PATCH",
-                        format!("/api/video/projects/{idm}"),
-                        Some(json!({"style": {"music": {"enabled": !music}}})),
-                        "Música cambiada.",
-                    )
-                },
-            )),
-    );
-    if music {
-        r = r.child(label("ÁNIMO DE LA MÚSICA (opcional)")).child(field(
-            &s.video_ui.mood,
-            format!("video/{id}/mood"),
-            "Ej.: piano cálido y tranquilo",
-            |s| &mut s.video_ui.mood,
-        ));
-        if p["status"] == "done" {
-            let idr = id.to_string();
-            r = r.child(row().child(button(
-                if p["music"].is_null() {
-                    "Agregar música (≈0.08 USD)"
-                } else {
-                    "Rehacer música (≈0.08 USD)"
-                },
-                format!("video/{id}/remix"),
-                th::glass_strong(),
-                move |s: &mut State| {
-                    act(
-                        s,
-                        "POST",
-                        format!("/api/video/projects/{idr}/music"),
-                        None,
-                        "Componiendo la música.",
-                    )
-                },
-            )));
-        }
-    }
-    r
 }
 
 fn voice_panel(s: &State, id: &str, p: &Value) -> El {
@@ -1604,7 +1937,7 @@ fn voice_panel(s: &State, id: &str, p: &Value) -> El {
             )
         },
     ));
-    for v in d.voices.iter().take(12) {
+    for v in d.voices.iter().take(24) {
         let (vid, name) = (
             v["voice_id"].as_str().unwrap_or_default().to_string(),
             v["name"].as_str().unwrap_or_default().to_string(),
@@ -1634,25 +1967,28 @@ fn voice_panel(s: &State, id: &str, p: &Value) -> El {
             th::muted_foreground(),
         ));
     }
-    if current.is_some() {
-        let fx = p["narrator"]["voice_settings"]["fx"]
-            .as_str()
-            .unwrap_or("studio")
-            .to_string();
-        let idf = id.to_string();
-        r = r.child(label("EFECTO DE VOZ")).child(pills(
-            &format!("video/{id}/fx"),
-            &FX,
-            &fx,
-            move |s, v| {
+    if let Some(vid) = current.clone() {
+        let mut vs = p["narrator"]["voice_settings"].clone();
+        vs["mode"] = json!("narration");
+        let idn2 = id.to_string();
+        let apply: std::sync::Arc<dyn Fn(&mut State, Value)> =
+            std::sync::Arc::new(move |s, mut patch| {
+                patch["mode"] = json!("narration");
                 act(
                     s,
                     "PATCH",
-                    format!("/api/video/projects/{idf}"),
-                    Some(json!({"narrator": {"voice_settings": {"fx": v}}})),
-                    "Efecto cambiado.",
-                )
-            },
+                    format!("/api/video/projects/{idn2}"),
+                    Some(json!({"narrator": {"voice_settings": patch}})),
+                    "Voz ajustada.",
+                );
+            });
+        r = r.child(super::video_finish::voice_controls(
+            s,
+            &format!("video/{id}/narrator"),
+            &vs,
+            Some(vid),
+            true,
+            apply,
         ));
     }
     if d.voice_enabled {
@@ -1692,30 +2028,6 @@ fn voice_panel(s: &State, id: &str, p: &Value) -> El {
     r
 }
 
-fn activity_panel(p: &Value) -> El {
-    let lines = activity(p, 14);
-    let mut c = col().w_full().gap(4.0).child(label("QUÉ ESTÁ PASANDO"));
-    if lines.is_empty() {
-        c = c.child(note("Aún no hay actividad.", th::text_muted()));
-    }
-    for (kind, line) in lines {
-        let tone = match kind.as_str() {
-            "error" => th::red(),
-            "warn" => th::amber(),
-            "done" => th::green(),
-            _ => th::muted_foreground(),
-        };
-        c = c.child(
-            text(line)
-                .font(TextStyle::new(12.0, 400.0))
-                .color(tone)
-                .wrap()
-                .selectable(true),
-        );
-    }
-    c
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1735,10 +2047,24 @@ mod tests {
     }
 
     #[test]
-    fn a_comparison_is_written_as_two_labeled_lines() {
+    fn audio_tags_do_not_count_as_spoken_text() {
+        assert_eq!(
+            strip_tags("[excited] Hola [whispering] a todos"),
+            "Hola  a todos"
+        );
+        assert_eq!(strip_tags("Sin etiquetas"), "Sin etiquetas");
+        assert_eq!(
+            strip_tags("Un [corchete sin cerrar"),
+            "Un [corchete sin cerrar"
+        );
+    }
+
+    #[test]
+    fn a_comparison_keeps_its_two_labeled_columns() {
         let mut e = SceneEdit::blank("card");
         e.card_kind = "compare";
-        e.c_items = TextEdit::new("Antes: a mano\nDespués: con IA");
+        e.col_label = [TextEdit::new("Antes"), TextEdit::new("Después")];
+        e.col_text = [TextEdit::new("a mano"), TextEdit::new("con IA")];
         let v = e.to_json();
         assert_eq!(
             v["card"]["columns"][0],
@@ -1749,7 +2075,8 @@ mod tests {
             json!({"label":"Después","text":"con IA"})
         );
         let back = SceneEdit::from_json(&json!({"source":"card","card":v["card"]}));
-        assert_eq!(back.c_items.text, "Antes: a mano\nDespués: con IA");
+        assert_eq!(back.col_label[1].text, "Después");
+        assert_eq!(back.col_text[0].text, "a mano");
     }
 
     #[test]

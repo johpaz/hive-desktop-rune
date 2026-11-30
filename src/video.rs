@@ -42,6 +42,7 @@ pub struct Video {
     last: Option<Instant>,
 }
 
+#[cfg(test)]
 fn text(v: &Value, k: &str) -> String {
     v[k].as_str().unwrap_or_default().to_string()
 }
@@ -150,6 +151,50 @@ impl Video {
             }
             load(&conn, &data);
             busy.store(false, Ordering::SeqCst);
+        });
+    }
+
+    /// Prueba una voz con los ajustes elegidos: el gateway la sintetiza, se guarda en un archivo temporal y se abre con el
+    /// reproductor del sistema. Gasta caracteres del plan de ElevenLabs.
+    pub fn preview_voice(&mut self, conn: &Conn, body: Value) {
+        let (conn, data) = (conn.clone(), self.data.clone());
+        {
+            let mut d = data.lock().unwrap();
+            d.notice = Some("Preparando la prueba de voz…".into());
+            d.error = None;
+        }
+        std::thread::spawn(move || {
+            let outcome = request(&conn, "POST", "/api/video/voices/preview", Some(body))
+                .map_err(failure)
+                .and_then(|v| {
+                    use base64::Engine;
+                    let bytes = base64::engine::general_purpose::STANDARD
+                        .decode(v["audio"].as_str().unwrap_or_default())
+                        .map_err(|_| "El gateway devolvió un audio ilegible.".to_string())?;
+                    let path = std::env::temp_dir()
+                        .join(format!("hive-prueba-de-voz-{}.mp3", std::process::id()));
+                    std::fs::write(&path, bytes)
+                        .map_err(|e| format!("No pude guardar la prueba: {e}"))?;
+                    #[cfg(not(test))]
+                    let _ = std::process::Command::new("xdg-open")
+                        .arg(&path)
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .spawn();
+                    Ok(())
+                });
+            let mut d = data.lock().unwrap();
+            match outcome {
+                Ok(()) => {
+                    d.notice = Some("Prueba de voz lista: se abre en tu reproductor.".into());
+                    d.error = None;
+                }
+                Err(e) => {
+                    d.error = Some(e);
+                    d.notice = None;
+                }
+            }
         });
     }
 
@@ -330,6 +375,7 @@ fn load(conn: &Conn, data: &Arc<Mutex<Data>>) {
 }
 
 /// «Escena 2 · …» de la bitácora, las más recientes al final.
+#[cfg(test)]
 pub fn activity(p: &Value, max: usize) -> Vec<(String, String)> {
     let all: Vec<&Value> = p["activity"].as_array().into_iter().flatten().collect();
     all.iter()
