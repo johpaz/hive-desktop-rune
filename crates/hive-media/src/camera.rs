@@ -2,7 +2,7 @@
 //! y Windows (Media Foundation) a través de `nokhwa`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
@@ -14,8 +14,8 @@ use nokhwa::utils::{
 
 use crate::error::{MediaError, MediaErrorKind};
 use crate::video::{
-    encode_jpeg, FrameKind, Pacer, Pixels, VideoFrame, CAMERA_MODEL, CAMERA_PREVIEW,
-    CAMERA_PREVIEW_INTERVAL, MODEL_INTERVAL,
+    CAMERA_MODEL, CAMERA_PREVIEW, CAMERA_PREVIEW_INTERVAL, FrameKind, MODEL_INTERVAL, Pacer,
+    Pixels, VideoFrame, encode_jpeg,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -146,21 +146,21 @@ impl Camera {
                         continue;
                     };
                     let (w, h, raw) = (img.width(), img.height(), img.as_raw());
-                    if quiere_previa {
-                        if let Ok(jpeg) = encode_jpeg(raw, w, h, Pixels::Rgb, CAMERA_PREVIEW) {
-                            on_frame(VideoFrame {
-                                kind: FrameKind::Preview,
-                                jpeg,
-                            });
-                        }
+                    if quiere_previa
+                        && let Ok(jpeg) = encode_jpeg(raw, w, h, Pixels::Rgb, CAMERA_PREVIEW)
+                    {
+                        on_frame(VideoFrame {
+                            kind: FrameKind::Preview,
+                            jpeg,
+                        });
                     }
-                    if quiere_modelo {
-                        if let Ok(jpeg) = encode_jpeg(raw, w, h, Pixels::Rgb, CAMERA_MODEL) {
-                            on_frame(VideoFrame {
-                                kind: FrameKind::Model,
-                                jpeg,
-                            });
-                        }
+                    if quiere_modelo
+                        && let Ok(jpeg) = encode_jpeg(raw, w, h, Pixels::Rgb, CAMERA_MODEL)
+                    {
+                        on_frame(VideoFrame {
+                            kind: FrameKind::Model,
+                            jpeg,
+                        });
                     }
                 }
                 let _ = camara.stop_stream();

@@ -2,24 +2,20 @@
 //! interfaz flotando encima: cabecera, telemetría real de la sesión, mando de llamada y transcripción.
 //! Mismo diseño que `VoiceConsole.tsx` de la web.
 
-use crate::ui::text;
 use crate::ui::Tap;
-use rune::tok::{radius, type_, TextStyle};
-use rune::{col, row, El};
+use crate::ui::text;
+use rune::tok::{TextStyle, radius, type_};
+use rune::{El, col, row};
 
 use super::icons;
 use super::theme::vx;
 use crate::live::stage::{LIVE_MARK, SLOT_KEY};
-use crate::live::state::{short_model, Bia, LANGS, VOICES};
+use crate::live::state::{Bia, LANGS, VOICES, short_model};
 use crate::{Screen, State};
 
 const PANEL_W: f32 = 336.0;
 fn head_height(w: f32) -> f32 {
-    if w < 600.0 {
-        112.0
-    } else {
-        72.0
-    }
+    if w < 600.0 { 112.0 } else { 72.0 }
 }
 
 fn mono(size: f32, tracking: f32) -> TextStyle {
@@ -242,14 +238,14 @@ fn header(s: &State, w: f32) -> El {
                     .color(tone),
             ),
     );
-    if s.voice_live {
-        if let Some(m) = &s.live.model {
-            state = state.child(
-                text(format!("{} · {}", short_model(m), s.live.voice_id()))
-                    .font(mono(10.0, 0.5))
-                    .color(vx::dim()),
-            );
-        }
+    if s.voice_live
+        && let Some(m) = &s.live.model
+    {
+        state = state.child(
+            text(format!("{} · {}", short_model(m), s.live.voice_id()))
+                .font(mono(10.0, 0.5))
+                .color(vx::dim()),
+        );
     }
     glass()
         .key("live/head")
@@ -685,11 +681,7 @@ fn aux(
             },
         )
         .child(rune::icon(ico, 17.0).color(c));
-    if enabled {
-        b.tap(press)
-    } else {
-        b
-    }
+    if enabled { b.tap(press) } else { b }
 }
 
 fn dock(s: &State, w: f32, h: f32) -> El {

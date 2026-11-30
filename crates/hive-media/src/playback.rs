@@ -9,9 +9,9 @@ use std::thread::JoinHandle;
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 
-use crate::devices::{resolve, Direction};
-use crate::dsp::{pcm16_to_f32, Resampler, OUTPUT_RATE};
-use crate::echo::{EchoCanceller, APM_FRAME, APM_RATE};
+use crate::devices::{Direction, resolve};
+use crate::dsp::{OUTPUT_RATE, Resampler, pcm16_to_f32};
+use crate::echo::{APM_FRAME, APM_RATE, EchoCanceller};
 use crate::error::{MediaError, MediaErrorKind};
 
 /// Tope de lo que se admite en cola (a la frecuencia del dispositivo, en segundos).

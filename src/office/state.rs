@@ -3,13 +3,13 @@
 use std::collections::HashMap;
 
 use super::camera::{Camera, Vec3};
-use super::effects::{self, make_field, Bursts, FieldParticle, JevFx, Trail, Transfers};
+use super::effects::{self, Bursts, FieldParticle, JevFx, Trail, Transfers, make_field};
 use super::graph::Graph;
 use super::hud::{Director, Feed};
 use super::model::{self, Coordinator, Desk, DeskState};
-use super::rig::{Inertia, Mode, Rig, CORE_FOCUS};
+use super::rig::{CORE_FOCUS, Inertia, Mode, Rig};
 use super::sound::SoundCues;
-use super::swarm::{bee_orbit, Bee, OrbitSpec};
+use super::swarm::{Bee, OrbitSpec, bee_orbit};
 use crate::settings::api::Agent;
 
 /// Cómo se ve una abeja según lo que hace (`FLAP_BY_STATE` de la UI web).

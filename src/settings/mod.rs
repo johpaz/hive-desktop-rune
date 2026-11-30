@@ -37,7 +37,8 @@ pub enum Tab {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Data {
     pub providers: Vec<Provider>,
-    pub piper: Option<serde_json::Value>,
+    /// Estado de la voz local (Kitten): fase, instalación, voces.
+    pub local_voice: Option<serde_json::Value>,
     pub agents: Vec<Agent>,
     pub channels: Vec<Channel>,
     pub tools: Vec<Tool>,
@@ -106,7 +107,8 @@ pub enum Action {
     SyncModels {
         id: String,
     },
-    Piper {
+    /// Una operación de la voz local: `status`, `start`, `stop` o `speak`.
+    LocalVoice {
         operation: String,
         payload: serde_json::Value,
     },
@@ -287,7 +289,9 @@ pub struct Settings {
     pub whatsapp_poll_ms: Option<u64>,
     /// Búsqueda en herramientas y skills.
     pub filter: TextEdit,
-    pub piper_text: TextEdit,
+    pub voice_text: TextEdit,
+    /// Voz elegida para «Probar voz» (Lucía es la predeterminada).
+    pub voice_choice: String,
 }
 
 type Snapshot = (Vec<Provider>, Vec<Agent>, Vec<Channel>);
@@ -429,10 +433,10 @@ impl Settings {
                 if key.is_empty() {
                     return self.note("Escribe la clave primero");
                 }
-                if matches!(action, Action::SetKey { .. }) {
-                    if let Some(e) = self.keys.get_mut(id) {
-                        e.clear(); // la clave no se queda en pantalla
-                    }
+                if matches!(action, Action::SetKey { .. })
+                    && let Some(e) = self.keys.get_mut(id)
+                {
+                    e.clear(); // la clave no se queda en pantalla
                 }
             }
             Action::CreateChannel => {
@@ -495,11 +499,15 @@ impl Settings {
             return self.link_whatsapp(conn, id.clone());
         }
 
-        if let Action::Piper { operation, payload } = &action {
+        if let Action::LocalVoice { operation, payload } = &action {
             let operation = operation.clone();
             let mut payload = payload.clone();
             if operation == "speak" {
-                payload = json!({"text":if self.piper_text.text.trim().is_empty(){"Hola, soy BIA. Esta es la voz local de Hive."}else{self.piper_text.text.trim()}});
+                let text = self.voice_text.text.trim();
+                payload = json!({
+                    "text": if text.is_empty() { "Hola, soy BIA. Esta es la voz local de Hive." } else { text },
+                    "voice": if self.voice_choice.is_empty() { "lucia" } else { self.voice_choice.as_str() },
+                });
             }
             let data = self.data.clone();
             if data.lock().unwrap().busy > 0 {
@@ -517,7 +525,7 @@ impl Settings {
                 );
                 let result = result.and_then(|value| {
                     if operation == "speak" {
-                        play_piper(&value, output.as_deref()).map_err(ApiError::Net)?;
+                        play_local_voice(&value, output.as_deref()).map_err(ApiError::Net)?;
                     }
                     Ok(value)
                 });
@@ -526,14 +534,16 @@ impl Settings {
                 match result {
                     Ok(v) => {
                         if operation != "speak" {
-                            d.piper = Some(v);
+                            // `start` y `stop` devuelven `{status}`; `status`, el estado mismo.
+                            d.local_voice = Some(v.get("status").cloned().unwrap_or(v));
                         }
                         d.error = None;
                         d.notice = Some(
-                            if operation == "speak" {
-                                "Prueba de voz terminada"
-                            } else {
-                                "Estado de Piper actualizado"
+                            match operation.as_str() {
+                                "speak" => "Prueba de voz terminada",
+                                "start" => "Iniciando la voz local",
+                                "stop" => "Voz local detenida",
+                                _ => "Estado de la voz local actualizado",
                             }
                             .into(),
                         );
@@ -543,6 +553,13 @@ impl Settings {
                         d.error = Some(e.to_string());
                         d.notice = None;
                     }
+                }
+                let follow =
+                    operation == "start" && d.local_voice.as_ref().is_some_and(voice_is_working);
+                drop(d);
+                // La instalación y la carga del modelo tardan (minutos la primera vez): se sigue el estado solo.
+                if follow {
+                    poll_local_voice(conn, data);
                 }
             });
             return;
@@ -559,7 +576,7 @@ impl Settings {
                 Action::Refresh | Action::RefreshExtras | Action::VerifyKey { .. }
             );
             let result: Result<&'static str, ApiError> = match &action {
-                Action::Piper { .. } => unreachable!(),
+                Action::LocalVoice { .. } => unreachable!(),
                 Action::Refresh | Action::RefreshExtras => Ok(""),
                 Action::ToggleTool { id, active } => {
                     api::toggle_tool(&conn, id, *active).map(|_| "Herramienta actualizada")
@@ -672,9 +689,33 @@ impl Settings {
     }
 }
 
-fn play_piper(value: &serde_json::Value, output: Option<&str>) -> Result<(), String> {
+/// ¿La voz local está instalándose o cargando el modelo (y por tanto el estado va a cambiar)?
+pub(crate) fn voice_is_working(status: &serde_json::Value) -> bool {
+    matches!(status["phase"].as_str(), Some("installing" | "starting"))
+}
+
+/// Consulta el estado cada 2 s hasta que termina de instalar o cargar (tope de 15 min).
+fn poll_local_voice(conn: Conn, data: Arc<Mutex<Data>>) {
+    thread::spawn(move || {
+        for _ in 0..450 {
+            thread::sleep(std::time::Duration::from_secs(2));
+            let Ok(status) = api::request(&conn, "GET", "/api/tts-local/status", None) else {
+                return;
+            };
+            let working = voice_is_working(&status);
+            data.lock().unwrap().local_voice = Some(status);
+            if !working {
+                return;
+            }
+        }
+    });
+}
+
+fn play_local_voice(value: &serde_json::Value, output: Option<&str>) -> Result<(), String> {
     use base64::Engine;
-    let audio = value["audio"].as_str().ok_or("Piper no devolvió audio")?;
+    let audio = value["audio"]
+        .as_str()
+        .ok_or("La voz local no devolvió audio")?;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(audio)
         .map_err(|_| "Audio local inválido")?;

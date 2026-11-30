@@ -2,7 +2,7 @@
 //! local (`~/.config/hive-desktop-rune/audio.json`, sin secretos); vacío = el predeterminado del sistema.
 //! Un archivo anterior, sin `camera`, sigue valiendo.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Prefs {
@@ -64,6 +64,14 @@ mod tests {
             "un archivo vacío o dañado no rompe nada"
         );
         assert_eq!(parse("no es json"), Prefs::default());
-        assert_eq!(parse(r#"{"input":"","output":"o"}"#), Prefs { input: None, output: Some("o".into()), camera: None }, "una cadena vacía es «predeterminado»; sin `camera` (archivo anterior) tampoco hay cámara elegida");
+        assert_eq!(
+            parse(r#"{"input":"","output":"o"}"#),
+            Prefs {
+                input: None,
+                output: Some("o".into()),
+                camera: None
+            },
+            "una cadena vacía es «predeterminado»; sin `camera` (archivo anterior) tampoco hay cámara elegida"
+        );
     }
 }

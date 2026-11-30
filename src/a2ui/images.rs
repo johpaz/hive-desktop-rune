@@ -9,8 +9,8 @@ use std::{
     io::Read,
     net::IpAddr,
     sync::{
-        atomic::{AtomicBool, Ordering},
         Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
     },
     thread,
     time::Duration,
@@ -258,7 +258,7 @@ mod tests {
             "/media/clip.mp4",
             "file:///etc/passwd",
             "javascript:alert(1)",
-            "http://127.0.0.1:18790/x.mp4",
+            "http://127.0.0.1:18795/x.mp4",
             "http://192.168.1.4/x.mp4",
             "http://localhost/x",
             "https://user:pw@example.com/x",
@@ -296,20 +296,22 @@ mod tests {
             resolve("https://example.com/a.png", None),
             Ok(("https://example.com/a.png".to_string(), false))
         );
-        assert!(resolve(
-            "http://example.com/a.png",
-            Some(&gw("http://127.0.0.1:18790"))
-        )
-        .is_ok());
+        assert!(
+            resolve(
+                "http://example.com/a.png",
+                Some(&gw("http://127.0.0.1:18795"))
+            )
+            .is_ok()
+        );
     }
 
     #[test]
     fn relative_paths_resolve_against_the_gateway_and_carry_the_token() {
-        let o = gw("http://127.0.0.1:18790");
+        let o = gw("http://127.0.0.1:18795");
         assert_eq!(
             resolve("/api/artifacts/x/download", Some(&o)),
             Ok((
-                "http://127.0.0.1:18790/api/artifacts/x/download".to_string(),
+                "http://127.0.0.1:18795/api/artifacts/x/download".to_string(),
                 true
             ))
         );
@@ -325,7 +327,7 @@ mod tests {
 
     #[test]
     fn local_and_private_addresses_are_blocked() {
-        let o = gw("http://127.0.0.1:18790");
+        let o = gw("http://127.0.0.1:18795");
         for bad in [
             "http://localhost/x.png",
             "http://127.0.0.1:5500/x.png",
@@ -344,9 +346,9 @@ mod tests {
 
     #[test]
     fn only_the_gateways_own_origin_may_be_local() {
-        let o = gw("http://127.0.0.1:18790");
+        let o = gw("http://127.0.0.1:18795");
         assert_eq!(
-            resolve("http://127.0.0.1:18790/api/artifacts/1/download", Some(&o)).map(|(_, t)| t),
+            resolve("http://127.0.0.1:18795/api/artifacts/1/download", Some(&o)).map(|(_, t)| t),
             Ok(true)
         );
         assert!(
@@ -373,9 +375,11 @@ mod tests {
         let (w, h, rgba) = decode(&png(3, 2)).unwrap();
         assert_eq!((w, h, rgba.len()), (3, 2, 3 * 2 * 4));
         assert!(decode(b"esto no es una imagen").is_err());
-        assert!(decode(&png(MAX_DIM + 1, 1))
-            .unwrap_err()
-            .contains("demasiado grande"));
+        assert!(
+            decode(&png(MAX_DIM + 1, 1))
+                .unwrap_err()
+                .contains("demasiado grande")
+        );
     }
 
     /// Servidor HTTP de una sola respuesta; devuelve el puerto y lo que recibió.

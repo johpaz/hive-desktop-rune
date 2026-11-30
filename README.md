@@ -1,6 +1,6 @@
 # Hive de escritorio sobre Rune
 
-Cliente nativo Rust conectado a `hive-gateway-rust`, del proyecto vecino `../hiveSDK-Rust`.
+Cliente nativo Rust conectado a `hive-gateway-rust` (crate publicado en crates.io; versión en `GATEWAY_VERSION`).
 La integración habilita chat, streaming, narraciones, cancelación, sesiones y oficina 3D en vivo.
 El coordinador puede consultar a los especialistas de HiveDB mediante `task_delegate`; sus llamadas
 al modelo se ejecutan realmente en el SDK y sus estados y relaciones aparecen en la oficina.
@@ -32,7 +32,7 @@ El Panel interactivo permite formularios creados por el coordinador y sus accion
 vuelven al SDK. Para usar nuevas herramientas en un hilo que indica configuración
 anterior, crea una conversación nueva; se conserva el historial y sus checkpoints.
 
-## Catálogo, visión, voz y Piper
+## Catálogo, visión, imágenes, voz y Kitten
 
 Providers agrupa los modelos por tipo y capacidades: un mismo proveedor como Gemini
 puede aparecer en Lenguaje, Imagen y Voz. Imagen distingue análisis de visión de
@@ -47,10 +47,21 @@ hacer inferencias. Los modelos sin metadatos publicados se indican en la interfa
 La disponibilidad puede depender de región, plan y endpoint; Qwen 4 Preview muestra
 su requisito de Token Plan y su fecha de finalización.
 
-En Voz, abre **Piper → CONFIG → Consultar estado** para instalar el binario nativo,
-descargar y elegir una voz local, ajustar velocidad e iniciar/detener el servicio.
-**Probar voz** sintetiza el texto y usa la salida de audio seleccionada. No requiere
-clave de API. La instalación automática está disponible en Linux/macOS x64 y ARM64.
+En Voz, abre **Kitten → CONFIG → Consultar estado** para instalar e iniciar la voz local
+(Kitten TTS 2 Mini en español, Lucía por defecto): la primera vez el gateway descarga su
+paquete (~170 MB, con comprobación de SHA-256) y la instalación sigue en segundo plano; la
+tarjeta muestra la fase (instalando, cargando el modelo, lista) y consulta el estado sola.
+Después funciona sin conexión. **Probar voz** sintetiza el texto con la voz elegida y usa la
+salida de audio seleccionada. No requiere clave de API. Kitten reemplaza a Piper: sus voces,
+descargas y ajustes de velocidad ya no existen, y los canales que hablaban con Piper pasan a Kitten.
+
+**Imágenes.** En Imagen, un modelo de tipo imagen (por ahora FLUX de NVIDIA, con la clave del
+proveedor) se elige con **Usar para crear imágenes**. Cuando el coordinador crea una imagen
+(`image_generate`), aparece en el chat como su propio mensaje, se descarga con el token del
+gateway (solo rutas `/api/artifacts/…` del propio gateway) y vuelve al recargar el historial.
+La imagen queda guardada en la carpeta de trabajo del agente o en `~/Hive/imagenes/`.
+
+**Google.** En Ajustes → Perfil, la tarjeta **Cuenta de Google** conecta Gmail, Calendar y Drive: abre Google en tu navegador y la app espera el resultado. Conectada, el agente principal puede buscar y organizar tu correo, consultar tu agenda y buscar en Drive; enviar, responder, borrar o invitar a otras personas siempre te pide confirmación. Si ya vinculaste Google, la pantalla de acceso ofrece **Continuar con Google**. Requiere `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` en el entorno (o compilados con `HIVE_GOOGLE_CLIENT_ID` y `HIVE_GOOGLE_CLIENT_SECRET`), de un cliente OAuth de tipo «Aplicación de escritorio».
 El registro de modelos del catálogo no implica implementar todos los transportes de
 medios de terceros. La revisión y límites por proveedor están documentados en
 [`hiveSDK-Rust/docs/plans/2026-11-13-provider-catalog-and-multimodal.md`](../hiveSDK-Rust/docs/plans/2026-11-13-provider-catalog-and-multimodal.md).
@@ -172,9 +183,9 @@ el diagnóstico. No regenera claves ni borra credenciales. Cada ejecución conse
 También puedes hacerlo manualmente:
 
 ```bash
-cargo build --manifest-path ../hiveSDK-Rust/Cargo.toml -p hive-gateway-rust
+GATEWAY="$(scripts/fetch-gateway.sh)"   # instala hive-gateway-rust desde crates.io
 # Con el gateway anterior detenido, crear una copia nueva y aislada (el destino no debe existir):
-../hiveSDK-Rust/target/debug/hive-gateway-rust --prepare-test-home "$HOME/.hive" /tmp/hive-rune-rust-test
+"$GATEWAY" --prepare-test-home "$HOME/.hiverust" /tmp/hive-rune-rust-test
 unset HIVE_DB_PATH
 HIVE_HOME=/tmp/hive-rune-rust-test cargo run -- --check
 HIVE_HOME=/tmp/hive-rune-rust-test cargo run  # ventana; usa los proveedores de la copia
@@ -184,11 +195,13 @@ La copia bloquea los archivos redb durante su lectura, rechaza una base abierta 
 origen. Si los secretos usan el llavero, copia la clave maestra existente a `.master.key` en el
 perfil de prueba con permisos 0600; el directorio de prueba tiene permisos 0700.
 
-Solo se reutiliza un gateway Rust compatible en el puerto 18790 que sirva el mismo perfil y base.
+Solo se reutiliza un gateway Rust compatible en el puerto 18795 que sirva el mismo perfil y base.
 Un gateway TypeScript ocupa su puerto pero no se utiliza: Rune busca otro puerto libre.
 Los gateways externos no se detienen al cerrar. El sidecar propio se supervisa y se detiene con la app.
 `HIVE_GATEWAY_BIN` permite indicar el ejecutable Rust explícitamente; por defecto se busca junto
-a la app instalada y luego en `../hiveSDK-Rust/target/{debug,release}`.
+a la app instalada, luego en `target/gateway/bin` (`scripts/fetch-gateway.sh`) y, como respaldo de
+desarrollo, en `../hiveSDK-Rust/target/{debug,release}`. `HIVE_SDK_PATH` hace que `run-rust-test.sh`
+compile ese SDK local en vez de usar el de crates.io.
 
 El login existente usa bcrypt o Argon2. En Linux necesita `libcrypt` y `libargon2.so.1` respectivamente;
 sin ellas falla con un diagnóstico, sin omitir la autenticación. Los proveedores deben tener una
@@ -231,11 +244,11 @@ de cero si el chat falla, falta configuración o vence el timeout.
 | `cargo test -- --ignored --nocapture frame_time` | Mide el tiempo por fotograma de la oficina en tu GPU |
 | `cargo run -- --snap out.png --scene NOMBRE` | Renderiza una escena a PNG: `a2ui`, `login`, `settings`, `tools`, `markdown`, `dashboard`, `notes`, `cron`, `apiclient`, `a2ui-replay` (con `A2UI_REPLAY=ruta`) |
 | `packaging/linux/package.sh` | Compila en release y genera `dist/*.deb` y `dist/*.tar.gz` con el sidecar junto al ejecutable |
-| `tar -xzf dist/*.tar.gz && ./hive-agents-rune-*/install.sh` | Instala en `~/.local` sin administrador (lanzador «Hive Agents (Rune)» en el menú); `install.sh --uninstall` lo quita y no toca `~/.hive` |
+| `tar -xzf dist/*.tar.gz && ./hive-agents-rune-*/install.sh` | Instala en `~/.local` sin administrador (lanzador «Hive Agents (Rune)» en el menú); `install.sh --uninstall` lo quita y no toca `~/.hiverust` |
 
 Bandeja: `--no-tray` la desactiva; cerrar la ventana la manda a la bandeja solo si hay anfitrión (KDE, waybar…; GNOME necesita una extensión) o con `HIVE_CLOSE_TO_TRAY=1`.
 
-Usa `HIVE_HOME=/ruta/temporal` para no tocar `~/.hive`. Las corridas `--snap`, `--script` y `--trace`
+Usa `HIVE_HOME=/ruta/temporal` para no tocar `~/.hiverust`. Las corridas `--snap`, `--script` y `--trace`
 no arrancan el gateway.
 
 ## Mapa del código

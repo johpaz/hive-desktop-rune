@@ -1,7 +1,7 @@
 [package]
 name = "hive-desktop-rune"
 version = "0.0.5"
-edition = "2021"
+edition = "2024"
 default-run = "hive-desktop-rune"
 
 [dependencies]

@@ -4,13 +4,13 @@
 //! Todo vive en el gateway (`GET/PUT /api/ocr`); esta pantalla edita una copia y la guarda al pulsar
 //! «Guardar», así un cambio a medias nunca llega al servidor. El gateway valida (la carpeta existe, el
 //! proveedor sirve y tiene clave) y su mensaje se muestra tal cual.
-use crate::settings::api::{request, Conn};
-use crate::settings::view::{cardx, chip, field, header, icon_box, mono, pill, switch};
-use crate::ui::{icons, text, theme as th, Tap};
 use crate::State;
-use rune::tok::{radius, type_, TextStyle};
-use rune::{col, row, El, TextEdit};
-use serde_json::{json, Value};
+use crate::settings::api::{Conn, request};
+use crate::settings::view::{cardx, chip, field, header, icon_box, mono, pill, switch};
+use crate::ui::{Tap, icons, text, theme as th};
+use rune::tok::{TextStyle, radius, type_};
+use rune::{El, TextEdit, col, row};
+use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 

@@ -11,7 +11,7 @@ use rune::render::EffectSite;
 use wgpu::util::DeviceExt;
 
 use super::camera::Camera;
-use super::scene::{lin, Draw, Material, SceneFrame, Shape};
+use super::scene::{Draw, Material, SceneFrame, Shape, lin};
 use super::shaders;
 
 const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -40,11 +40,7 @@ pub fn backdrop() -> u32 {
 }
 
 pub fn bloom_intensity(high: bool) -> f32 {
-    if high {
-        0.52
-    } else {
-        0.32
-    }
+    if high { 0.52 } else { 0.32 }
 }
 
 #[repr(C)]

@@ -1,6 +1,6 @@
 //! Transformaciones 4×4 (columna mayor, como WGSL): trasladar, rotar, escalar y componer.
 
-use super::camera::{mul, Mat4, Vec3};
+use super::camera::{Mat4, Vec3, mul};
 
 pub const IDENTITY: Mat4 = [
     1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,

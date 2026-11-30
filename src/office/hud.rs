@@ -4,9 +4,9 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use super::camera::{project, Camera, Mat4, Vec3};
+use super::camera::{Camera, Mat4, Vec3, project};
 use super::graph::{
-    is_alert_phase, phase_label, phase_tone, Graph, InteractionKind, JevDecision, Tone, WorkEvent,
+    Graph, InteractionKind, JevDecision, Tone, WorkEvent, is_alert_phase, phase_label, phase_tone,
 };
 use super::model::{Coordinator, Desk, DeskState};
 use super::state::OfficeState;

@@ -1,13 +1,13 @@
 //! La pestaña «Control del equipo» de Ajustes: dejar que el coordinador vea la pantalla y, aparte, que mueva el
 //! ratón y teclee; con un botón de PARAR siempre a la vista. Todo vive en el gateway (`/api/computer`).
+use crate::State;
 use crate::remote::Remote;
 use crate::settings::api::Conn;
 use crate::settings::view::{cardx, chip, header, icon_box, mono, pill, switch};
-use crate::ui::{icons, text, theme as th, Tap};
-use crate::State;
-use rune::tok::{type_, TextStyle};
-use rune::{col, row, El};
-use serde_json::{json, Value};
+use crate::ui::{Tap, icons, text, theme as th};
+use rune::tok::{TextStyle, type_};
+use rune::{El, col, row};
+use serde_json::{Value, json};
 
 #[derive(Default)]
 pub struct Computer {

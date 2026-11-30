@@ -126,12 +126,11 @@ fn is_noise(_direction: Direction, _id: &str, _name: &str) -> bool {
 /// al predeterminado en vez de no arrancar por una preferencia vieja.
 pub(crate) fn resolve(direction: Direction, id: Option<&str>) -> Result<cpal::Device, MediaError> {
     let host = cpal::default_host();
-    if let Some(wanted) = id.filter(|s| !s.is_empty()) {
-        if let Ok(parsed) = wanted.parse::<cpal::DeviceId>() {
-            if let Some(device) = host.device_by_id(&parsed) {
-                return Ok(device);
-            }
-        }
+    if let Some(wanted) = id.filter(|s| !s.is_empty())
+        && let Ok(parsed) = wanted.parse::<cpal::DeviceId>()
+        && let Some(device) = host.device_by_id(&parsed)
+    {
+        return Ok(device);
     }
     match direction {
         Direction::Input => host.default_input_device(),

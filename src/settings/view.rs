@@ -1,14 +1,14 @@
 //! Vista de Rune de los ajustes, con el diseño de las páginas de la web: Providers, Canales, Herramientas, Skills y
 //! Servidores MCP (cada una con su cabecera, sus filtros y su rejilla de tarjetas con interruptores).
 
-use crate::ui::text;
 use crate::ui::Tap;
-use rune::tok::{radius, type_, TextStyle};
-use rune::{col, row, text_input, Color, El, ScrollSpec, TextEdit};
+use crate::ui::text;
+use rune::tok::{TextStyle, radius, type_};
+use rune::{Color, El, ScrollSpec, TextEdit, col, row, text_input};
 
-use super::{api::Provider, Action, Tab};
-use crate::ui::{icons, theme as th};
+use super::{Action, Tab, api::Provider};
 use crate::State;
+use crate::ui::{icons, theme as th};
 
 /// Filas que se pintan como máximo en las listas largas (hay cientos de herramientas).
 const MAX_ROWS: usize = 60;
@@ -403,7 +403,7 @@ fn provider_card(s: &State, p: &Provider) -> El {
         th::muted_foreground()
     };
     let toggle_id = id.clone();
-    let key_line = if p.id == "piper" {
+    let key_line = if p.id == "kitten" {
         ("Síntesis local · sin clave de API".to_string(), true)
     } else {
         match (&p.masked_api_key, p.has_api_key) {
@@ -578,7 +578,7 @@ fn provider_card(s: &State, p: &Provider) -> El {
         );
     if open {
         c = c.child(provider_config(s, p));
-    } else if on && s.settings.prov_cat > 0 && p.id != "piper" {
+    } else if on && s.settings.prov_cat > 0 && p.id != "kitten" {
         c = c.child(provider_models(s, p));
     }
     c
@@ -586,8 +586,8 @@ fn provider_card(s: &State, p: &Provider) -> El {
 
 /// Lo que se configura de un proveedor: su clave (nunca se muestra la guardada) y sus modelos.
 fn provider_config(s: &State, p: &Provider) -> El {
-    if p.id == "piper" {
-        return piper_config(s);
+    if p.id == "kitten" {
+        return kitten_config(s);
     }
     let id = p.id.clone();
     let accent = th::amber();
@@ -663,7 +663,7 @@ fn provider_config(s: &State, p: &Provider) -> El {
         };
     }
     c = c.child(actions);
-    if p.enabled && p.active && p.id != "piper" {
+    if p.enabled && p.active && p.id != "kitten" {
         let sync_id = p.id.clone();
         c = c.child(button(
             "Actualizar catálogo",
@@ -700,163 +700,117 @@ fn provider_config(s: &State, p: &Provider) -> El {
     c
 }
 
-fn piper_action(label: &str, key: &str, operation: &str, payload: serde_json::Value) -> El {
+fn voice_action(label: &str, key: &str, operation: &str, payload: serde_json::Value) -> El {
     let operation = operation.to_string();
     button(
         label,
-        format!("piper/{key}"),
+        format!("kitten/{key}"),
         th::glass_strong(),
         move |s: &mut State| {
-            s.settings.dispatch(Action::Piper {
+            s.settings.dispatch(Action::LocalVoice {
                 operation: operation.clone(),
                 payload: payload.clone(),
             })
         },
     )
 }
-fn piper_config(s: &State) -> El {
+fn kitten_config(s: &State) -> El {
     use serde_json::json;
     let mut c = col()
         .w_full()
         .gap(10.0)
         .child(
-            text("Piper · voz local")
+            text("Kitten · voz local")
                 .font(type_::LABEL)
                 .color(th::foreground()),
         )
-        .child(piper_action(
+        .child(voice_action(
             "Consultar estado",
             "refresh",
             "status",
             json!({}),
         ));
-    let Some(status) = &s.settings.shown.piper else {
+    let Some(status) = &s.settings.shown.local_voice else {
         return c.child(
-            text("Consulta el estado para instalar Piper y administrar sus voces.")
+            text("Consulta el estado para instalar o iniciar la voz local. Se instala sola la primera vez (~170 MB) y después funciona sin conexión.")
                 .font(type_::LABEL)
                 .color(th::muted_foreground())
                 .wrap(),
         );
     };
+    let phase = status["phase"].as_str().unwrap_or("stopped");
     let installed = status["installed"] == true;
     let running = status["running"] == true;
+    let working = matches!(phase, "installing" | "starting");
+    let line = match phase {
+        "ready" => "Listo".to_owned(),
+        "installing" => "Instalando Kitten… puede tardar varios minutos".to_owned(),
+        "starting" => "Cargando el modelo…".to_owned(),
+        "error" => format!(
+            "Requiere atención: {}",
+            status["error"].as_str().unwrap_or("error desconocido")
+        ),
+        _ if installed => "Instalada · detenida".to_owned(),
+        _ => "Pendiente de instalar (se descarga al iniciar)".to_owned(),
+    };
     c = c.child(
-        text(if running {
-            "Servicio iniciado"
-        } else if installed {
-            "Binario instalado · servicio detenido"
-        } else {
-            "Piper pendiente de instalar"
-        })
-        .font(type_::LABEL)
-        .color(if running {
-            th::green()
-        } else {
-            th::muted_foreground()
-        }),
+        text(line)
+            .font(type_::LABEL)
+            .color(match phase {
+                "ready" => th::green(),
+                "error" => th::red(),
+                _ => th::muted_foreground(),
+            })
+            .wrap(),
     );
-    if !installed {
-        c = c.child(piper_action(
-            "Instalar binario nativo",
-            "install",
-            "install",
-            json!({}),
-        ));
-    } else {
-        c = c.child(piper_action(
-            if running {
-                "Detener Piper"
+    if running {
+        c = c.child(voice_action("Detener Kitten", "service", "stop", json!({})));
+    } else if !working {
+        c = c.child(voice_action(
+            if installed {
+                "Iniciar Kitten"
             } else {
-                "Iniciar Piper"
+                "Instalar e iniciar Kitten"
             },
             "service",
-            if running { "stop" } else { "start" },
+            "start",
             json!({}),
         ));
     }
-    for voice in status["models"].as_array().into_iter().flatten() {
-        let id = voice["id"].as_str().unwrap_or_default();
-        let ready = voice["installed"] == true;
-        let mut line = col().w_full().gap(5.0).child(
-            text(voice["name"].as_str().unwrap_or(id))
-                .font(type_::LABEL)
-                .color(th::foreground()),
-        );
-        line = line.child(if ready {
-            piper_action(
-                if voice["selected"] == true {
-                    "Voz seleccionada"
-                } else {
-                    "Seleccionar voz"
-                },
-                &format!("voice/{id}"),
-                "config",
-                json!({"voice":id}),
-            )
-        } else {
-            piper_action(
-                "Descargar voz",
-                &format!("download/{id}"),
-                "models/download",
-                json!({"voice":id}),
-            )
-        });
-        c = c.child(line);
-    }
-    c = c
-        .child(
-            text(format!(
-                "Velocidad · escala {}",
-                status["settings"]["length_scale"]
-            ))
-            .font(type_::LABEL)
-            .color(th::muted_foreground()),
-        )
-        .child(
-            row()
-                .gap(5.0)
-                .flex_wrap()
-                .child(piper_action(
-                    "Pausada",
-                    "speed/slow",
-                    "config",
-                    json!({"length_scale":1.2}),
-                ))
-                .child(piper_action(
-                    "Normal",
-                    "speed/normal",
-                    "config",
-                    json!({"length_scale":1.0}),
-                ))
-                .child(piper_action(
-                    "Rápida",
-                    "speed/fast",
-                    "config",
-                    json!({"length_scale":0.8}),
-                )),
-        )
-        .child(field(
-            &s.settings.piper_text,
-            "piper/text".into(),
-            "Texto de prueba",
-            |s: &mut State| &mut s.settings.piper_text,
-        ));
     if running {
-        c = c.child(piper_action("Probar voz", "speak", "speak", json!({})));
-    }
-    for line in status["logs"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .rev()
-        .take(5)
-    {
-        c = c.child(
-            text(line.as_str().unwrap_or_default())
-                .font(type_::LABEL)
-                .color(th::muted_foreground())
-                .wrap(),
-        );
+        let chosen = if s.settings.voice_choice.is_empty() {
+            "lucia"
+        } else {
+            s.settings.voice_choice.as_str()
+        };
+        for voice in status["voices"].as_array().into_iter().flatten() {
+            let id = voice["id"].as_str().unwrap_or_default().to_owned();
+            let name = voice["name"].as_str().unwrap_or(&id).to_owned();
+            let picked = id == chosen;
+            let pick = id.clone();
+            c = c.child(button(
+                &if picked {
+                    format!("{name} · seleccionada")
+                } else {
+                    format!("Usar la voz {name}")
+                },
+                format!("kitten/voice/{id}"),
+                if picked {
+                    th::blue().alpha(0.3)
+                } else {
+                    th::glass_strong()
+                },
+                move |s: &mut State| s.settings.voice_choice = pick.clone(),
+            ));
+        }
+        c = c
+            .child(field(
+                &s.settings.voice_text,
+                "kitten/text".into(),
+                "Texto de prueba",
+                |s: &mut State| &mut s.settings.voice_text,
+            ))
+            .child(voice_action("Probar voz", "speak", "speak", json!({})));
     }
     c
 }
@@ -918,31 +872,30 @@ fn provider_models(s: &State, p: &Provider) -> El {
                     .wrap(),
             );
         }
-        if on {
-            if let Some(purpose) = m.purpose(s.settings.prov_cat) {
-                let chosen = m.default_for.iter().any(|p| p == purpose);
-                let id = m.id.clone();
-                let name = match purpose {
-                    "vision" => "Usar para visión",
-                    "stt" => "Usar para transcribir",
-                    _ => "Usar para voz",
-                };
-                item = item.child(button(
-                    if chosen { "Predeterminado" } else { name },
-                    format!("model/{}/{purpose}/default", m.id),
-                    if chosen {
-                        th::blue().alpha(0.3)
-                    } else {
-                        th::glass_strong()
-                    },
-                    move |s: &mut State| {
-                        s.settings.dispatch(Action::DefaultModel {
-                            id: id.clone(),
-                            purpose: purpose.into(),
-                        })
-                    },
-                ));
-            }
+        if on && let Some(purpose) = m.purpose(s.settings.prov_cat) {
+            let chosen = m.default_for.iter().any(|p| p == purpose);
+            let id = m.id.clone();
+            let name = match purpose {
+                "vision" => "Usar para visión",
+                "image" => "Usar para crear imágenes",
+                "stt" => "Usar para transcribir",
+                _ => "Usar para voz",
+            };
+            item = item.child(button(
+                if chosen { "Predeterminado" } else { name },
+                format!("model/{}/{purpose}/default", m.id),
+                if chosen {
+                    th::blue().alpha(0.3)
+                } else {
+                    th::glass_strong()
+                },
+                move |s: &mut State| {
+                    s.settings.dispatch(Action::DefaultModel {
+                        id: id.clone(),
+                        purpose: purpose.into(),
+                    })
+                },
+            ));
         }
         c = c.child(item);
     }
@@ -1139,11 +1092,7 @@ fn channel_card(s: &State, ch: &super::api::Channel) -> El {
                 )
                 .child(
                     text(if configured {
-                        if active {
-                            "ACTIVO"
-                        } else {
-                            "DESACTIVADO"
-                        }
+                        if active { "ACTIVO" } else { "DESACTIVADO" }
                     } else {
                         "CLICK PARA CONFIGURAR"
                     })

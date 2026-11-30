@@ -9,19 +9,19 @@
 use std::{
     net::TcpStream,
     sync::{
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, Sender},
-        Arc, Mutex,
     },
     thread,
     time::{Duration, Instant},
 };
 
 use base64::Engine;
-use serde_json::{json, Value};
-use tungstenite::{stream::MaybeTlsStream, Message, WebSocket};
+use serde_json::{Value, json};
+use tungstenite::{Message, WebSocket, stream::MaybeTlsStream};
 
-use crate::settings::api::{request, ApiError, Conn};
+use crate::settings::api::{ApiError, Conn, request};
 
 pub const RATE: u32 = 16_000;
 /// Duración de cada trozo que se manda a transcribir (la web usa 5 s).
@@ -276,13 +276,13 @@ impl Meeting {
     }
 
     /// Función para el hilo de audio del micrófono (bloques PCM16 a 16 kHz).
-    pub fn mic_sink(&self) -> impl FnMut(Vec<u8>) + Send + 'static {
+    pub fn mic_sink(&self) -> impl FnMut(Vec<u8>) + Send + 'static + use<> {
         let c = self.chunker.clone();
         move |pcm| c.lock().unwrap().push_mic(&pcm)
     }
 
     /// Ídem para el audio del equipo.
-    pub fn system_sink(&self) -> impl FnMut(Vec<u8>) + Send + 'static {
+    pub fn system_sink(&self) -> impl FnMut(Vec<u8>) + Send + 'static + use<> {
         let c = self.chunker.clone();
         move |pcm| c.lock().unwrap().push_system(&pcm)
     }
@@ -294,10 +294,10 @@ impl Meeting {
     /// Manda lo que quede (si dura más de un segundo), cierra la sesión en el servidor y deja que
     /// lleguen las últimas transcripciones antes de cerrar el socket.
     pub fn finish(&self) {
-        if let Some(rest) = self.chunker.lock().unwrap().flush(RATE as usize) {
-            if !is_silent(&rest) {
-                let _ = self.out.send(chunk_frame(&rest));
-            }
+        if let Some(rest) = self.chunker.lock().unwrap().flush(RATE as usize)
+            && !is_silent(&rest)
+        {
+            let _ = self.out.send(chunk_frame(&rest));
         }
         let _ = self.out.send(json!({"type": "meeting_stop"}).to_string());
     }
@@ -525,7 +525,7 @@ mod tests {
         mic(pcm(&vec![0; n])); // trozo 1: silencio, no se manda
         mic(pcm(&tone(n, 4000))); // trozo 2: voz
         sys(pcm(&tone(n, 4000))); // se mezcla con el micrófono
-                                  // Quedan 1,5 s de voz sin completar un trozo: salen al terminar.
+        // Quedan 1,5 s de voz sin completar un trozo: salen al terminar.
         mic(pcm(&tone(RATE as usize * 3 / 2, 4000)));
         let end = Instant::now() + Duration::from_secs(3);
         let mut events = Vec::new();

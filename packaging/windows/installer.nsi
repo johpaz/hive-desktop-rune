@@ -32,5 +32,5 @@ Section "Uninstall"
   Delete "$INSTDIR\desinstalar.exe"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\HiveAgentsRune"
-  ; No se toca %USERPROFILE%\.hive: ahí están los datos del usuario.
+  ; No se toca %USERPROFILE%\.hiverust: ahí están los datos del usuario.
 SectionEnd

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Instalación de usuario, sin administrador: copia la app a ~/.local y crea el lanzador del menú.
 # Uso: ./install.sh            (instala o actualiza)
-#      ./install.sh --uninstall (quita lo instalado; no toca ~/.hive)
+#      ./install.sh --uninstall (quita lo instalado; no toca ~/.hiverust)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PREFIX="${HIVE_PREFIX:-$HOME/.local}"
@@ -13,7 +13,7 @@ ICON="$PREFIX/share/icons/hicolor/128x128/apps/hive-agents.png"
 if [ "${1:-}" = "--uninstall" ]; then
   rm -rf "$APP" "$BIN" "$DESKTOP" "$ICON"
   command -v update-desktop-database >/dev/null && update-desktop-database "$PREFIX/share/applications" 2>/dev/null || true
-  echo "Hive Agents (Rune) desinstalado. Tus datos en ~/.hive no se tocaron."
+  echo "Hive Agents (Rune) desinstalado. Tus datos en ~/.hiverust no se tocaron."
   exit 0
 fi
 

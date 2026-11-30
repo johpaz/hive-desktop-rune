@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::f32::consts::PI;
 
 use super::camera::Vec3;
-use super::graph::{phase_label, phase_tone, Graph, JevDecision, Tone, WorkEvent};
+use super::graph::{Graph, JevDecision, Tone, WorkEvent, phase_label, phase_tone};
 use super::model::{Desk, DeskState};
 
 pub const TRANSFER_SECONDS: f32 = 2.25;
@@ -358,31 +358,33 @@ impl Bursts {
         for d in desks {
             let tool = d.state == DeskState::ToolCall;
             let was = self.prev_tool.insert(d.id.clone(), tool).unwrap_or(false);
-            if was && !tool && enabled {
-                if let Some(origin) = pos_of(&d.id) {
-                    let particles = (0..BURST_PARTICLES)
-                        .map(|_| {
-                            let theta = self.rng.next_f32() * std::f32::consts::TAU;
-                            let phi = (2.0 * self.rng.next_f32() - 1.0).acos();
-                            let speed = 0.6 + self.rng.next_f32() * 1.4;
-                            let dir = [
-                                phi.sin() * theta.cos(),
-                                phi.cos() * 0.9,
-                                phi.sin() * theta.sin(),
-                            ];
-                            (
-                                [dir[0] * speed, dir[1] * speed, dir[2] * speed],
-                                self.rng.next_f32(),
-                            )
-                        })
-                        .collect();
-                    self.active.push(Burst {
-                        origin,
-                        color: d.color,
-                        started: now,
-                        particles,
-                    });
-                }
+            if was
+                && !tool
+                && enabled
+                && let Some(origin) = pos_of(&d.id)
+            {
+                let particles = (0..BURST_PARTICLES)
+                    .map(|_| {
+                        let theta = self.rng.next_f32() * std::f32::consts::TAU;
+                        let phi = (2.0 * self.rng.next_f32() - 1.0).acos();
+                        let speed = 0.6 + self.rng.next_f32() * 1.4;
+                        let dir = [
+                            phi.sin() * theta.cos(),
+                            phi.cos() * 0.9,
+                            phi.sin() * theta.sin(),
+                        ];
+                        (
+                            [dir[0] * speed, dir[1] * speed, dir[2] * speed],
+                            self.rng.next_f32(),
+                        )
+                    })
+                    .collect();
+                self.active.push(Burst {
+                    origin,
+                    color: d.color,
+                    started: now,
+                    particles,
+                });
             }
         }
         self.active.retain(|b| now - b.started < BURST_KEEP);

@@ -1,17 +1,17 @@
 //! Las páginas del sistema, con el diseño de la web: Dashboard (el centro de control), Ética, Perfil,
 //! Pantalla y audio, y Actualizaciones. Los datos vienen de `system` y de `audio_prefs`.
 
-use crate::ui::text;
 use crate::ui::Tap;
+use crate::ui::text;
 use hive_media::{AudioDevice, Capture, Direction};
-use rune::tok::{radius, type_, TextStyle};
-use rune::{col, row, Color, El, LineCap, Shape, TextEdit};
+use rune::tok::{TextStyle, radius, type_};
+use rune::{Color, El, LineCap, Shape, TextEdit, col, row};
 
 use super::{icons, theme as th};
-use crate::office::model::{derive, DeskState};
+use crate::State;
+use crate::office::model::{DeskState, derive};
 use crate::settings::view::{cardx, chip, field, grid, header, icon_box, mono, pill, short};
 use crate::system::{describe_reason, hour_label};
-use crate::State;
 
 // ─── estado de las páginas ───────────────────────────────────────────────────
 
@@ -42,10 +42,11 @@ impl ProfileForm {
 
     /// Rellena el formulario cuando llega un usuario distinto o cambiado, salvo que se esté editando.
     pub fn follow(&mut self, user: Option<&crate::system::User>) {
-        if let Some(u) = user {
-            if !self.editing && self.filled_for.as_ref() != Some(u) {
-                self.fill(u);
-            }
+        if let Some(u) = user
+            && !self.editing
+            && self.filled_for.as_ref() != Some(u)
+        {
+            self.fill(u);
         }
     }
 }
@@ -1020,6 +1021,132 @@ fn profile_field(
         .child(shown)
 }
 
+/// La cuenta de Google: estado, conectar y desconectar. Conectarla da al agente principal sus herramientas de
+/// Gmail, Calendar y Drive (enviar, borrar o invitar siempre pide confirmación antes).
+fn google_card(s: &State) -> El {
+    let g = &s.google.shown;
+    let line = |text_: String, color| {
+        text(text_)
+            .font(TextStyle::new(11.0, 400.0))
+            .color(color)
+            .wrap()
+    };
+    let button = |key: &'static str, label: &str, primary: bool| {
+        row()
+            .key(key)
+            .px(14.0)
+            .py(8.0)
+            .radius(10.0)
+            .center()
+            .fill(if primary {
+                th::amber()
+            } else {
+                th::glass_strong()
+            })
+            .border(1.0, th::border_base())
+            .child(
+                text(label.to_string())
+                    .font(TextStyle::new(12.0, 700.0))
+                    .color(if primary {
+                        th::on_amber()
+                    } else {
+                        th::foreground()
+                    }),
+            )
+    };
+    let mut body = col().gap(6.0).grow(1.0).min_w(0.0);
+    let mut actions = row().gap(8.0).flex_wrap();
+    let status = g.status.as_ref();
+    let configured = status.is_some_and(|v| v["configured"] == true);
+    let connected = status.is_some_and(|v| v["connected"] == true);
+    body = body.child(
+        text("Cuenta de Google")
+            .font(TextStyle::new(13.0, 700.0))
+            .color(th::foreground()),
+    );
+    if status.is_none() {
+        body = body.child(line(
+            if g.loaded {
+                "No se pudo leer el estado.".to_string()
+            } else {
+                "Consultando…".to_string()
+            },
+            th::muted_foreground(),
+        ));
+    } else if !configured {
+        body = body.child(line(
+            "Google no está configurado en este equipo: faltan GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET (un cliente OAuth de tipo «Aplicación de escritorio»).".into(),
+            th::muted_foreground(),
+        ));
+    } else if connected {
+        let services: Vec<&str> = status
+            .and_then(|v| v["services"].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|x| x.as_str())
+            .map(|x| match x {
+                "gmail" => "Gmail",
+                "calendar" => "Calendar",
+                "drive" => "Drive",
+                other => other,
+            })
+            .collect();
+        body = body
+            .child(line(
+                format!(
+                    "Conectada: {} · {}",
+                    status.and_then(|v| v["email"].as_str()).unwrap_or("tu cuenta"),
+                    if services.is_empty() { "sin servicios".to_string() } else { services.join(", ") }
+                ),
+                th::green(),
+            ))
+            .child(line(
+                "El agente principal puede buscar y organizar tu correo, consultar tu agenda y buscar en Drive. Enviar, responder, borrar o invitar a otras personas siempre te pide confirmación antes.".into(),
+                th::muted_foreground(),
+            ));
+        actions = actions.child(button("google/disconnect", "Desconectar", false).tap(
+            |s: &mut State| {
+                if let Some(conn) = s.settings.conn.clone() {
+                    s.google.disconnect(&conn);
+                }
+            },
+        ));
+    } else {
+        body = body.child(line(
+            "No conectada. Al conectarla, el agente principal podrá usar tu Gmail, Calendar y Drive. Se abre Google en tu navegador.".into(),
+            th::muted_foreground(),
+        ));
+        if !g.working.is_some() {
+            actions = actions.child(button("google/connect", "Conectar con Google", true).tap(
+                |s: &mut State| {
+                    if let Some(conn) = s.settings.conn.clone() {
+                        s.google.connect(&conn);
+                    }
+                },
+            ));
+        }
+    }
+    if let Some(working) = &g.working {
+        body = body.child(line(working.clone(), th::amber()));
+    }
+    if let Some(error) = &g.error {
+        body = body.child(line(error.clone(), th::red()));
+    }
+    if let Some(notice) = &g.notice {
+        body = body.child(line(notice.clone(), th::green()));
+    }
+    row()
+        .w_full()
+        .px(14.0)
+        .py(12.0)
+        .gap(12.0)
+        .radius(12.0)
+        .fill(th::glass())
+        .border(1.0, th::border_base())
+        .child(icon_box(&icons::GLOBE, th::amber(), 36.0))
+        .child(body.child(actions))
+}
+
 pub fn profile(s: &State) -> El {
     let f = &s.profile;
     let u = s.sys.shown.user.clone().unwrap_or_default();
@@ -1289,7 +1416,10 @@ pub fn profile(s: &State) -> El {
                                     s.profile.follow(u.as_ref());
                                 }),
                         )
-                })),
+                }))
+                // Al final: el formulario de identidad y su «Guardar» quedan donde siempre estuvieron.
+                .child(section_title("Cuenta de Google"))
+                .child(google_card(s)),
         );
     let card = cardx()
         .key("profile/card")
@@ -1558,7 +1688,7 @@ pub fn updates(s: &State) -> El {
     let app = cardx().key("update/app").w_full().padding(22.0).gap(10.0)
         .child(text("Esta app").font(TextStyle::new(16.0, 600.0)).color(th::foreground()))
         .child(mono_line(format!("Hive Agents (Rune) {}", env!("CARGO_PKG_VERSION"))))
-        .child(text("Se instala desde el paquete .tar.gz (packaging/linux/install.sh), sin administrador. Para actualizar, instala el paquete nuevo encima: no se toca ~/.hive.").font(type_::BODY.lh(20.0)).color(th::muted_foreground()).wrap());
+        .child(text("Se instala desde el paquete .tar.gz (packaging/linux/install.sh), sin administrador. Para actualizar, instala el paquete nuevo encima: no se toca ~/.hiverust.").font(type_::BODY.lh(20.0)).color(th::muted_foreground()).wrap());
     page(
         col()
             .w_full()

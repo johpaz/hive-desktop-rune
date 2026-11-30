@@ -1,10 +1,10 @@
 //! Panel interactivo: las superficies A2UI que crean los agentes, en tarjetas con su rejilla y su papelera.
 //! Mismo diseño que `A2UIPage` y `A2UISurfacePanel` de la web.
 
-use crate::ui::text;
 use crate::ui::Tap;
-use rune::tok::{radius, type_, TextStyle};
-use rune::{col, row, El, ScrollSpec};
+use crate::ui::text;
+use rune::tok::{TextStyle, radius, type_};
+use rune::{El, ScrollSpec, col, row};
 use serde_json::Value;
 
 use super::icons;

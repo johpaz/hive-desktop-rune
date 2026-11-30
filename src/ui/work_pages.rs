@@ -1,22 +1,22 @@
 //! Las páginas de trabajo de la web que faltaban: Notas, Cron Jobs (tareas programadas) y API Client.
 //! Los datos y las llamadas viven en `system`; aquí solo el estado de la vista y el diseño.
 
-use crate::ui::text;
 use crate::ui::Tap;
+use crate::ui::text;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use rune::tok::{radius, type_, TextStyle};
-use rune::{col, row, text_input, Color, El, TextEdit};
+use rune::tok::{TextStyle, radius, type_};
+use rune::{Color, El, TextEdit, col, row, text_input};
 use serde_json::json;
 
 use super::{icons, theme as th};
+use crate::State;
 use crate::settings::api::request;
 use crate::settings::view::{button, cardx, chip, field, header, icon_box, mono, pill};
 use crate::system::{
-    date_label, http_payload, parse_http_reply, when_label, CronAction, HttpReply, Part, Task,
+    CronAction, HttpReply, Part, Task, date_label, http_payload, parse_http_reply, when_label,
 };
-use crate::State;
 
 // ─── estado ──────────────────────────────────────────────────────────────────
 

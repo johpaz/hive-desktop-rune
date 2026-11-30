@@ -4,15 +4,15 @@
 use std::{
     net::TcpStream,
     sync::{
-        mpsc::{self, Receiver, Sender},
         Arc, Mutex,
+        mpsc::{self, Receiver, Sender},
     },
     thread,
     time::Duration,
 };
 
-use serde_json::{json, Value};
-use tungstenite::{stream::MaybeTlsStream, Message, WebSocket};
+use serde_json::{Value, json};
+use tungstenite::{Message, WebSocket, stream::MaybeTlsStream};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProcessStep {
@@ -40,6 +40,25 @@ pub enum Event {
     },
     /// Mensaje completo (si el turno ya se emitió en fragmentos, el cliente lo ignora).
     Final {
+        id: String,
+        text: String,
+    },
+    /// Un archivo que el agente envió al chat (por ejemplo la copia corregida de un documento): `path` es relativo a
+    /// la carpeta del agente y es lo que pide la ruta de descarga del gateway.
+    Document {
+        id: String,
+        path: String,
+        filename: String,
+        caption: Option<String>,
+    },
+    /// Una imagen que el agente creó y el gateway entregó al chat: `url` es la ruta relativa de descarga
+    /// (`/api/artifacts/<id>/download`), que se pide con el token del gateway.
+    Image {
+        id: String,
+        url: String,
+    },
+    /// Fragmento del razonamiento del modelo («Pensando»); los que comparten `id` (el turno) se concatenan.
+    Reasoning {
         id: String,
         text: String,
     },
@@ -143,6 +162,15 @@ pub fn login(base: &str, email: &str, password: &str) -> Result<String, String> 
     }
 }
 
+/// ¿La cuenta tiene Google vinculado y configurado? (`googleLogin` de `/api/auth/status`; un gateway sin Google dice que no).
+pub fn google_login_available(port: u16) -> bool {
+    ureq::get(&format!("http://127.0.0.1:{port}/api/auth/status"))
+        .call()
+        .ok()
+        .and_then(|r| r.into_json::<Value>().ok())
+        .is_some_and(|v| v["googleLogin"] == true)
+}
+
 /// Estado, credenciales, usuario y conversación nueva. Sin tocar el WebSocket.
 pub fn prepare(base: &str, token: Option<&str>) -> Result<Prepared, BootError> {
     prepare_mode(base, token, true)
@@ -179,7 +207,7 @@ fn prepare_mode(base: &str, token: Option<&str>, reuse: bool) -> Result<Prepared
             Err(ureq::Error::Status(404 | 501, _)) => json!({"conversations":[]}),
             Err(ureq::Error::Status(401, _)) => return Err(BootError::NeedsLogin),
             Err(error) => {
-                return Err(format!("No se pudieron cargar las conversaciones: {error}").into())
+                return Err(format!("No se pudieron cargar las conversaciones: {error}").into());
             }
         }
     } else {
@@ -268,13 +296,15 @@ impl Chat {
         // Avisos pendientes: al conectar y luego cada 30 s, como la web (el servidor solo reenvía los no entregados).
         let _ = out.send(json!({"type": "notification_sync", "sessionId": session}).to_string());
         let (tick, sid) = (out.clone(), session.to_string());
-        thread::spawn(move || loop {
-            thread::sleep(NOTIFICATION_SYNC);
-            if tick
-                .send(json!({"type": "notification_sync", "sessionId": sid}).to_string())
-                .is_err()
-            {
-                return; // la conexión se cerró
+        thread::spawn(move || {
+            loop {
+                thread::sleep(NOTIFICATION_SYNC);
+                if tick
+                    .send(json!({"type": "notification_sync", "sessionId": sid}).to_string())
+                    .is_err()
+                {
+                    return; // la conexión se cerró
+                }
             }
         });
         Ok(Chat {
@@ -288,13 +318,16 @@ impl Chat {
 
     /// Envía un turno de usuario.
     pub fn send(&self, content: &str) {
-        let frame = json!({
-            "type": "message",
-            "content": content,
-            "threadId": self.thread_id,
-            "timestamp": chrono_now(),
-        });
-        let _ = self.out.send(frame.to_string());
+        let _ = self
+            .out
+            .send(message_frame(content, &self.thread_id, None).to_string());
+    }
+
+    /// Un mensaje con un documento adjunto: el gateway lo guarda en la carpeta del agente y le avisa dónde quedó.
+    pub fn send_with_document(&self, content: &str, document: &crate::files::Attachment) {
+        let _ = self
+            .out
+            .send(message_frame(content, &self.thread_id, Some(document)).to_string());
     }
 
     /// Confirma un aviso para que el servidor no lo vuelva a mandar.
@@ -465,6 +498,28 @@ fn run(
     }
 }
 
+/// El frame de un mensaje del usuario, con su documento adjunto si lo hay.
+pub fn message_frame(
+    content: &str,
+    thread_id: &str,
+    document: Option<&crate::files::Attachment>,
+) -> Value {
+    let mut frame = json!({
+        "type": "message",
+        "content": content,
+        "threadId": thread_id,
+        "timestamp": chrono_now(),
+    });
+    if let Some(document) = document {
+        frame["document"] = json!({
+            "fileName": document.name,
+            "mimeType": document.mime,
+            "base64": &*document.base64,
+        });
+    }
+    frame
+}
+
 /// Traduce un frame del servidor a un evento del cliente.
 pub fn parse(v: &Value) -> Option<Event> {
     let s = |k: &str| v[k].as_str().map(str::to_string);
@@ -472,6 +527,29 @@ pub fn parse(v: &Value) -> Option<Event> {
         "welcome" => Some(Event::Connected {
             agent: v["agent"]["name"].as_str().map(str::to_string),
         }),
+        "message" | "response" if v["document"].is_object() => {
+            let doc = &v["document"];
+            Some(Event::Document {
+                id: s("id").unwrap_or_default(),
+                path: doc["path"].as_str().filter(|p| !p.is_empty())?.to_owned(),
+                filename: doc["filename"].as_str().unwrap_or("archivo").to_owned(),
+                caption: doc["caption"]
+                    .as_str()
+                    .filter(|c| !c.is_empty())
+                    .map(str::to_owned),
+            })
+        }
+        // Solo rutas de descarga del propio gateway: una URL ajena nunca se pide con el token.
+        "message" | "response"
+            if v["image"]
+                .as_str()
+                .is_some_and(|u| u.starts_with("/api/artifacts/")) =>
+        {
+            Some(Event::Image {
+                id: s("id").unwrap_or_default(),
+                url: s("image")?,
+            })
+        }
         "message" | "response" => {
             let (id, text) = (
                 s("id").unwrap_or_default(),
@@ -484,6 +562,13 @@ pub fn parse(v: &Value) -> Option<Event> {
             } else {
                 Some(Event::Final { id, text })
             }
+        }
+        "reasoning" => {
+            let text = s("content").filter(|t| !t.is_empty())?;
+            Some(Event::Reasoning {
+                id: s("id").unwrap_or_default(),
+                text,
+            })
         }
         "process" if v["label"].as_str().is_some_and(|s| !s.is_empty()) => {
             Some(Event::Progress(ProcessStep {
@@ -781,6 +866,101 @@ mod tests {
     }
 
     #[test]
+    fn a_message_frame_carries_the_attached_document_only_when_there_is_one() {
+        let plain = message_frame("hola", "u1/webchat/c1", None);
+        assert_eq!(
+            (
+                plain["type"].as_str(),
+                plain["content"].as_str(),
+                plain["threadId"].as_str()
+            ),
+            (Some("message"), Some("hola"), Some("u1/webchat/c1"))
+        );
+        assert!(plain.get("document").is_none());
+        let attachment = crate::files::Attachment {
+            name: "Informe.docx".into(),
+            mime: "application/octet-stream".into(),
+            size: 3,
+            base64: "YWJj".into(),
+        };
+        let with = message_frame("corrige esto", "u1/webchat/c1", Some(&attachment));
+        assert_eq!(with["document"]["fileName"], "Informe.docx");
+        assert_eq!(with["document"]["base64"], "YWJj");
+        assert_eq!(with["content"], "corrige esto");
+    }
+
+    #[test]
+    fn a_file_frame_becomes_a_document_event_only_with_a_path() {
+        assert_eq!(
+            parse(
+                &json!({"type":"message","id":"r1:file:c1","content":"","document":{"path":"adjuntos/a.docx","filename":"a.docx","caption":"Listo"}})
+            ),
+            Some(Event::Document {
+                id: "r1:file:c1".into(),
+                path: "adjuntos/a.docx".into(),
+                filename: "a.docx".into(),
+                caption: Some("Listo".into())
+            })
+        );
+        assert_eq!(
+            parse(
+                &json!({"type":"message","id":"x","content":"","document":{"filename":"a.docx"}})
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn an_image_frame_becomes_an_image_event_only_for_the_gateways_own_download_route() {
+        assert_eq!(
+            parse(
+                &json!({"type":"message","id":"r1:image:c1","content":"","image":"/api/artifacts/11111111-2222-3333-4444-555555555555/download","imageMimeType":"image/jpeg"})
+            ),
+            Some(Event::Image {
+                id: "r1:image:c1".into(),
+                url: "/api/artifacts/11111111-2222-3333-4444-555555555555/download".into()
+            })
+        );
+        // A URL that is not the gateway's own is never turned into a request that would carry the token.
+        for foreign in [
+            "https://evil.example/x.png",
+            "//evil.example/x",
+            "/api/other",
+            "",
+        ] {
+            assert_eq!(
+                parse(&json!({"type":"message","id":"x","content":"","image":foreign})),
+                None,
+                "{foreign}"
+            );
+        }
+        // A plain answer is still an answer.
+        assert_eq!(
+            parse(&json!({"type":"message","id":"m","content":"Aquí está"})),
+            Some(Event::Final {
+                id: "m".into(),
+                text: "Aquí está".into()
+            })
+        );
+    }
+
+    #[test]
+    fn reasoning_frames_become_events_and_empty_ones_are_dropped() {
+        assert_eq!(
+            parse(&json!({"type":"reasoning","id":"t1","content":"Pienso ","isChunk":true})),
+            Some(Event::Reasoning {
+                id: "t1".into(),
+                text: "Pienso ".into()
+            })
+        );
+        assert_eq!(
+            parse(&json!({"type":"reasoning","id":"t1","content":""})),
+            None
+        );
+        assert_eq!(parse(&json!({"type":"reasoning","id":"t1"})), None);
+    }
+
+    #[test]
     fn turn_ends_on_process_done_or_error() {
         assert_eq!(
             parse(&json!({"type":"process","processStatus":"done"})),
@@ -952,9 +1132,10 @@ mod tests {
             Err("Correo o contraseña incorrectos".to_string())
         );
         let seen = server.join().unwrap();
-        assert!(seen
-            .iter()
-            .all(|(m, p, _, _)| m == "POST" && p == "/api/auth/login"));
+        assert!(
+            seen.iter()
+                .all(|(m, p, _, _)| m == "POST" && p == "/api/auth/login")
+        );
     }
 
     #[test]
@@ -1005,9 +1186,11 @@ mod tests {
             .iter()
             .filter(|(_, p, _, _)| p == "/api/users" || p.starts_with("/api/conversations"))
             .collect();
-        assert!(protected
-            .iter()
-            .all(|(_, _, a, _)| a.as_deref() == Some("Bearer tok")));
+        assert!(
+            protected
+                .iter()
+                .all(|(_, _, a, _)| a.as_deref() == Some("Bearer tok"))
+        );
     }
 
     #[test]

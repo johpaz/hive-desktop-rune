@@ -1,15 +1,15 @@
 //! Marco común de la app, igual que `AppLayout` de la web: barra lateral con la navegación y cabecera
 //! con el logo y el estado de la conexión.
 
-use crate::ui::text;
 use crate::ui::Tap;
+use crate::ui::text;
 use rune::tok::{radius, type_};
-use rune::{col, row, Color, El, Icon};
+use rune::{Color, El, Icon, col, row};
 
 use super::icons;
 use super::theme as th;
 use crate::settings::Tab;
-use crate::{open_screen, Screen, State};
+use crate::{Screen, State, open_screen};
 
 /// A dónde lleva una entrada de la barra lateral.
 #[derive(Clone, Copy, PartialEq)]
@@ -74,6 +74,12 @@ const ITEMS: &[Item] = &[
         label: "Panel interactivo",
         icon: &icons::LAYERS,
         target: Target::Screen(Screen::Panel),
+    },
+    Item {
+        key: "nav/video",
+        label: "Estudio de video",
+        icon: &icons::SPARKLES,
+        target: Target::Screen(Screen::Video),
     },
     Item {
         key: "nav/meeting",

@@ -9,8 +9,8 @@ name: Release
 #   git push origin master v0.1.0 # esto dispara el workflow y crea el release
 # Ensayo: Actions > Release > Run workflow (dry_run=true, por defecto): construye y sube el artefacto, no publica.
 #
-# El sidecar hive-gateway-rust se descarga del release público del SDK (versión fijada en GATEWAY_VERSION)
-# y se verifica con su SHA256SUMS.
+# El sidecar hive-gateway-rust (versión fijada en el archivo GATEWAY_VERSION) se descarga del release público
+# del SDK y se verifica con su SHA256SUMS; si ese release aún no existe, se instala desde crates.io.
 on:
   push:
     tags: ['v*']
@@ -30,7 +30,6 @@ concurrency:
 
 env:
   GATEWAY_REPO: johpaz/hiveSDK-Rust
-  GATEWAY_VERSION: '0.1.0'
 
 jobs:
   version:
@@ -102,17 +101,23 @@ jobs:
             target
           key: ${{ matrix.key }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: ${{ matrix.key }}-
-      - name: Descargar y verificar el gateway del SDK
+      - name: Obtener y verificar el gateway del SDK
         run: |
           set -euo pipefail
+          GATEWAY_VERSION="$(tr -d '[:space:]' < GATEWAY_VERSION)"
           base="https://github.com/${GATEWAY_REPO}/releases/download/v${GATEWAY_VERSION}"
           stem="hive-gateway-rust-${GATEWAY_VERSION}-${{ matrix.gateway }}"
           ext="tar.gz"; [ "${{ matrix.pkg }}" = "windows" ] && ext="zip"
           dir="$RUNNER_TEMP/gw"; mkdir -p "$dir"; cd "$dir"
-          curl -fsSL -O "$base/$stem.$ext" -O "$base/SHA256SUMS"
-          grep " $stem.$ext\$" SHA256SUMS | (sha256sum -c - 2>/dev/null || shasum -a 256 -c -)
-          if [ "$ext" = zip ]; then 7z x -y "$stem.zip" >/dev/null; bin="$PWD/$stem/hive-gateway-rust.exe"
-          else tar -xzf "$stem.$ext"; bin="$PWD/$stem/hive-gateway-rust"; fi
+          if curl -fsSL -O "$base/$stem.$ext" -O "$base/SHA256SUMS"; then
+            grep " $stem.$ext\$" SHA256SUMS | (sha256sum -c - 2>/dev/null || shasum -a 256 -c -)
+            if [ "$ext" = zip ]; then 7z x -y "$stem.zip" >/dev/null; bin="$PWD/$stem/hive-gateway-rust.exe"
+            else tar -xzf "$stem.$ext"; bin="$PWD/$stem/hive-gateway-rust"; fi
+          else
+            echo "Sin release v${GATEWAY_VERSION} en ${GATEWAY_REPO}: se instala desde crates.io"
+            cd "$GITHUB_WORKSPACE"
+            bin="$(scripts/fetch-gateway.sh)"
+          fi
           test -f "$bin"
           echo "HIVE_GATEWAY_BIN=$bin" >> "$GITHUB_ENV"
       - name: Empaquetar

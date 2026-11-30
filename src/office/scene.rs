@@ -4,13 +4,13 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use super::camera::{Mat4, Vec3};
-use super::effects::{self, Sprite, ORACLE_POSITION};
+use super::effects::{self, ORACLE_POSITION, Sprite};
 use super::graph::{Interaction, InteractionKind};
 use super::mesh::Mesh;
-use super::model::{self, tool_kind, DeskState, ToolKind};
-use super::state::{tune, OfficeState};
+use super::model::{self, DeskState, ToolKind, tool_kind};
+use super::state::{OfficeState, tune};
 use super::xform::{
-    align_y, chain, euler, look_along, rot_x, rot_y, rot_z, scale, translate, IDENTITY,
+    IDENTITY, align_y, chain, euler, look_along, rot_x, rot_y, rot_z, scale, translate,
 };
 
 /// Posición fija del coordinador como origen o destino de rayos y paquetes.

@@ -98,16 +98,15 @@ impl Preview {
             self.last = None;
             return changed;
         }
-        if let Some(jpeg) = jpeg {
-            if let Ok(image) = image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg)
-            {
-                let rgba = image.to_rgba8();
-                self.pixels
-                    .set(rgba.width(), rgba.height(), rgba.into_raw());
-                self.has_image = true;
-                self.last = Some(Instant::now());
-                changed = true;
-            }
+        if let Some(jpeg) = jpeg
+            && let Ok(image) = image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg)
+        {
+            let rgba = image.to_rgba8();
+            self.pixels
+                .set(rgba.width(), rgba.height(), rgba.into_raw());
+            self.has_image = true;
+            self.last = Some(Instant::now());
+            changed = true;
         }
         let stale = self
             .last

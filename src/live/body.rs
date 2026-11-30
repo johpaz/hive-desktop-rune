@@ -9,8 +9,20 @@ use super::model::Face;
 use super::state::Bia;
 
 pub const BONES: [&str; 14] = [
-    "spine", "chest", "neck", "head", "tail_1", "tail_2", "shoulder_L", "arm_L", "forearm_L",
-    "wing_L", "shoulder_R", "arm_R", "forearm_R", "wing_R",
+    "spine",
+    "chest",
+    "neck",
+    "head",
+    "tail_1",
+    "tail_2",
+    "shoulder_L",
+    "arm_L",
+    "forearm_L",
+    "wing_L",
+    "shoulder_R",
+    "arm_R",
+    "forearm_R",
+    "wing_R",
 ];
 const SPINE: usize = 0;
 const CHEST: usize = 1;
@@ -65,7 +77,14 @@ pub struct BodyInput {
 }
 
 pub fn pose(b: &BodyInput) -> Pose {
-    let BodyInput { t, voice, mic, onset, think, alert } = *b;
+    let BodyInput {
+        t,
+        voice,
+        mic,
+        onset,
+        think,
+        alert,
+    } = *b;
     let mut p: Pose = Default::default();
     let breathe = breathing(t) - 0.5;
 
@@ -180,7 +199,12 @@ impl BodyState {
         i.voice = damp(i.voice, level, 12.0, dt);
         let listening = if bia == Bia::Listening { 0.3 } else { 0.0 };
         i.mic = damp(i.mic, listening, 10.0, dt);
-        i.think = damp(i.think, if bia == Bia::Working { 1.0 } else { 0.0 }, 3.0, dt);
+        i.think = damp(
+            i.think,
+            if bia == Bia::Working { 1.0 } else { 0.0 },
+            3.0,
+            dt,
+        );
         i.alert = damp(i.alert, if bia == Bia::Error { 1.0 } else { 0.0 }, 4.0, dt);
         // El golpe de voz: el flanco de subida del nivel, que luego cae solo.
         let rise = (level - self.prev_level).max(0.0);
@@ -226,29 +250,54 @@ mod tests {
 
     #[test]
     fn every_bone_gets_a_finite_turn() {
-        let p = pose(&BodyInput { t: 3.0, voice: 1.0, mic: 1.0, onset: 1.0, think: 1.0, alert: 1.0 });
+        let p = pose(&BodyInput {
+            t: 3.0,
+            voice: 1.0,
+            mic: 1.0,
+            onset: 1.0,
+            think: 1.0,
+            alert: 1.0,
+        });
         assert!(p.iter().flatten().all(|v| v.is_finite()));
     }
 
     #[test]
     fn thinking_tilts_and_turns_the_head_but_rest_barely_does() {
-        let rest = pose(&BodyInput { t: 3.0, ..Default::default() })[HEAD];
-        let think = pose(&BodyInput { t: 3.0, think: 1.0, ..Default::default() })[HEAD];
+        let rest = pose(&BodyInput {
+            t: 3.0,
+            ..Default::default()
+        })[HEAD];
+        let think = pose(&BodyInput {
+            t: 3.0,
+            think: 1.0,
+            ..Default::default()
+        })[HEAD];
         assert!(think[1].abs() > rest[1].abs() + 0.05);
         assert!(think[2] > rest[2] + 0.02);
     }
 
     #[test]
     fn the_wings_open_in_opposite_directions() {
-        let p = pose(&BodyInput { t: 0.7, alert: 1.0, ..Default::default() });
+        let p = pose(&BodyInput {
+            t: 0.7,
+            alert: 1.0,
+            ..Default::default()
+        });
         assert!(p[WING_L][2].abs() > 0.05);
         assert_eq!(p[WING_L][2].signum(), -p[WING_R][2].signum());
     }
 
     #[test]
     fn speaking_moves_the_forearms_and_silence_does_not() {
-        let quiet = pose(&BodyInput { t: 2.0, ..Default::default() });
-        let talking = pose(&BodyInput { t: 2.0, voice: 1.0, ..Default::default() });
+        let quiet = pose(&BodyInput {
+            t: 2.0,
+            ..Default::default()
+        });
+        let talking = pose(&BodyInput {
+            t: 2.0,
+            voice: 1.0,
+            ..Default::default()
+        });
         let moved = (0..3).any(|k| (talking[FOREARM_L][k] - quiet[FOREARM_L][k]).abs() > 1e-3)
             || (0..3).any(|k| (talking[FOREARM_R][k] - quiet[FOREARM_R][k]).abs() > 1e-3);
         assert!(moved);
@@ -261,12 +310,18 @@ mod tests {
             s.step(1.0 / 60.0, i as f32 / 60.0, Bia::Listening, 0.0);
         }
         let f = s.with_expression(Face::default());
-        assert!(f.brow_up > 0.25 && f.frown < 0.01, "escuchando: cejas arriba");
+        assert!(
+            f.brow_up > 0.25 && f.frown < 0.01,
+            "escuchando: cejas arriba"
+        );
         for i in 0..240 {
             s.step(1.0 / 60.0, 2.0 + i as f32 / 60.0, Bia::Error, 0.0);
         }
         let f = s.with_expression(Face::default());
-        assert!(f.frown > 0.5 && f.brow_inner_up > 0.6, "error: ceño y comisuras");
+        assert!(
+            f.frown > 0.5 && f.brow_inner_up > 0.6,
+            "error: ceño y comisuras"
+        );
     }
 
     #[test]

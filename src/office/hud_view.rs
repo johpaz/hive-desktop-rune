@@ -2,19 +2,19 @@
 //! interfaz (barra superior, «Ahora ocurre», agentes, inspector, ticker y Jev). Va como hijos
 //! absolutos del hueco de la escena.
 
-use crate::ui::text;
 use crate::ui::Tap;
+use crate::ui::text;
 use rune::tok::{radius, type_};
-use rune::{col, el, oklcha, row, Color, El, ScrollSpec};
+use rune::{Color, El, ScrollSpec, col, el, oklcha, row};
 
 use super::effects::{self, ORACLE_POSITION};
-use super::graph::{phase_label, phase_tone, InteractionKind, Tone};
+use super::graph::{InteractionKind, Tone, phase_label, phase_tone};
 use super::hud::{self, FeedKind, STAGES};
 use super::model::{Coordinator, Desk, DeskState};
-use super::scene::{point_of, COORDINATOR_POINT};
+use super::scene::{COORDINATOR_POINT, point_of};
 use super::state::OfficeState;
-use crate::ui::theme as th;
 use crate::State;
+use crate::ui::theme as th;
 
 fn color_from(c: [f32; 3], a: f32) -> Color {
     // sRGB 0..1 a Color de Rune mediante su hex (los canales ya vienen en sRGB).

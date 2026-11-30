@@ -7,14 +7,14 @@
 //! `xcap` captura directamente.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::error::{MediaError, MediaErrorKind};
 use crate::video::{
-    encode_jpeg, FrameKind, Pacer, Pixels, VideoFrame, MODEL_INTERVAL, SCREEN_MODEL,
-    SCREEN_PREVIEW, SCREEN_PREVIEW_INTERVAL,
+    FrameKind, MODEL_INTERVAL, Pacer, Pixels, SCREEN_MODEL, SCREEN_PREVIEW,
+    SCREEN_PREVIEW_INTERVAL, VideoFrame, encode_jpeg,
 };
 
 pub struct ScreenShare {
@@ -142,28 +142,26 @@ fn relay_frames(
         match fotogramas.recv_timeout(Duration::from_millis(250).min(first_timeout)) {
             Ok(f) => {
                 let ahora = Instant::now();
-                if previa.due(ahora) {
-                    if let Ok(jpeg) =
+                if previa.due(ahora)
+                    && let Ok(jpeg) =
                         encode_jpeg(&f.raw, f.width, f.height, Pixels::Rgba, SCREEN_PREVIEW)
-                    {
-                        on_frame(VideoFrame {
-                            kind: FrameKind::Preview,
-                            jpeg,
-                        });
-                        if let Some(ready) = ready_tx.take() {
-                            let _ = ready.send(Ok(()));
-                        }
+                {
+                    on_frame(VideoFrame {
+                        kind: FrameKind::Preview,
+                        jpeg,
+                    });
+                    if let Some(ready) = ready_tx.take() {
+                        let _ = ready.send(Ok(()));
                     }
                 }
-                if modelo.due(ahora) {
-                    if let Ok(jpeg) =
+                if modelo.due(ahora)
+                    && let Ok(jpeg) =
                         encode_jpeg(&f.raw, f.width, f.height, Pixels::Rgba, SCREEN_MODEL)
-                    {
-                        on_frame(VideoFrame {
-                            kind: FrameKind::Model,
-                            jpeg,
-                        });
-                    }
+                {
+                    on_frame(VideoFrame {
+                        kind: FrameKind::Model,
+                        jpeg,
+                    });
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}

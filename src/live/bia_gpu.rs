@@ -6,7 +6,7 @@ use wgpu::util::DeviceExt;
 
 use super::gpu::Params;
 use super::model::{Bia, Image, Vertex};
-use crate::office::camera::{mul, perspective, Mat4};
+use crate::office::camera::{Mat4, mul, perspective};
 use crate::office::xform::{chain, rot_y, scale, translate};
 
 const SHADER: &str = include_str!("bia.wgsl");

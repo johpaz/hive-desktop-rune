@@ -6,9 +6,9 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use hive_media::dsp::{f32_to_i16, Resampler, INPUT_RATE, OUTPUT_RATE};
+use hive_media::dsp::{INPUT_RATE, OUTPUT_RATE, Resampler, f32_to_i16};
 use hive_media::{
-    list_devices, Camera, Capture, Direction, EchoCanceller, FrameKind, Player, ScreenShare,
+    Camera, Capture, Direction, EchoCanceller, FrameKind, Player, ScreenShare, list_devices,
 };
 
 fn arg(n: usize) -> Option<String> {
@@ -20,13 +20,21 @@ fn arg(n: usize) -> Option<String> {
 fn main() {
     match std::env::args().nth(1).as_deref() {
         Some("list") => {
-            for (titulo, dir) in [("Entradas", Direction::Input), ("Salidas", Direction::Output)] {
+            for (titulo, dir) in [
+                ("Entradas", Direction::Input),
+                ("Salidas", Direction::Output),
+            ] {
                 println!("{titulo}:");
                 match list_devices(dir) {
                     Ok(l) if l.is_empty() => println!("  (ninguna)"),
                     Ok(l) => {
                         for d in l {
-                            println!("  {} {}  [{}]", if d.is_default { "*" } else { " " }, d.name, d.id);
+                            println!(
+                                "  {} {}  [{}]",
+                                if d.is_default { "*" } else { " " },
+                                d.name,
+                                d.id
+                            );
                         }
                     }
                     Err(e) => println!("  error: {e}"),
@@ -58,15 +66,21 @@ fn main() {
             // con pico de muestra, para distinguir saturación de un error.
             use cpal::traits::{DeviceTrait, HostTrait};
             let host = cpal::default_host();
-            if let Some(d) = host.default_input_device() {
-                if let Ok(c) = d.default_input_config() {
-                    println!("host {:?} | {:?}", host.id(), c);
-                }
+            if let Some(d) = host.default_input_device()
+                && let Ok(c) = d.default_input_config()
+            {
+                println!("host {:?} | {:?}", host.id(), c);
             }
             let pico = Arc::new(Mutex::new(0i16));
             let p = pico.clone();
             let capture = Capture::start(arg(2).as_deref(), None, move |b| {
-                let m = b.chunks_exact(2).map(|x| i16::from_le_bytes([x[0], x[1]]).saturating_abs()).max().unwrap_or(0);
+                let m = b
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|x| i16::from_le_bytes([x[0], x[1]]).saturating_abs())
+                    .max()
+                    .unwrap_or(0);
                 let mut g = p.lock().unwrap();
                 *g = (*g).max(m);
             })
@@ -110,7 +124,10 @@ fn main() {
             let muestras = bytes.len() / 2;
             println!(
                 "Capturado: {} muestras a {} Hz = {:.2} s, nivel pico {:.3}",
-                muestras, INPUT_RATE, muestras as f32 / INPUT_RATE as f32, pico
+                muestras,
+                INPUT_RATE,
+                muestras as f32 / INPUT_RATE as f32,
+                pico
             );
 
             // 16 kHz de entrada → 24 kHz de salida, como si lo dijera el modelo.
@@ -118,7 +135,10 @@ fn main() {
             hive_media::dsp::pcm16_to_f32(&bytes, &mut f);
             let mut subido = Vec::new();
             Resampler::new(INPUT_RATE, OUTPUT_RATE).process(&f, &mut subido);
-            let pcm: Vec<u8> = subido.iter().flat_map(|s| f32_to_i16(*s).to_le_bytes()).collect();
+            let pcm: Vec<u8> = subido
+                .iter()
+                .flat_map(|s| f32_to_i16(*s).to_le_bytes())
+                .collect();
 
             let player = Player::start(arg(3).as_deref(), None).expect("abrir salida");
             player.enqueue(&pcm);
@@ -128,7 +148,9 @@ fn main() {
             std::thread::sleep(Duration::from_millis(200));
             println!("ok");
         }
-        _ => eprintln!("uso: probe aecdump <entrada> <salida> <carpeta> | aecanalyze <carpeta> | cameras | camera [id] [salida.jpg] | screen [salida.jpg] | list | tone [salida] | loopback [entrada] [salida] | aec [entrada] [salida] [salida.wav]"),
+        _ => eprintln!(
+            "uso: probe aecdump <entrada> <salida> <carpeta> | aecanalyze <carpeta> | cameras | camera [id] [salida.jpg] | screen [salida.jpg] | list | tone [salida] | loopback [entrada] [salida] | aec [entrada] [salida] [salida.wav]"
+        ),
     }
 }
 
@@ -305,7 +327,9 @@ fn capturar_video(pantalla: bool) {
 fn leer_wav(ruta: &std::path::Path) -> Vec<f32> {
     let b = std::fs::read(ruta).expect("leer wav");
     b[44..]
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|x| i16::from_le_bytes([x[0], x[1]]) as f32 / 32768.0)
         .collect()
 }
@@ -407,7 +431,9 @@ fn analizar_volcado() {
     // Retraso: solo en la fase de silencio, donde lo único que hay es el eco.
     let tramo = seg(0.0, 6.8);
     match hive_media::echo::estimate_delay_ms(&far[tramo.clone()], &mic[tramo], 900) {
-        Some((ms, fuerza)) => println!("Retraso altavoz→micrófono: {ms:.0} ms (fuerza del pico {fuerza:.2}; <0.1 = no hay eco reconocible)"),
+        Some((ms, fuerza)) => println!(
+            "Retraso altavoz→micrófono: {ms:.0} ms (fuerza del pico {fuerza:.2}; <0.1 = no hay eco reconocible)"
+        ),
         None => println!("No se pudo estimar el retraso"),
     }
     let estimado =
@@ -517,7 +543,9 @@ fn evaluar_compuerta(
             let (ge, um, ps, _) = t.estado();
             let seg_s = (i as f32 * 0.01) - (silencio.start as f32 / 16000.0 - 3.0);
             if i % 20 == 0 && (0.0..16.0).contains(&seg_s) {
-                println!("t={seg_s:>5.1}s ref={r:.3} post={p:.3} post_suave={ps:.3} g={ge:.3} umbral={um:.3} abierta={ab}");
+                println!(
+                    "t={seg_s:>5.1}s ref={r:.3} post={p:.3} post_suave={ps:.3} g={ge:.3} umbral={um:.3} abierta={ab}"
+                );
             }
         }
     }
@@ -580,8 +608,15 @@ fn evaluar_compuerta(
         if v.is_empty() {
             continue;
         }
-        println!("proporción {nombre}: p5 {:.3} | p25 {:.3} | p50 {:.3} | p75 {:.3} | p90 {:.3} | p99 {:.3}",
-            pct(v, 0.05), pct(v, 0.25), pct(v, 0.5), pct(v, 0.75), pct(v, 0.9), pct(v, 0.99));
+        println!(
+            "proporción {nombre}: p5 {:.3} | p25 {:.3} | p50 {:.3} | p75 {:.3} | p90 {:.3} | p99 {:.3}",
+            pct(v, 0.05),
+            pct(v, 0.25),
+            pct(v, 0.5),
+            pct(v, 0.75),
+            pct(v, 0.9),
+            pct(v, 0.99)
+        );
     }
     println!(
         "fase de silencio : pasa el {:>5.1} % de las tramas (eco que se cuela; lo ideal es ~0)",
@@ -606,11 +641,8 @@ fn compuerta_larga() {
     let limpio = hive_media::EchoCanceller::process_recording(&far, &mic, true, None);
     let n = limpio.len() / 160;
     println!(
-        "{:>7} {:>8} {:>6} | {}",
-        "inicial",
-        "racha",
-        "subida",
-        "% de eco que pasa por tramos de ~4 s (sin olvido; ideal: 0 en todos)"
+        "{:>7} {:>8} {:>6} | % de eco que pasa por tramos de ~4 s (sin olvido; ideal: 0 en todos)",
+        "inicial", "racha", "subida"
     );
     for inicial in [0.15f32, 0.2, 0.25] {
         for racha_max in [8u32, 15, 30] {

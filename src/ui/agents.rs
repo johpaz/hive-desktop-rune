@@ -1,15 +1,15 @@
 //! Agentes: el mapa de la colmena y la configuración de cada nodo. Mismo diseño que `AgentsPage` de la web.
 
-use crate::ui::text;
 use crate::ui::Tap;
-use rune::tok::{radius, type_, TextStyle};
-use rune::{col, row, text_input, Color, El, LineCap, ScrollSpec, Shape};
+use crate::ui::text;
+use rune::tok::{TextStyle, radius, type_};
+use rune::{Color, El, LineCap, ScrollSpec, Shape, col, row, text_input};
 
 use super::icons;
 use super::theme as th;
-use crate::settings::api::{core_id, extra_coordinators, Agent};
-use crate::settings::{Action, AgentForm, NewAgent};
 use crate::State;
+use crate::settings::api::{Agent, core_id, extra_coordinators};
+use crate::settings::{Action, AgentForm, NewAgent};
 
 /// Separación entre hexágonos vecinos del mapa (puntos).
 const DX: f32 = 123.5;
@@ -109,10 +109,10 @@ pub fn current<'a>(agents: &'a [Agent], selected: Option<&str>) -> Option<&'a Ag
 
 fn select(s: &mut State, id: &str) {
     s.agents_sel = Some(id.to_string());
-    if s.agents_editing {
-        if let Some(a) = s.settings.shown.agents.iter().find(|a| a.id == id).cloned() {
-            s.settings.agent_form = Some(AgentForm::from(&a));
-        }
+    if s.agents_editing
+        && let Some(a) = s.settings.shown.agents.iter().find(|a| a.id == id).cloned()
+    {
+        s.settings.agent_form = Some(AgentForm::from(&a));
     }
 }
 
@@ -1366,18 +1366,18 @@ pub fn view(s: &State) -> El {
                 stick_bottom: false,
             });
     }
-    if s.agents_detail {
-        if let Some(a) = cur {
-            return col()
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .padding(16.0)
-                .child(detail(s, a))
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                });
-        }
+    if s.agents_detail
+        && let Some(a) = cur
+    {
+        return col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .padding(16.0)
+            .child(detail(s, a))
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            });
     }
     let body = match cur {
         None => col()

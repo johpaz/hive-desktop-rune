@@ -8,16 +8,16 @@
 use std::{
     net::TcpStream,
     sync::{
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, SyncSender},
-        Arc, Mutex,
     },
     thread,
     time::{Duration, Instant},
 };
 
-use serde_json::{json, Value};
-use tungstenite::{stream::MaybeTlsStream, Message, WebSocket};
+use serde_json::{Value, json};
+use tungstenite::{Message, WebSocket, stream::MaybeTlsStream};
 
 use crate::voice::Voice;
 
@@ -211,7 +211,7 @@ impl Realtime {
     pub fn video_sink(
         &self,
         source: Option<&'static str>,
-    ) -> impl FnMut(hive_media::VideoFrame) + Send + 'static {
+    ) -> impl FnMut(hive_media::VideoFrame) + Send + 'static + use<> {
         let out = self.out.clone();
         move |f| {
             if f.kind == hive_media::FrameKind::Model {
@@ -468,8 +468,8 @@ mod tests {
 
     #[test]
     fn url_carries_session_voice_and_flags() {
-        let u = url(18790, "u/1", Some("t k"), "Kore", "es-CO", true);
-        assert!(u.starts_with("ws://127.0.0.1:18790/realtime?session=u%2F1&voice=Kore&lang=es-CO"));
+        let u = url(18795, "u/1", Some("t k"), "Kore", "es-CO", true);
+        assert!(u.starts_with("ws://127.0.0.1:18795/realtime?session=u%2F1&voice=Kore&lang=es-CO"));
         assert!(u.contains("&token=t%20k") && u.ends_with("&altavoz=1"));
         assert!(!url(1, "a", None, "Kore", "es-CO", false).contains("token"));
     }

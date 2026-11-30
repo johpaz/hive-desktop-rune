@@ -9,10 +9,10 @@ use std::collections::HashMap;
 
 use bytemuck::{Pod, Zeroable};
 
-use crate::office::camera::{mul, Mat4};
-use crate::office::xform::{translate, IDENTITY};
+use crate::office::camera::{Mat4, mul};
+use crate::office::xform::{IDENTITY, translate};
 
-use super::body::{Pose, BONES};
+use super::body::{BONES, Pose};
 
 const GLB: &[u8] = include_bytes!("../../assets/bia.glb");
 
@@ -246,41 +246,41 @@ impl Bia {
                 (Some(j), Some(w)) => j.into_u16().zip(w.into_f32()).collect(),
                 _ => Vec::new(),
             };
-            if skeleton.is_none() {
-                if let Some(skin) = node.skin() {
-                    let ibm: Vec<[[f32; 4]; 4]> = skin
-                        .reader(|_| Some(blob))
-                        .read_inverse_bind_matrices()
-                        .map(|i| i.collect())
-                        .unwrap_or_default();
-                    let nodes: Vec<usize> = skin.joints().map(|j| j.index()).collect();
-                    let joints = skin
-                        .joints()
-                        .enumerate()
-                        .map(|(i, j)| {
-                            let (t, q, _) = j.transform().decomposed();
-                            let rot = quat_mat(q);
-                            let flat = ibm.get(i).map(|m| {
-                                let mut o = [0.0f32; 16];
-                                for (c, col) in m.iter().enumerate() {
-                                    o[c * 4..c * 4 + 4].copy_from_slice(col);
-                                }
-                                o
-                            });
-                            Joint {
-                                parent: parent_of
-                                    .get(&j.index())
-                                    .and_then(|p| nodes.iter().position(|n| n == p)),
-                                t,
-                                rot,
-                                rest_world_rot: IDENTITY,
-                                inv_bind: flat.unwrap_or(IDENTITY),
-                                bone: j.name().and_then(|n| BONES.iter().position(|b| *b == n)),
+            if skeleton.is_none()
+                && let Some(skin) = node.skin()
+            {
+                let ibm: Vec<[[f32; 4]; 4]> = skin
+                    .reader(|_| Some(blob))
+                    .read_inverse_bind_matrices()
+                    .map(|i| i.collect())
+                    .unwrap_or_default();
+                let nodes: Vec<usize> = skin.joints().map(|j| j.index()).collect();
+                let joints = skin
+                    .joints()
+                    .enumerate()
+                    .map(|(i, j)| {
+                        let (t, q, _) = j.transform().decomposed();
+                        let rot = quat_mat(q);
+                        let flat = ibm.get(i).map(|m| {
+                            let mut o = [0.0f32; 16];
+                            for (c, col) in m.iter().enumerate() {
+                                o[c * 4..c * 4 + 4].copy_from_slice(col);
                             }
-                        })
-                        .collect::<Vec<_>>();
-                    skeleton = Some(Skeleton { joints });
-                }
+                            o
+                        });
+                        Joint {
+                            parent: parent_of
+                                .get(&j.index())
+                                .and_then(|p| nodes.iter().position(|n| n == p)),
+                            t,
+                            rot,
+                            rest_world_rot: IDENTITY,
+                            inv_bind: flat.unwrap_or(IDENTITY),
+                            bone: j.name().and_then(|n| BONES.iter().position(|b| *b == n)),
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                skeleton = Some(Skeleton { joints });
             }
             let vertices: Vec<Vertex> = (0..pos.len())
                 .map(|i| Vertex {
@@ -322,9 +322,12 @@ impl Bia {
                     roughness: pbr.roughness_factor(),
                     offset: node.transform().decomposed().0,
                     // La boca va atada a un solo hueso (la cabeza): el del primer vértice.
-                    joint: weights
-                        .first()
-                        .map(|(j, w)| j[w.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map_or(0, |m| m.0)] as usize),
+                    joint: weights.first().map(|(j, w)| {
+                        j[w.iter()
+                            .enumerate()
+                            .max_by(|a, b| a.1.total_cmp(b.1))
+                            .map_or(0, |m| m.0)] as usize
+                    }),
                 });
             }
         }
@@ -375,7 +378,9 @@ impl Bia {
 
     /// Las matrices de piel de cada hueso para una pose (vacío sin esqueleto).
     pub fn skin_matrices(&self, pose: &Pose) -> Vec<Mat4> {
-        self.skeleton.as_ref().map_or_else(Vec::new, |s| s.skin_matrices(pose))
+        self.skeleton
+            .as_ref()
+            .map_or_else(Vec::new, |s| s.skin_matrices(pose))
     }
 
     /// La matriz de piel del hueso al que va atada una pieza.
@@ -395,7 +400,9 @@ impl Bia {
                 if *w <= 0.0 {
                     continue;
                 }
-                let Some(m) = skin.get(*j as usize) else { continue };
+                let Some(m) = skin.get(*j as usize) else {
+                    continue;
+                };
                 for k in 0..3 {
                     np[k] += w * (m[k] * p[0] + m[4 + k] * p[1] + m[8 + k] * p[2] + m[12 + k]);
                     nn[k] += w * (m[k] * n[0] + m[4 + k] * n[1] + m[8 + k] * n[2]);
@@ -419,7 +426,10 @@ impl Skeleton {
             while let Some(p) = self.joints[*chain.last().unwrap()].parent {
                 chain.push(p);
             }
-            let world = chain.iter().rev().fold(IDENTITY, |acc, &j| mul(&acc, &self.joints[j].rot));
+            let world = chain
+                .iter()
+                .rev()
+                .fold(IDENTITY, |acc, &j| mul(&acc, &self.joints[j].rot));
             self.joints[i].rest_world_rot = world;
         }
     }
@@ -434,7 +444,10 @@ impl Skeleton {
             }
             let j = &sk.joints[i];
             let delta = j.bone.map_or(IDENTITY, |b| {
-                mul(&mul(&transpose3(&j.rest_world_rot), &euler_xyz(pose[b])), &j.rest_world_rot)
+                mul(
+                    &mul(&transpose3(&j.rest_world_rot), &euler_xyz(pose[b])),
+                    &j.rest_world_rot,
+                )
             });
             let local = mul(&mul(&translate(j.t), &j.rot), &delta);
             let m = match j.parent {
@@ -556,7 +569,10 @@ mod tests {
         assert_eq!(b.skin.len(), b.vertex_count());
         for (_, w) in &b.skin {
             let sum: f32 = w.iter().sum();
-            assert!((sum - 1.0).abs() < 1e-3, "los pesos de cada vértice suman 1: {sum}");
+            assert!(
+                (sum - 1.0).abs() < 1e-3,
+                "los pesos de cada vértice suman 1: {sum}"
+            );
         }
     }
 
@@ -569,7 +585,11 @@ mod tests {
         let worst = v
             .iter()
             .zip(&b.base)
-            .map(|(a, c)| (0..3).map(|k| (a.pos[k] - c.pos[k]).abs()).fold(0.0, f32::max))
+            .map(|(a, c)| {
+                (0..3)
+                    .map(|k| (a.pos[k] - c.pos[k]).abs())
+                    .fold(0.0, f32::max)
+            })
             .fold(0.0, f32::max);
         assert!(worst < 2e-3, "sin giro no se mueve nada: {worst}");
     }
@@ -590,7 +610,10 @@ mod tests {
                 .fold(0.0, f32::max)
         };
         assert!(moved(0.78, 1.0) > 0.03, "la cabeza se mueve");
-        assert!(moved(-1.0, 0.1) < 2e-3, "la cola y la cadera quedan quietas");
+        assert!(
+            moved(-1.0, 0.1) < 2e-3,
+            "la cola y la cadera quedan quietas"
+        );
     }
 
     #[test]
@@ -600,7 +623,12 @@ mod tests {
         let sk = b.skeleton.as_ref().unwrap();
         for p in &b.parts {
             let j = p.joint.expect("la boca va atada a un hueso");
-            assert_eq!(sk.joints[j].bone, Some(head), "{} sigue a la cabeza", p.name);
+            assert_eq!(
+                sk.joints[j].bone,
+                Some(head),
+                "{} sigue a la cabeza",
+                p.name
+            );
         }
     }
 
@@ -609,9 +637,20 @@ mod tests {
         let b = bia();
         let (mut a, mut c) = (vec![], vec![]);
         b.morphed(&Face::default(), &mut a);
-        b.morphed(&Face { brow_up: 1.0, cheek_l: 1.0, frown: 1.0, ..Default::default() }, &mut c);
+        b.morphed(
+            &Face {
+                brow_up: 1.0,
+                cheek_l: 1.0,
+                frown: 1.0,
+                ..Default::default()
+            },
+            &mut c,
+        );
         let n = a.iter().zip(&c).filter(|(x, y)| x.pos != y.pos).count();
-        assert!(n > 100, "las cejas, la mejilla y el ceño mueven vértices: {n}");
+        assert!(
+            n > 100,
+            "las cejas, la mejilla y el ceño mueven vértices: {n}"
+        );
         assert!(n < b.vertex_count() / 4, "pero solo la cara: {n}");
     }
 }

@@ -1,17 +1,17 @@
 //! Captura de micrófono: PCM16 mono a 16 kHz en bloques de ~40 ms, igual que el
 //! AudioWorklet del motor web.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc;
-use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
 
-use crate::devices::{resolve, Direction};
-use crate::dsp::{downmix, rms, DcBlocker, Framer, Resampler, FRAME_SAMPLES, INPUT_RATE};
-use crate::echo::{EchoCanceller, APM_FRAME};
+use crate::devices::{Direction, resolve};
+use crate::dsp::{DcBlocker, FRAME_SAMPLES, Framer, INPUT_RATE, Resampler, downmix, rms};
+use crate::echo::{APM_FRAME, EchoCanceller};
 use crate::error::{MediaError, MediaErrorKind};
 use crate::gate::ResidualGate;
 

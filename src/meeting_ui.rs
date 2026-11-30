@@ -3,18 +3,18 @@
 //! Los hilos (abrir la sesión, listar, generar el informe) dejan su resultado en `data`; `poll` lo copia
 //! a la vista con `sync`. La sesión viva y sus capturas de audio están en `ACTIVE`.
 
-use crate::ui::text;
 use crate::ui::Tap;
+use crate::ui::text;
 use std::sync::{Arc, Mutex};
 
 use hive_media::Capture;
 use rune::tok::type_;
-use rune::{col, row, El, ScrollSpec, TextEdit};
+use rune::{El, ScrollSpec, TextEdit, col, row};
 
+use crate::State;
 use crate::meeting::{self, MEvent, Meeting, Session};
 use crate::settings::api::Conn;
 use crate::settings::view::field;
-use crate::State;
 
 /// La reunión en marcha: la sesión, y las capturas que le dan audio (se sueltan al cerrar).
 struct Active {
@@ -84,10 +84,10 @@ impl Ui {
     }
 
     pub fn open(&mut self, conn: Option<&Conn>) {
-        if !self.shown.loaded {
-            if let Some(c) = conn {
-                refresh(self.data.clone(), c.clone());
-            }
+        if !self.shown.loaded
+            && let Some(c) = conn
+        {
+            refresh(self.data.clone(), c.clone());
         }
     }
 }

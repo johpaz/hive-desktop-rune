@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use bytemuck::{Pod, Zeroable};
 use rune::render::EffectSite;
 use rune::tok::type_;
-use rune::{col, effect, text, AppSpec, Compositor, Cx, El, Frame};
+use rune::{AppSpec, Compositor, Cx, El, Frame, col, effect, text};
 use wgpu::util::DeviceExt;
 
 const MARK: u32 = 7;

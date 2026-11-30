@@ -4,7 +4,7 @@
 use std::fmt;
 
 use serde::{Deserialize, Deserializer};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::chat::urlenc;
 
@@ -155,6 +155,7 @@ impl Model {
             {
                 Some("vision")
             }
+            1 if self.model_type == "image" || self.has("image_generation") => Some("image"),
             2 if self.model_type == "stt" && !self.has("realtime") => Some("stt"),
             2 if self.model_type == "tts" => Some("tts"),
             _ => None,
@@ -673,7 +674,8 @@ mod tests {
         )
         .unwrap();
         assert!(image.in_category(1));
-        assert_eq!(image.purpose(1), None);
+        // El generador de imágenes se elige como los demás usos (visión, voz…): desde la lista de modelos.
+        assert_eq!(image.purpose(1), Some("image"));
         assert!(!image.for_agent());
         let tts: Model = serde_json::from_value(
             json!({"id":"gemini-tts","model_type":"tts","capabilities":["tts","speech"]}),

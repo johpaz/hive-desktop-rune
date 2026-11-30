@@ -5,7 +5,9 @@ mod audio_prefs;
 mod chat;
 mod computer;
 mod conversations;
+mod files;
 mod gateway;
+mod google;
 mod live;
 mod meeting;
 mod meeting_ui;
@@ -21,6 +23,7 @@ mod testutil;
 mod tray;
 mod ui;
 mod vault;
+mod video;
 mod voice;
 
 use crate::ui::Tap;
@@ -28,7 +31,7 @@ use chat::{BootError, Chat, Event};
 use gateway::{Gateway, Status};
 use realtime::{REvent, Realtime};
 use rune::tok::{radius, type_};
-use rune::{col, row, text_input, AppSpec, Cx, El, ScrollSpec, TextEdit, Tx};
+use rune::{AppSpec, Cx, El, ScrollSpec, TextEdit, Tx, col, row, text_input};
 use std::sync::{Arc, Mutex};
 
 static GATEWAY: Mutex<Option<Gateway>> = Mutex::new(None);
@@ -62,6 +65,8 @@ struct Shared {
     needs_login: bool,
     login_error: Option<String>,
     logging_in: bool,
+    /// La cuenta tiene Google vinculado: la pantalla de acceso ofrece «Continuar con Google».
+    google_login: bool,
     capabilities: Option<Vec<String>>,
 }
 
@@ -85,7 +90,78 @@ enum Screen {
     Notes,
     Cron,
     ApiClient,
+    Video,
 }
+
+/// Lo que va del guardado de un archivo que el agente envió.
+#[derive(Clone, Debug, PartialEq)]
+enum FileState {
+    Ready,
+    Saving,
+    Saved(String),
+    Failed(String),
+}
+
+/// Un archivo enviado al chat, atado al mensaje con el que se muestra.
+#[derive(Clone, Debug)]
+struct FileCard {
+    msg_id: String,
+    /// Ruta relativa a la carpeta del agente: lo que pide la descarga del gateway.
+    path: String,
+    filename: String,
+    state: FileState,
+}
+
+/// Una imagen que el agente creó, atada al mensaje con el que se muestra.
+#[derive(Clone, Debug, PartialEq)]
+struct ImageCard {
+    msg_id: String,
+    /// Ruta relativa de descarga del gateway (`/api/artifacts/<id>/download`).
+    url: String,
+}
+
+/// Lo que eligió la persona en el diálogo de archivos (`None` si canceló), a la espera del siguiente cuadro.
+static PICKED: std::sync::Mutex<Option<Result<Option<files::Attachment>, String>>> =
+    std::sync::Mutex::new(None);
+
+/// Abre el diálogo del sistema para elegir un archivo; el resultado llega por `PICKED`.
+fn pick_file(s: &mut State) {
+    if s.picking {
+        return;
+    }
+    s.picking = true;
+    std::thread::spawn(|| {
+        let result = files::pick().and_then(|path| match path {
+            Some(path) => files::read_attachment(&path).map(Some),
+            None => Ok(None),
+        });
+        *PICKED.lock().unwrap() = Some(result);
+    });
+}
+
+/// Recoge lo que eligió la persona. `true` si algo cambió.
+fn drain_picked(s: &mut State) -> bool {
+    let Some(result) = PICKED.lock().unwrap().take() else {
+        return false;
+    };
+    s.picking = false;
+    match result {
+        Ok(Some(attachment)) => s.attachment = Some(attachment),
+        Ok(None) => {}
+        Err(reason) => s
+            .notices
+            .push(("attach-error".into(), reason, std::time::Instant::now())),
+    }
+    true
+}
+
+/// Resultados de guardado que llegan desde los hilos de descarga, a la espera del siguiente cuadro.
+static FILE_RESULTS: std::sync::Mutex<Vec<(String, Result<String, String>)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Tope del razonamiento que se guarda por turno, y de cuántos turnos.
+const MAX_REASONING_CHARS: usize = 20_000;
+const MAX_REASONING_TURNS: usize = 16;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Msg {
@@ -105,6 +181,21 @@ struct State {
     msgs: Vec<Msg>,
     processes: Vec<chat::ProcessStep>,
     process_expanded: bool,
+    /// Turnos terminados cuyo bloque «Proceso» el usuario abrió a mano (los activos se ven abiertos).
+    process_open: Vec<String>,
+    /// Razonamiento en vivo del modelo por turno (los últimos), para el bloque «Pensando».
+    reasoning: Vec<(String, String)>,
+    /// Archivos que el agente envió al chat, con lo que va de su guardado.
+    files: Vec<FileCard>,
+    /// Imágenes que el agente creó y se muestran en el chat.
+    images: Vec<ImageCard>,
+    /// La cuenta de Google (tarjeta de Ajustes → Perfil).
+    google: google::Google,
+    /// Archivo elegido para el próximo mensaje, y si el diálogo de elegirlo sigue abierto.
+    attachment: Option<files::Attachment>,
+    picking: bool,
+    /// Turno del que llegó el último paso o fragmento de razonamiento: es el que está en curso.
+    latest_turn: Option<String>,
     webchat: conversations::Conversations,
     /// Avisos del servidor visibles (id, texto, cuándo llegó). Caducan a los 8 s, como en la web.
     notices: Vec<(String, String, std::time::Instant)>,
@@ -130,6 +221,8 @@ struct State {
     live: live::state::Live,
     /// Datos del Dashboard, la ética, el perfil y las versiones.
     sys: system::Sys,
+    video: video::Video,
+    video_ui: ui::video_page::VideoUi,
     work: ui::work_pages::Work,
     profile: ui::system_pages::ProfileForm,
     audio: ui::system_pages::AudioUi,
@@ -197,6 +290,14 @@ impl State {
             msgs: vec![],
             processes: vec![],
             process_expanded: false,
+            process_open: vec![],
+            reasoning: vec![],
+            files: vec![],
+            images: vec![],
+            google: google::Google::default(),
+            attachment: None,
+            picking: false,
+            latest_turn: None,
             notices: vec![],
             approvals: vec![],
             remember: false,
@@ -213,6 +314,8 @@ impl State {
             meeting: Default::default(),
             live: Default::default(),
             sys: Default::default(),
+            video: Default::default(),
+            video_ui: Default::default(),
             work: Default::default(),
             profile: Default::default(),
             audio: Default::default(),
@@ -248,7 +351,12 @@ fn boot(shared: Arc<Mutex<Shared>>) {
                 *GATEWAY.lock().unwrap() = Some(gw);
                 match boot_chat(port, &*vault::current()) {
                     Ok(chat) => *CHAT.lock().unwrap() = Some(chat),
-                    Err(BootError::NeedsLogin) => shared.lock().unwrap().needs_login = true,
+                    Err(BootError::NeedsLogin) => {
+                        let google_login = chat::google_login_available(port);
+                        let mut sh = shared.lock().unwrap();
+                        sh.needs_login = true;
+                        sh.google_login = google_login;
+                    }
                     Err(e) => shared.lock().unwrap().chat_error = Some(e.to_string()),
                 }
             }
@@ -299,11 +407,23 @@ fn sign_out(s: &mut State) {
     s.chat_ready = false;
     s.msgs.clear();
     s.processes.clear();
+    s.reasoning.clear();
+    s.files.clear();
+    s.images.clear();
+    s.latest_turn = None;
     s.busy = false;
     s.settings.conn = None;
     s.live.catalog = Default::default();
     s.screen = Screen::Chat;
     s.shared.lock().unwrap().needs_login = true;
+    // La pantalla de acceso ofrece «Continuar con Google» si la cuenta lo tiene vinculado.
+    if let Some(Status::Ready { port, .. }) = s.shown.status.clone() {
+        let shared = s.shared.clone();
+        std::thread::spawn(move || {
+            let available = chat::google_login_available(port);
+            shared.lock().unwrap().google_login = available;
+        });
+    }
 }
 
 /// Inicia sesión en un hilo y, con el token, abre el chat. La contraseña no se guarda: se borra
@@ -329,27 +449,65 @@ fn do_login(s: &mut State, _: &mut Tx) {
     }
     std::thread::spawn(move || {
         let base = format!("http://127.0.0.1:{port}");
-        let result = chat::login(&base, &email, &password).and_then(|token| {
-            let chat = Chat::bootstrap(port, Some(&token)).map_err(|e| e.to_string())?;
-            // Solo se guarda un token que el gateway acaba de aceptar.
-            if remember {
-                if let Err(e) = vault::current().save(&token) {
-                    shared.lock().unwrap().chat_error = Some(e);
-                }
-            } else {
-                vault::current().clear();
-            }
-            Ok(chat)
-        });
-        let mut sh = shared.lock().unwrap();
-        sh.logging_in = false;
-        match result {
-            Ok(chat) => {
-                *CHAT.lock().unwrap() = Some(chat);
-                sh.needs_login = false;
-            }
-            Err(e) => sh.login_error = Some(e),
+        let result = chat::login(&base, &email, &password)
+            .and_then(|token| open_session(&shared, port, token, remember));
+        finish_login(&shared, result);
+    });
+}
+
+/// Con un token que el gateway acaba de dar, abre el chat. Solo se guarda un token aceptado, y solo si se marcó «Recordarme».
+fn open_session(
+    shared: &Arc<Mutex<Shared>>,
+    port: u16,
+    token: String,
+    remember: bool,
+) -> Result<Chat, String> {
+    let chat = Chat::bootstrap(port, Some(&token)).map_err(|e| e.to_string())?;
+    if remember {
+        if let Err(e) = vault::current().save(&token) {
+            shared.lock().unwrap().chat_error = Some(e);
         }
+    } else {
+        vault::current().clear();
+    }
+    Ok(chat)
+}
+
+fn finish_login(shared: &Arc<Mutex<Shared>>, result: Result<Chat, String>) {
+    let mut sh = shared.lock().unwrap();
+    sh.logging_in = false;
+    match result {
+        Ok(chat) => {
+            *CHAT.lock().unwrap() = Some(chat);
+            sh.needs_login = false;
+        }
+        Err(e) => sh.login_error = Some(e),
+    }
+}
+
+/// «Continuar con Google»: el gateway da la dirección, la app abre el navegador del sistema y espera el resultado.
+fn do_google_login(s: &mut State, _: &mut Tx) {
+    let Some(Status::Ready { port, .. }) = s.shown.status.clone() else {
+        return;
+    };
+    if s.shown.logging_in {
+        return;
+    }
+    let shared = s.shared.clone();
+    let remember = s.remember;
+    {
+        let mut sh = shared.lock().unwrap();
+        sh.logging_in = true;
+        sh.login_error = Some("Esperando a Google en tu navegador…".into());
+    }
+    std::thread::spawn(move || {
+        let base = format!("http://127.0.0.1:{port}");
+        let result =
+            google::sign_in(&base).and_then(|token| open_session(&shared, port, token, remember));
+        if result.is_ok() {
+            shared.lock().unwrap().login_error = None;
+        }
+        finish_login(&shared, result);
     });
 }
 
@@ -430,6 +588,19 @@ fn login_card(s: &State) -> El {
                 )
                 .tap(|s: &mut State| do_login(s, &mut Tx::default())),
         );
+    if s.shown.google_login {
+        card = card.child(
+            row()
+                .key("login-google")
+                .px(14.0)
+                .py(8.0)
+                .radius(radius::SM)
+                .fill(t.control_off)
+                .center()
+                .child(text("Continuar con Google").font(type_::BODY).color(t.text))
+                .tap(|s: &mut State| do_google_login(s, &mut Tx::default())),
+        );
+    }
     if let Some(e) = &s.shown.login_error {
         card = card.child(
             text(e.clone())
@@ -457,7 +628,7 @@ fn interrupt_voice(_: &mut State) {
 
 fn send(s: &mut State, _: &mut Tx) {
     let content = s.input.text.trim().to_string();
-    if content.is_empty()
+    if (content.is_empty() && s.attachment.is_none())
         || s.busy
         || !s.chat_ready
         || (webchat_enabled(s) && (s.webchat.loading || !s.webchat.can_continue))
@@ -465,11 +636,24 @@ fn send(s: &mut State, _: &mut Tx) {
         return;
     }
     if let Some(chat) = CHAT.lock().unwrap().as_ref() {
-        chat.send(&content);
+        let shown = match s.attachment.take() {
+            Some(document) => {
+                chat.send_with_document(&content, &document);
+                if content.is_empty() {
+                    format!("Adjunto: {}", document.name)
+                } else {
+                    format!("{content}\n\nAdjunto: {}", document.name)
+                }
+            }
+            None => {
+                chat.send(&content);
+                content
+            }
+        };
         s.msgs.push(Msg {
             id: format!("u{}", s.msgs.len()),
             mine: true,
-            text: content,
+            text: shown,
         });
         s.busy = true;
         s.input.clear();
@@ -834,10 +1018,84 @@ fn answer_approval(s: &mut State, id: &str, approved: bool) {
     }
 }
 
+/// Las imágenes de las respuestas del historial (`image` es la ruta de descarga que el gateway guardó con ellas).
+fn history_images(history: &serde_json::Value) -> Vec<ImageCard> {
+    history["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|row| row["role"] != "user")
+        .filter_map(|row| {
+            let url = row["image"]
+                .as_str()
+                .filter(|u| u.starts_with("/api/artifacts/"))?;
+            let msg_id = row["id"]
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| row["id"].to_string());
+            Some(ImageCard {
+                msg_id,
+                url: url.to_owned(),
+            })
+        })
+        .collect()
+}
+
 fn apply(s: &mut State, ev: Event) {
     match ev {
         Event::Connected { agent } => s.agent = agent,
+        Event::Document {
+            id,
+            path,
+            filename,
+            caption,
+        } => {
+            let text = caption.unwrap_or_else(|| format!("Archivo listo: {filename}"));
+            s.msgs.push(Msg {
+                id: id.clone(),
+                mine: false,
+                text,
+            });
+            s.files.push(FileCard {
+                msg_id: id,
+                path,
+                filename,
+                state: FileState::Ready,
+            });
+            let extra = s.files.len().saturating_sub(64);
+            s.files.drain(..extra);
+        }
+        Event::Image { id, url } => {
+            // La imagen es su propio mensaje (sin burbuja de texto); la respuesta llega después, aparte.
+            s.msgs.push(Msg {
+                id: id.clone(),
+                mine: false,
+                text: String::new(),
+            });
+            s.images.push(ImageCard { msg_id: id, url });
+            let extra = s.images.len().saturating_sub(64);
+            s.images.drain(..extra);
+        }
+        Event::Reasoning { id, text } => {
+            s.latest_turn = Some(id.clone());
+            match s.reasoning.iter_mut().find(|(turn, _)| *turn == id) {
+                Some((_, thought)) => {
+                    thought.push_str(&text);
+                    // Un razonamiento larguísimo no debe crecer sin límite: se conserva el final.
+                    let extra = thought.chars().count().saturating_sub(MAX_REASONING_CHARS);
+                    if extra > 0 {
+                        *thought = thought.chars().skip(extra).collect();
+                    }
+                }
+                None => {
+                    s.reasoning.push((id, text));
+                    let old = s.reasoning.len().saturating_sub(MAX_REASONING_TURNS);
+                    s.reasoning.drain(..old);
+                }
+            }
+        }
         Event::Progress(step) => {
+            s.latest_turn = Some(step.turn_id.clone());
             if step.finished {
                 s.busy = false;
             }
@@ -907,30 +1165,30 @@ fn apply(s: &mut State, ev: Event) {
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0.0, |d| d.as_millis() as f64);
-            if s.office.graph.apply(&kind, &data, timestamp, now) && kind == "canvas:snapshot" {
-                if let Some(agents) = data.get("agents").and_then(|v| {
+            if s.office.graph.apply(&kind, &data, timestamp, now)
+                && kind == "canvas:snapshot"
+                && let Some(agents) = data.get("agents").and_then(|v| {
                     serde_json::from_value::<Vec<settings::api::Agent>>(v.clone()).ok()
-                }) {
-                    s.office.agents = agents;
-                }
+                })
+            {
+                s.office.agents = agents;
             }
         }
         Event::A2ui { kind, data } => {
             // El gateway retira la pregunta al contestarla (por cualquier vía) o vencer: la petición también.
-            if kind == "a2ui:deleteSurface" {
-                if let Some(id) = data
+            if kind == "a2ui:deleteSurface"
+                && let Some(id) = data
                     .get("surfaceId")
                     .and_then(|v| v.as_str())
                     .and_then(|v| v.strip_prefix(APPROVAL_SURFACE))
-                {
-                    s.approvals.retain(|a| a.id != id);
-                }
+            {
+                s.approvals.retain(|a| a.id != id);
             }
             // Una superficie nueva queda anclada al punto de la conversación donde nació.
-            if kind == "a2ui:createSurface" {
-                if let Some(id) = data.get("surfaceId").and_then(|v| v.as_str()) {
-                    s.a2.anchors.insert(id.to_string(), s.msgs.len());
-                }
+            if kind == "a2ui:createSurface"
+                && let Some(id) = data.get("surfaceId").and_then(|v| v.as_str())
+            {
+                s.a2.anchors.insert(id.to_string(), s.msgs.len());
             }
             s.a2.apply(&kind, &data);
         }
@@ -1019,7 +1277,7 @@ fn demo_login(s: &mut State) {
     {
         let mut sh = s.shared.lock().unwrap();
         sh.status = Some(Status::Ready {
-            port: 18790,
+            port: 18795,
             external: false,
         });
         sh.needs_login = true;
@@ -1509,6 +1767,50 @@ fn demo_notes(s: &mut State) {
     s.sys.sync();
 }
 
+/// Escena `--snap --scene video`: el Estudio de video con un reel en producción y otro terminado.
+fn demo_video(s: &mut State) {
+    demo_chat(s);
+    s.screen = Screen::Video;
+    let producing = serde_json::json!({
+        "id": "p1", "title": "Cómo usar IA para estudiar", "status": "producing", "producing": true, "aspect_ratio": "9:16", "resolution": "720p",
+        "approved_cost_usd": 0.21, "spent_usd": 0.07, "subtitles": true, "music": null, "final_path": null,
+        "identity": {"preset": "drift"}, "narrator": {"voice_id": "v1", "voice_name": "John", "voice_settings": {"fx": "studio"}},
+        "style": {"transition": {"type": "fade"}, "music": {"enabled": true, "mood": "piano cálido"}},
+        "scenes": [
+            {"id": "s1", "seconds": 5, "source": "clip", "prompt": "Un estudiante en su escritorio con luz cálida", "dialogue": "¿Sabías que la IA puede ayudarte a estudiar?", "status": "done"},
+            {"id": "s2", "seconds": 4, "source": "card", "prompt": "73 %", "dialogue": "El 73 % de los estudiantes ya la usa.", "status": "generating", "card": {"kind": "stat", "value": "73 %", "title": "usan IA"}},
+            {"id": "s3", "seconds": 4, "source": "card", "prompt": "Tres pasos", "dialogue": "", "status": "pending", "card": {"kind": "list", "title": "Tres pasos", "items": ["Pregunta", "Practica", "Repasa"]}},
+        ],
+        "cost": {"estimated_usd": 0.12, "images_usd": 0.0, "music_usd": 0.08, "total_usd": 0.21, "pending_scenes": 2, "redub_available": 0},
+        "activity": [
+            {"kind": "step", "text": "Empiezo a producir 3 de 3 escenas. Cada clip de Gemini tarda de 30 s a 2 min."},
+            {"kind": "done", "text": "Escena 1 de 3 · Clip grabado (5 s, 0.071 USD)."},
+            {"kind": "done", "text": "Escena 1 de 3 · Lista."},
+            {"kind": "step", "text": "Escena 2 de 3 · Dibujando la tarjeta de gráficos (sin costo)…"},
+        ],
+    });
+    let done = serde_json::json!({
+        "id": "p2", "title": "Tres hábitos de productividad", "status": "done", "aspect_ratio": "9:16", "resolution": "360p",
+        "scenes": [{"id": "a", "seconds": 4, "source": "clip", "prompt": "x", "status": "done"}],
+        "cost": {"total_usd": 0.0}, "final_path": "/home/ana/Hive/estudio-videos/videos/2026-11-27_1036_tres-habitos.mp4",
+        "identity": {"preset": "swiss"}, "style": {"transition": {"type": "fade"}, "music": {"enabled": true}}, "subtitles": true,
+    });
+    {
+        let mut d = s.video.shown.clone();
+        d.loaded = true;
+        d.enabled = true;
+        d.voice_enabled = true;
+        d.voices = vec![
+            serde_json::json!({"voice_id": "v1", "name": "John"}),
+            serde_json::json!({"voice_id": "v2", "name": "Lucía"}),
+        ];
+        d.projects = vec![producing.clone(), done];
+        s.video.seed(d);
+    }
+    s.video_ui.selected = Some("p1".into());
+    s.video_ui.sync_with(Some(&producing));
+}
+
 fn demo_cron(s: &mut State) {
     demo_work_data(s);
     s.screen = Screen::Cron;
@@ -1869,6 +2171,21 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         for surface in surfaces_at(i) {
             list = list.child(a2ui::view::surface_view(&s.a2, surface));
         }
+        // Lo que hizo el agente para esta respuesta (razonamiento y herramientas) va justo encima de ella.
+        if !m.mine
+            && let Some(block) = process_block(s, &m.id)
+        {
+            list = list.child(block);
+        }
+        // La imagen que el agente creó va encima de su respuesta (o sola, si el mensaje es solo la imagen).
+        if !m.mine
+            && let Some(card) = s.images.iter().find(|c| c.msg_id == m.id)
+        {
+            list = list.child(image_card(s, card));
+            if m.text.is_empty() {
+                continue;
+            }
+        }
         // El agente responde en markdown (tablas, código, listas); lo propio se muestra tal cual.
         let last_streaming = s.busy && s.msgs.last().is_some_and(|l| std::ptr::eq(l, m));
         let bubble = if m.mine {
@@ -1901,9 +2218,22 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         } else {
             row().w_full().child(bubble)
         });
+        if !m.mine
+            && let Some(card) = s.files.iter().find(|c| c.msg_id == m.id)
+        {
+            list = list.child(file_card(card));
+        }
     }
     for surface in surfaces_at(s.msgs.len()) {
         list = list.child(a2ui::view::surface_view(&s.a2, surface));
+    }
+    // El turno en curso todavía no tiene respuesta que lo ancle: su bloque va al final, abierto.
+    if s.busy
+        && let Some(latest) = s.latest_turn.as_deref()
+        && !s.msgs.iter().any(|m| !m.mine && m.id == latest)
+        && let Some(block) = process_block(s, latest)
+    {
+        list = list.child(block);
     }
     if s.busy {
         list = list.child(
@@ -1962,6 +2292,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         Screen::Notes => ui::work_pages::notes(s),
         Screen::Cron => ui::work_pages::cron(s),
         Screen::ApiClient => ui::work_pages::api_client(s),
+        Screen::Video => ui::video_page::view(s),
         Screen::Chat => webchat_view(s, list, field, notices),
     };
     // Cada pantalla entra con un leve deslizamiento y fundido, como las páginas de la web; la oficina y HiveLive llevan un
@@ -2405,6 +2736,43 @@ fn chat_page(s: &State, list: El, field: El, notices: Vec<El>) -> El {
             .child(rune::icon(&ui::icons::SEND, 16.0).color(th::muted_foreground()))
             .tap(|s: &mut State| send(s, &mut Tx::default()))
     };
+    let attach_btn = row()
+        .key("chat/attach")
+        .size(32.0, 32.0)
+        .radius(16.0)
+        .center()
+        .fill(th::glass_strong())
+        .child(
+            text(if s.picking { "…" } else { "+" })
+                .font(type_::BODY)
+                .color(th::muted_foreground()),
+        )
+        .tap(|s: &mut State| pick_file(s));
+    let chip = s.attachment.as_ref().map(|document| {
+        let kb = document.size.div_ceil(1024).max(1);
+        row()
+            .key("chat/attachment")
+            .w_full()
+            .gap(8.0)
+            .px(12.0)
+            .py(6.0)
+            .center_y()
+            .radius(radius::SM)
+            .border(1.0, th::border_subtle())
+            .child(
+                text(format!("Adjunto: {} ({kb} KB)", document.name))
+                    .font(type_::LABEL)
+                    .color(th::foreground())
+                    .grow(1.0),
+            )
+            .child(
+                text("Quitar")
+                    .key("chat/attachment-remove")
+                    .font(type_::LABEL)
+                    .color(th::red())
+                    .tap(|s: &mut State| s.attachment = None),
+            )
+    });
     let bar = row()
         .h(52.0)
         .w_full()
@@ -2414,6 +2782,7 @@ fn chat_page(s: &State, list: El, field: El, notices: Vec<El>) -> El {
         .radius(26.0)
         .fill(th::glass())
         .border(1.0, th::border_base())
+        .child(attach_btn)
         .child(field)
         .child(send_btn);
     col()
@@ -2427,15 +2796,280 @@ fn chat_page(s: &State, list: El, field: El, notices: Vec<El>) -> El {
                 .map(|n| col().w_full().px(24.0).pt(8.0).child(n)),
         )
         .child(body)
-        .child(process_view(s))
         .child(
-            col().w_full().px(64.0).pb(8.0).gap(8.0).child(bar).child(
-                text("Enter para enviar")
+            col()
+                .w_full()
+                .px(64.0)
+                .pb(8.0)
+                .gap(8.0)
+                .children(chip)
+                .child(bar)
+                .child(
+                    text("Enter para enviar")
+                        .font(type_::LABEL)
+                        .color(th::muted_foreground())
+                        .w_full(),
+                ),
+        )
+}
+
+/// Empieza a guardar en Descargas el archivo de la tarjeta `id`; el resultado llega por `FILE_RESULTS`.
+fn save_file(s: &mut State, id: &str) {
+    let Some(card) = s.files.iter_mut().find(|c| c.msg_id == id) else {
+        return;
+    };
+    let Some(conn) = s.settings.conn.clone() else {
+        card.state = FileState::Failed("sin conexión con el gateway".into());
+        return;
+    };
+    card.state = FileState::Saving;
+    let (id, path) = (id.to_owned(), card.path.clone());
+    std::thread::spawn(move || {
+        let result = files::save(&conn, &path).map(|saved| saved.display().to_string());
+        FILE_RESULTS.lock().unwrap().push((id, result));
+    });
+}
+
+/// Pasa a las tarjetas lo que terminaron los hilos de descarga. `true` si algo cambió.
+fn drain_file_results(s: &mut State) -> bool {
+    let finished = std::mem::take(&mut *FILE_RESULTS.lock().unwrap());
+    let mut changed = false;
+    for (id, result) in finished {
+        if let Some(card) = s.files.iter_mut().find(|c| c.msg_id == id) {
+            card.state = match result {
+                Ok(path) => FileState::Saved(path),
+                Err(error) => FileState::Failed(error),
+            };
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// La tarjeta de un archivo que el agente envió: un botón que lo guarda en Descargas y lo que va del guardado.
+/// Una imagen del agente: se descarga con el token del gateway (misma caché que las imágenes del panel).
+fn image_card(s: &State, card: &ImageCard) -> El {
+    use a2ui::images::Status as ImageStatus;
+    use ui::theme as th;
+    let slot = s.a2.images.get(&card.url);
+    let frame = col().key(format!("image-card/{}", card.msg_id)).w_full();
+    match slot.status {
+        ImageStatus::Loading => frame.child(
+            col()
+                .key(format!("image-loading/{}", card.msg_id))
+                .size(180.0, 48.0)
+                .radius(radius::SM)
+                .border(1.0, th::border_subtle())
+                .center()
+                .child(
+                    text("Cargando imagen…")
+                        .font(type_::LABEL)
+                        .color(th::muted_foreground()),
+                ),
+        ),
+        ImageStatus::Failed(error) => frame.child(
+            text(format!("No se pudo cargar la imagen: {error}"))
+                .font(type_::LABEL)
+                .color(th::red())
+                .wrap(),
+        ),
+        ImageStatus::Ready => frame.child(
+            rune::el()
+                .key(format!("image/{}", card.msg_id))
+                .w(480.0)
+                .radius(radius::SM)
+                .pixels_fit(&slot.pixels, rune::SurfaceFit::Fit),
+        ),
+    }
+}
+
+fn file_card(card: &FileCard) -> El {
+    use ui::theme as th;
+    let (label, color, clickable) = match &card.state {
+        FileState::Ready => (
+            format!("Guardar «{}» en Descargas", card.filename),
+            th::blue(),
+            true,
+        ),
+        FileState::Saving => ("Guardando…".to_owned(), th::muted_foreground(), false),
+        FileState::Saved(path) => (format!("Guardado en {path}"), th::green(), false),
+        FileState::Failed(error) => (
+            format!("No se pudo guardar: {error}. Toca para reintentar"),
+            th::red(),
+            true,
+        ),
+    };
+    let id = card.msg_id.clone();
+    let mut line = text(label)
+        .key(format!("file-save/{}", card.msg_id))
+        .font(type_::LABEL)
+        .color(color)
+        .wrap();
+    if clickable {
+        line = line.tap(move |s: &mut State| save_file(s, &id));
+    }
+    col()
+        .key(format!("file-card/{}", card.msg_id))
+        .w_full()
+        .px(12.0)
+        .py(8.0)
+        .radius(radius::SM)
+        .border(1.0, th::border_subtle())
+        .child(line)
+}
+
+/// Texto de un paso: con el nombre del agente delante si no lo trae ya.
+fn step_label(step: &chat::ProcessStep) -> String {
+    step.agent.as_ref().map_or_else(
+        || step.label.clone(),
+        |name| {
+            if step.label.starts_with(name) {
+                step.label.clone()
+            } else {
+                format!("{name} · {}", step.label)
+            }
+        },
+    )
+}
+
+/// Estado de un turno: en curso, terminado o interrumpido.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum TurnState {
+    Active,
+    Done,
+    Failed,
+}
+
+fn turn_state(s: &State, turn: &str, steps: &[&chat::ProcessStep]) -> TurnState {
+    if s.busy && s.latest_turn.as_deref() == Some(turn) {
+        TurnState::Active
+    } else if steps
+        .last()
+        .is_some_and(|p| p.finished && p.status == "error")
+    {
+        TurnState::Failed
+    } else {
+        TurnState::Done
+    }
+}
+
+/// El bloque «Pensando / Proceso» de la web: una tarjeta plegable sobre cada respuesta con los pasos del
+/// agente (qué pensó y qué herramientas usó). Abierta mientras el turno está en curso y plegada al terminar,
+/// con «N pasos»; un clic la abre. `None` si el turno no tiene pasos.
+fn process_block(s: &State, turn: &str) -> Option<El> {
+    use ui::theme as th;
+    let steps: Vec<&chat::ProcessStep> = s.processes.iter().filter(|p| p.turn_id == turn).collect();
+    let thought = s
+        .reasoning
+        .iter()
+        .find(|(t, _)| t == turn)
+        .map(|(_, text)| text.trim())
+        .filter(|text| !text.is_empty());
+    // Un turno puede estar solo pensando, sin ningún paso todavía.
+    if steps.is_empty() && thought.is_none() {
+        return None;
+    }
+    let state = turn_state(s, turn, &steps);
+    let open = state == TurnState::Active || s.process_open.iter().any(|t| t == turn);
+    let (title, glyph, color) = match state {
+        TurnState::Active => ("Pensando", "…", th::blue()),
+        TurnState::Failed => ("Proceso interrumpido", "!", th::red()),
+        TurnState::Done => ("Proceso", "✓", th::green()),
+    };
+    let summary = if state == TurnState::Active {
+        steps
+            .last()
+            .map_or_else(|| "Razonando".to_owned(), |latest| step_label(latest))
+            .chars()
+            .take(90)
+            .collect::<String>()
+    } else {
+        format!(
+            "{} {}",
+            steps.len(),
+            if steps.len() == 1 { "paso" } else { "pasos" }
+        )
+    };
+    let id = turn.to_owned();
+    let header = row()
+        .key(format!("process-toggle/{turn}"))
+        .w_full()
+        .gap(8.0)
+        .px(12.0)
+        .py(8.0)
+        .center_y()
+        .child(text(glyph).font(type_::LABEL).color(color))
+        .child(text(title).font(type_::LABEL).color(th::foreground()))
+        .child(
+            text(summary)
+                .font(type_::LABEL)
+                .color(th::muted_foreground())
+                .grow(1.0),
+        )
+        .child(
+            text(if open { "▾" } else { "▸" })
+                .font(type_::LABEL)
+                .color(th::muted_foreground()),
+        )
+        .tap(move |s: &mut State| {
+            if let Some(at) = s.process_open.iter().position(|t| *t == id) {
+                s.process_open.remove(at);
+            } else {
+                s.process_open.push(id.clone());
+            }
+        });
+    let mut block = col()
+        .key(format!("process-block/{turn}"))
+        .w_full()
+        .radius(radius::SM)
+        .fill(th::card().alpha(0.5))
+        .border(1.0, th::border_subtle())
+        .child(header);
+    if open {
+        let mut items = col().w_full().gap(6.0).px(12.0).pb(10.0);
+        if let Some(thought) = thought {
+            items = items.child(
+                text(thought.to_owned())
+                    .key(format!("process-thought/{turn}"))
                     .font(type_::LABEL)
                     .color(th::muted_foreground())
-                    .w_full(),
-            ),
-        )
+                    .wrap(),
+            );
+        }
+        let shown = steps.len().saturating_sub(64);
+        for step in &steps[shown..] {
+            let (mark, tone) = match step.status.as_str() {
+                "error" => ("!", th::red()),
+                "done" => ("✓", th::green()),
+                _ => ("·", th::blue()),
+            };
+            let mut entry = col()
+                .key(format!("process/{}", step.id))
+                .w_full()
+                .gap(2.0)
+                .child(
+                    text(format!("{mark} {}", step_label(step)))
+                        .font(type_::LABEL)
+                        .color(tone)
+                        .wrap(),
+                );
+            if let Some(detail) = &step.detail {
+                entry = entry.child(
+                    text(if step.status == "error" {
+                        detail.clone()
+                    } else {
+                        detail.chars().take(240).collect::<String>()
+                    })
+                    .font(type_::LABEL)
+                    .color(th::muted_foreground())
+                    .wrap(),
+                );
+            }
+            items = items.child(entry);
+        }
+        block = block.child(items);
+    }
+    Some(block)
 }
 
 /// Narración del trabajo real; los pasos terminados de un especialista no cierran el turno raíz.
@@ -2720,6 +3354,10 @@ fn chat_only(s: &State) -> bool {
 }
 
 fn screen_available(s: &State, target: Screen) -> bool {
+    // Sin sesión no hay datos que enseñar: lo único que se ve es la tarjeta de acceso, que vive en el Chat.
+    if s.shown.needs_login && !s.chat_ready {
+        return target == Screen::Chat;
+    }
     !chat_only(s)
         || target == Screen::Chat
         || s.shown.capabilities.as_ref().is_some_and(|caps| {
@@ -2736,10 +3374,10 @@ fn open_screen(s: &mut State, target: Screen) {
         return;
     }
     s.screen = target;
-    if target == Screen::Live {
-        if let Some(conn) = s.settings.conn.as_ref() {
-            s.live.catalog.refresh(conn);
-        }
+    if target == Screen::Live
+        && let Some(conn) = s.settings.conn.as_ref()
+    {
+        s.live.catalog.refresh(conn);
     }
     if target == Screen::Office && !s.office_requested {
         request_office_agents(s);
@@ -2755,17 +3393,22 @@ fn open_screen(s: &mut State, target: Screen) {
         }
         s.sys.reset_clock();
     }
-    if matches!(target, Screen::Notes | Screen::Cron) {
-        if let Some(c) = s.settings.conn.clone() {
-            s.sys.refresh(
-                &c,
-                if target == Screen::Notes {
-                    system::Part::Notes
-                } else {
-                    system::Part::Cron
-                },
-            );
-        }
+    if matches!(target, Screen::Notes | Screen::Cron)
+        && let Some(c) = s.settings.conn.clone()
+    {
+        s.sys.refresh(
+            &c,
+            if target == Screen::Notes {
+                system::Part::Notes
+            } else {
+                system::Part::Cron
+            },
+        );
+    }
+    if target == Screen::Video
+        && let Some(c) = s.settings.conn.clone()
+    {
+        s.video.refresh(&c);
     }
     if target == Screen::Agents && !s.settings.shown.loaded && s.settings.shown.busy == 0 {
         s.settings.dispatch(settings::Action::Refresh);
@@ -2788,6 +3431,27 @@ fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
         100
     }));
     let mut changed = office;
+    changed |= s.google.sync();
+    changed |= s.video.sync();
+    if s.screen == Screen::Video {
+        let conn = s.settings.conn.clone();
+        s.video.tick(conn.as_ref());
+        let selected = s.video_ui.selected.clone();
+        let project = selected
+            .as_deref()
+            .and_then(|id| s.video.project(id))
+            .cloned();
+        s.video_ui.sync_with(project.as_ref());
+    }
+    if s.screen == Screen::Settings
+        && s.settings.tab == settings::Tab::Profile
+        && !s.google.shown.loaded
+        && s.google.shown.error.is_none()
+        && !s.google.is_busy()
+        && let Some(conn) = s.settings.conn.as_ref()
+    {
+        s.google.refresh(conn);
+    }
     changed |= s.live.catalog.poll();
     changed |= s.live.camera_preview.poll();
     changed |= s.live.screen_preview.poll();
@@ -2795,11 +3459,10 @@ fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
         && !s.live.catalog.loaded
         && !s.live.catalog.busy()
         && s.live.catalog.error.is_none()
+        && let Some(conn) = s.settings.conn.as_ref()
     {
-        if let Some(conn) = s.settings.conn.as_ref() {
-            s.live.catalog.refresh(conn);
-            changed = true;
-        }
+        s.live.catalog.refresh(conn);
+        changed = true;
     }
     let now = s.shared.lock().unwrap().clone();
     if now.needs_login && !s.shown.needs_login {
@@ -2842,15 +3505,20 @@ fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
             && s.webchat.active.is_none()
             && !s.webchat.loading
             && s.webchat.error.is_none()
+            && let Some(conn) = s.settings.conn.clone()
         {
-            if let Some(conn) = s.settings.conn.clone() {
-                s.webchat.request(conn, Some(chat.thread_id.clone()));
-            }
+            s.webchat.request(conn, Some(chat.thread_id.clone()));
         }
         // Acciones del usuario sobre las superficies, de vuelta al agente.
         for frame in std::mem::take(&mut s.a2.outbox) {
             chat.send_raw(&frame);
         }
+    }
+    if drain_file_results(s) {
+        changed = true;
+    }
+    if drain_picked(s) {
+        changed = true;
     }
     if webchat_enabled(s) {
         if let Some(result) = s.webchat.take() {
@@ -2878,6 +3546,8 @@ fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
                         })
                     })
                     .collect();
+                // Las imágenes que cada respuesta entregó siguen ahí al recargar el historial.
+                s.images = history_images(&loaded.history);
                 s.processes.clear();
                 for frame in loaded.history["narrations"]
                     .as_array()
@@ -2894,6 +3564,11 @@ fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
                     s.input.clear();
                     s.input.focused = true;
                     s.process_expanded = false;
+                    s.process_open.clear();
+                    s.reasoning.clear();
+                    s.files.clear();
+                    s.images.clear();
+                    s.latest_turn = None;
                     s.a2 = Default::default();
                     if let Some(conn) = &s.settings.conn {
                         s.a2.images.set_origin(&conn.base, conn.token.as_deref());
@@ -2905,10 +3580,11 @@ fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
             }
             changed = true;
         }
-        if !s.busy && s.webchat.due() {
-            if let (Some(conn), Some(id)) = (s.settings.conn.clone(), s.webchat.active.clone()) {
-                s.webchat.request(conn, Some(id));
-            }
+        if !s.busy
+            && s.webchat.due()
+            && let (Some(conn), Some(id)) = (s.settings.conn.clone(), s.webchat.active.clone())
+        {
+            s.webchat.request(conn, Some(id));
         }
     }
     if let Some(device) = s.audio.changed.take() {
@@ -3352,7 +4028,9 @@ fn a2ui_flow() -> i32 {
             .flatten()
     });
     let Some((button_id, (name, context))) = button else {
-        println!("el formulario no tiene un botón con acción ({filled} campos rellenados): no hay nada que enviar");
+        println!(
+            "el formulario no tiene un botón con acción ({filled} campos rellenados): no hay nada que enviar"
+        );
         gw.stop();
         return 1;
     };
@@ -3815,6 +4493,7 @@ fn main() {
     let mut app = rune::App::new(AppSpec::<State> {
         scenes: &[
             ("notes", demo_notes),
+            ("video", demo_video),
             ("cron", demo_cron),
             ("apiclient", demo_apiclient),
             ("dashboard", demo_dashboard),
@@ -3879,7 +4558,7 @@ fn main() {
 mod ui_tests {
     use super::*;
     use rune::{Env, Runtime};
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
 
     const BTN: &str = "demo/root>tabs>form>go";
 
@@ -4057,6 +4736,125 @@ mod ui_tests {
     }
 
     #[test]
+    fn the_google_button_only_appears_when_the_account_has_google_linked() {
+        let card = |google_login: bool| {
+            let mut st = State::offline();
+            st.shown.status = Some(Status::Ready {
+                port: 1,
+                external: false,
+            });
+            st.shown.needs_login = true;
+            st.shown.google_login = google_login;
+            let mut rt = Runtime::new(
+                st,
+                view,
+                (1100.0, 700.0),
+                Env {
+                    system_dark: true,
+                    scale: 1.0,
+                },
+            );
+            rt.frame(0.0);
+            rt
+        };
+        assert!(card(true).find("login-google").is_some());
+        let without = card(false);
+        assert!(without.find("login-google").is_none() && without.find("login-go").is_some());
+    }
+
+    #[test]
+    fn the_google_card_in_the_profile_follows_what_the_gateway_says() {
+        fn profile_with(
+            status: Option<serde_json::Value>,
+            working: Option<&str>,
+            error: Option<&str>,
+        ) -> Runtime<State> {
+            let mut st = State::offline();
+            demo_profile(&mut st);
+            {
+                let mut d = st.google.data.lock().unwrap();
+                d.loaded = true;
+                d.status = status;
+                d.working = working.map(str::to_owned);
+                d.error = error.map(str::to_owned);
+            }
+            st.google.sync();
+            let mut rt = Runtime::new(
+                st,
+                view,
+                (1300.0, 1400.0),
+                Env {
+                    system_dark: true,
+                    scale: 1.0,
+                },
+            );
+            for _ in 0..30 {
+                rt.frame(1.0 / 60.0);
+            }
+            rt
+        }
+        // Not configured on this machine: it says what is missing and offers nothing to press.
+        let rt = profile_with(Some(json!({"configured":false})), None, None);
+        assert!(rt.find("google/connect").is_none() && rt.find("google/disconnect").is_none());
+        // Configured but not connected: connect.
+        let rt = profile_with(
+            Some(json!({"configured":true,"connected":false})),
+            None,
+            None,
+        );
+        assert!(rt.find("google/connect").is_some() && rt.find("google/disconnect").is_none());
+        // While Google is open in the browser, it cannot be started twice.
+        let rt = profile_with(
+            Some(json!({"configured":true,"connected":false})),
+            Some("Esperando a Google en tu navegador…"),
+            None,
+        );
+        assert!(rt.find("google/connect").is_none());
+        // Connected: disconnect (and what the agent can now do).
+        let rt = profile_with(
+            Some(
+                json!({"configured":true,"connected":true,"email":"ana@example.com","services":["gmail","drive"]}),
+            ),
+            None,
+            None,
+        );
+        assert!(rt.find("google/disconnect").is_some() && rt.find("google/connect").is_none());
+        // A failure is shown, and the button to try again stays.
+        let rt = profile_with(
+            Some(json!({"configured":true,"connected":false})),
+            None,
+            Some("Cancelaste la autorización en Google."),
+        );
+        assert!(rt.find("google/connect").is_some());
+    }
+
+    #[test]
+    fn without_a_session_every_screen_leads_to_the_login_card() {
+        let mut st = State::offline();
+        st.shown.status = Some(Status::Ready {
+            port: 1,
+            external: false,
+        });
+        st.shown.needs_login = true;
+        st.screen = Screen::Dashboard;
+        let mut rt = Runtime::new(
+            st,
+            view,
+            (1100.0, 700.0),
+            Env {
+                system_dark: true,
+                scale: 1.0,
+            },
+        );
+        rt.frame(0.0);
+        assert!(!screen_available(&rt.state, Screen::Dashboard));
+        assert!(screen_available(&rt.state, Screen::Chat));
+        // Once signed in, the screens are back.
+        rt.state.chat_ready = true;
+        assert!(screen_available(&rt.state, Screen::Chat));
+    }
+
+    #[test]
     fn login_card_is_gone_once_the_chat_is_ready() {
         let mut st = State::offline();
         st.shown.needs_login = true;
@@ -4156,7 +4954,7 @@ mod ui_tests {
 
     // ── pantalla de ajustes ──
 
-    use crate::settings::{api::Conn, Action, Data, Tab};
+    use crate::settings::{Action, Data, Tab, api::Conn};
     use crate::testutil::fake_http;
 
     fn lists(path: &str) -> Value {
@@ -4741,8 +5539,8 @@ mod ui_tests {
     }
 
     #[test]
-    fn in_the_chat_the_a2ui_surface_replaces_the_card_its_buttons_answer_and_deleting_it_clears_the_request(
-    ) {
+    fn in_the_chat_the_a2ui_surface_replaces_the_card_its_buttons_answer_and_deleting_it_clears_the_request()
+     {
         let mut st = State::offline();
         st.screen = Screen::Chat;
         apply(&mut st, ask("ap1", "task_delegate", 30_000));
@@ -5099,7 +5897,7 @@ mod ui_tests {
         for _ in 0..40 {
             rt.frame(1.0 / 60.0);
         } // la pantalla entra con una transición
-          // El hilo trae la lista; la vista la recoge en `poll`.
+        // El hilo trae la lista; la vista la recoge en `poll`.
         let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while rt.state.meeting.shown.sessions.is_empty() && std::time::Instant::now() < end {
             rt.update_if(|s: &mut State, _| s.meeting.sync());
@@ -5676,18 +6474,18 @@ mod ui_tests {
             drop(d);
             s.settings.sync();
         }
-        fn piper(s: &mut State) {
+        fn kitten(s: &mut State) {
             voice(s);
-            s.settings.config_open = Some("piper".into());
+            s.settings.config_open = Some("kitten".into());
             let mut d = s.settings.data.lock().unwrap();
             d.providers.push(
                 serde_json::from_value(
-                    serde_json::json!({"id":"piper","category":"tts","enabled":true,"active":true}),
+                    serde_json::json!({"id":"kitten","category":"tts","enabled":true,"active":true}),
                 )
                 .unwrap(),
             );
-            d.piper = Some(
-                serde_json::json!({"installed":true,"running":true,"models":[{"id":"claude","name":"Voz de prueba con descripción extensa para una configuración de síntesis local","installed":true,"selected":true}],"settings":{"length_scale":1.0},"logs":["Un registro de prueba extenso para comprobar que los detalles permanezcan dentro de la tarjeta de configuración de Piper"]}),
+            d.local_voice = Some(
+                serde_json::json!({"phase":"ready","installed":true,"running":true,"modelId":"kitten-tts-2-mini","error":null,"voices":[{"id":"lucia","name":"Lucía"},{"id":"sofia","name":"Sofía con un nombre de prueba muy extenso para comprobar el ajuste"}]}),
             );
             drop(d);
             s.settings.sync();
@@ -5736,7 +6534,7 @@ mod ui_tests {
             s.sidebar_open_narrow = true;
         }
         type Scene = (&'static str, fn(&mut State));
-        let scenes: [Scene; 32] = [
+        let scenes: [Scene; 33] = [
             ("dashboard", demo_dashboard),
             ("chat", demo_chat_msgs),
             ("live", demo_live_call),
@@ -5748,6 +6546,7 @@ mod ui_tests {
             ("panel", demo_panel),
             ("meeting", demo_meeting),
             ("notes", demo_notes),
+            ("video", demo_video),
             ("cron", demo_cron),
             ("api", demo_apiclient),
             ("tools", demo_tools),
@@ -5761,7 +6560,7 @@ mod ui_tests {
             ("login", demo_login),
             ("vision-long", image),
             ("voice-long", voice),
-            ("piper", piper),
+            ("kitten", kitten),
             ("live-open", live_open),
             ("previews", previews),
             ("agent-edit", agent_edit),
@@ -5965,7 +6764,7 @@ mod ui_tests {
     }
 
     #[test]
-    fn multimodal_provider_cards_expose_scoped_models_and_piper_has_local_configuration() {
+    fn multimodal_provider_cards_expose_scoped_models_and_kitten_has_local_configuration() {
         fn demo(s: &mut State) {
             demo_settings(s);
             s.settings.prov_cat = 1;
@@ -5974,7 +6773,7 @@ mod ui_tests {
                 {"id":"eye","model_type":"llm","enabled":true,"capabilities":"[\"chat\",\"vision\"]"},
                 {"id":"paint","model_type":"image","enabled":false,"capabilities":["image_generation"]},
                 {"id":"tts","model_type":"tts","enabled":true,"capabilities":["tts"]}]},
-              {"id":"piper","category":"tts","enabled":true,"active":true,"models":[]}
+              {"id":"kitten","category":"tts","enabled":true,"active":true,"models":[]}
             ])).unwrap();
             s.settings.sync();
         }
@@ -5990,12 +6789,117 @@ mod ui_tests {
         }
         assert!(rt.find("model/tts/toggle").is_some());
         assert!(rt.find("model/eye/toggle").is_none());
-        click(&mut rt, "prov/piper/config");
+        click(&mut rt, "prov/kitten/config");
         for _ in 0..30 {
             rt.frame(1.0 / 60.0);
         }
-        assert!(rt.find("piper/refresh").is_some());
-        assert!(rt.find("prov/piper/key").is_none());
+        assert!(rt.find("kitten/refresh").is_some());
+        assert!(rt.find("prov/kitten/key").is_none());
+    }
+
+    fn kitten_rt(port: u16, status: Value) -> Runtime<State> {
+        let mut rt = settings_rt(port, Tab::Providers);
+        rt.update_if(move |s: &mut State, _| {
+            s.settings.prov_cat = 2;
+            s.settings.config_open = Some("kitten".into());
+            let mut d = s.settings.data.lock().unwrap();
+            d.providers.push(
+                serde_json::from_value(
+                    json!({"id":"kitten","category":"tts","enabled":true,"active":true,"models":[]}),
+                )
+                .unwrap(),
+            );
+            d.local_voice = Some(status);
+            drop(d);
+            s.settings.sync();
+            true
+        });
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        rt
+    }
+
+    #[test]
+    fn the_local_voice_card_follows_the_phase_and_only_offers_what_makes_sense() {
+        let (port, _server) = fake_http(|_, p, _, _| (200, lists(p)), 0);
+        // Not installed: it says it will download, and offers to install and start.
+        let rt = kitten_rt(
+            port,
+            json!({"phase":"stopped","installed":false,"running":false,"voices":[]}),
+        );
+        assert!(rt.find("kitten/service").is_some());
+        assert!(
+            rt.find("kitten/speak").is_none(),
+            "sin servicio no se puede probar"
+        );
+        // Installing: nothing to press, the gateway is working.
+        let rt = kitten_rt(
+            port,
+            json!({"phase":"installing","installed":false,"running":false,"voices":[]}),
+        );
+        assert!(rt.find("kitten/service").is_none());
+        assert!(
+            rt.find("kitten/refresh").is_some(),
+            "se puede consultar el estado"
+        );
+        // An error is shown as is, and starting again is offered.
+        let rt = kitten_rt(
+            port,
+            json!({"phase":"error","installed":true,"running":false,"error":"Checksum de Kitten inválido","voices":[]}),
+        );
+        assert!(rt.find("kitten/service").is_some());
+        // Ready: stop, the voices and the test.
+        let mut rt = kitten_rt(
+            port,
+            json!({"phase":"ready","installed":true,"running":true,"voices":[{"id":"lucia","name":"Lucía"},{"id":"sofia","name":"Sofía"}]}),
+        );
+        assert!(rt.find("kitten/service").is_some() && rt.find("kitten/speak").is_some());
+        assert!(rt.find("kitten/voice/lucia").is_some() && rt.find("kitten/voice/sofia").is_some());
+        assert!(
+            rt.find("kitten/models").is_none() && rt.find("kitten/speed/slow").is_none(),
+            "ya no hay modelos ni velocidad de Piper"
+        );
+        click(&mut rt, "kitten/voice/sofia");
+        assert_eq!(rt.state.settings.voice_choice, "sofia");
+    }
+
+    #[test]
+    fn starting_the_local_voice_asks_the_gateway_and_keeps_the_status_it_answers() {
+        let (port, server) = fake_http(
+            |m, p, _, _| match (m, p) {
+                ("POST", "/api/tts-local/start") => (
+                    200,
+                    json!({"started":true,"status":{"phase":"installing","installed":false,"running":false}}),
+                ),
+                _ => (200, lists(p)),
+            },
+            1,
+        );
+        let mut rt = kitten_rt(
+            port,
+            json!({"phase":"stopped","installed":false,"running":false,"voices":[]}),
+        );
+        click(&mut rt, "kitten/service");
+        wait_idle(&rt);
+        let seen = bodies(&server.join().unwrap());
+        assert_eq!(seen[0].0, "POST");
+        assert_eq!(seen[0].1, "/api/tts-local/start");
+        // The status inside the answer is what the card now shows.
+        let status = rt
+            .state
+            .settings
+            .data
+            .lock()
+            .unwrap()
+            .local_voice
+            .clone()
+            .unwrap();
+        assert_eq!(status["phase"], "installing");
+        assert!(super::settings::voice_is_working(&status));
+        assert!(!super::settings::voice_is_working(
+            &json!({"phase":"ready"})
+        ));
     }
 
     #[test]
@@ -6277,6 +7181,11 @@ mod ui_tests {
     }
 
     fn work_rt(port: u16, scene: fn(&mut State)) -> Runtime<State> {
+        work_rt_sized(port, scene, (1440.0, 900.0))
+    }
+
+    /// Como `work_rt` con otra ventana: las páginas largas (el Estudio de video) necesitan alto para que los botones queden a la vista.
+    fn work_rt_sized(port: u16, scene: fn(&mut State), size: (f32, f32)) -> Runtime<State> {
         let mut st = State::offline();
         scene(&mut st);
         st.settings.conn = Some(Conn {
@@ -6286,7 +7195,7 @@ mod ui_tests {
         let mut rt = Runtime::new(
             st,
             view,
-            (1440.0, 900.0),
+            size,
             Env {
                 system_dark: true,
                 scale: 1.0,
@@ -6403,6 +7312,535 @@ mod ui_tests {
                 "GET /api/cron"
             ]
         );
+    }
+
+    fn settle_video(rt: &mut Runtime<State>, done: impl Fn(&State) -> bool) {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !done(&rt.state) && std::time::Instant::now() < end {
+            rt.update_if(|s: &mut State, _| s.video.sync());
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        rt.update_if(|s: &mut State, _| s.video.sync());
+        for _ in 0..10 {
+            rt.frame(1.0 / 60.0);
+        }
+    }
+
+    #[test]
+    fn the_video_page_draws_the_reels_and_creates_one() {
+        let (port, server) = fake_http(
+            |m, p, _, body| match (m, p.split('?').next().unwrap()) {
+                ("POST", "/api/video/projects") => {
+                    let b: Value = serde_json::from_str(body).unwrap();
+                    assert_eq!(
+                        (
+                            b["title"].as_str(),
+                            b["resolution"].as_str(),
+                            b["identity"]["preset"].as_str()
+                        ),
+                        (Some("Mi reel"), Some("720p"), Some("swiss"))
+                    );
+                    (201, json!({"ok": true, "project": {"id": "nuevo"}}))
+                }
+                ("GET", "/api/video/status") => {
+                    (200, json!({"enabled": true, "voice_enabled": false}))
+                }
+                ("GET", "/api/video/projects") => (
+                    200,
+                    json!({"projects": [{"id": "nuevo", "title": "Mi reel", "status": "draft", "scenes": [], "cost": {"total_usd": 0.0}, "identity": {"preset": "swiss"}, "style": {"transition": {"type": "fade"}, "music": {"enabled": true}}, "subtitles": true}]}),
+                ),
+                _ => (404, json!({})),
+            },
+            3,
+        );
+        let mut rt = work_rt(port, demo_video);
+        assert_eq!(rt.state.screen, Screen::Video);
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        // the page: the form, the two reels and the editor of the selected one
+        for key in [
+            "video/new/create",
+            "video/new/title",
+            "video/project/p1",
+            "video/project/p2",
+            "video/p1/title",
+            "video/p1/save",
+            "video/p1/scene/0/dialogue",
+            "video/p1/scene/1/cvalue",
+            "video/p1/scene/2/citems",
+            "video/p1/preset/drift",
+            "video/p1/transition/fade",
+            "video/p1/voice/v1",
+            "video/p1/fx/studio",
+        ] {
+            assert!(rt.find(key).is_some(), "falta {key}");
+        }
+        // the title is required; with one, creating posts the choices and selects the new reel
+        click(&mut rt, "video/new/create");
+        assert_eq!(
+            rt.state.video.shown.error.as_deref(),
+            Some("Ponle un título al reel.")
+        );
+        rt.update_if(|s: &mut State, _| {
+            s.video_ui.new_title = TextEdit::new("Mi reel");
+            true
+        });
+        click(&mut rt, "video/new/create");
+        settle_video(&mut rt, |s| s.video.shown.projects.len() == 1);
+        assert_eq!(rt.state.video.shown.projects[0]["title"], "Mi reel");
+        rt.update_if(|s: &mut State, _| {
+            let selected = s.video_ui.selected.clone();
+            let project = selected
+                .as_deref()
+                .and_then(|id| s.video.project(id))
+                .cloned();
+            s.video_ui.sync_with(project.as_ref());
+            true
+        });
+        assert_eq!(rt.state.video_ui.selected.as_deref(), Some("nuevo"));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn the_video_page_saves_scenes_and_asks_for_the_cost_before_producing() {
+        fn ready() -> Value {
+            json!({"id": "r1", "title": "Listo", "status": "ready", "scenes": [{"id": "a", "seconds": 4, "source": "clip", "prompt": "un paisaje", "dialogue": "Hola", "status": "pending"}],
+                "cost": {"total_usd": 0.36, "estimated_usd": 0.28, "music_usd": 0.08, "images_usd": 0.0, "pending_scenes": 1}, "approved_cost_usd": null, "identity": {"preset": "swiss"},
+                "style": {"transition": {"type": "fade"}, "music": {"enabled": true}}, "subtitles": true})
+        }
+        let log: Arc<Mutex<Vec<(String, String, String)>>> = Default::default();
+        let seen = log.clone();
+        // La cuenta es holgada: lo que se comprueba es la lista de llamadas que se guardó, no cuántas llegan.
+        let (port, _server) = fake_http(
+            move |m, p, _, body| {
+                seen.lock()
+                    .unwrap()
+                    .push((m.to_string(), p.to_string(), body.to_string()));
+                match (m, p.split('?').next().unwrap()) {
+                    ("PATCH", "/api/video/projects/r1")
+                    | ("POST", "/api/video/projects/r1/approve") => (200, json!({"ok": true})),
+                    ("GET", "/api/video/status") => {
+                        (200, json!({"enabled": true, "voice_enabled": false}))
+                    }
+                    ("GET", "/api/video/projects") => (200, json!({"projects": [ready()]})),
+                    _ => (404, json!({})),
+                }
+            },
+            6,
+        );
+        let mut rt = work_rt_sized(
+            port,
+            |s| {
+                demo_video(s);
+                let ready = ready();
+                let mut d = s.video.shown.clone();
+                d.projects = vec![ready.clone()];
+                s.video.seed(d);
+                s.video_ui.selected = Some("r1".into());
+                s.video_ui.sync_with(Some(&ready));
+            },
+            (1440.0, 4200.0),
+        );
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(
+            rt.find("video/r1/approve").is_some(),
+            "con costo pendiente se pide aprobarlo"
+        );
+        assert!(
+            rt.find("video/r1/produce").is_none(),
+            "no se puede producir sin aprobar"
+        );
+        rt.update_if(|s: &mut State, _| {
+            s.video_ui.scenes[0].prompt = rune::TextEdit::new("un paisaje al amanecer");
+            true
+        });
+        click(&mut rt, "video/r1/save");
+        settle_video(&mut rt, |s| {
+            s.video.shown.notice.as_deref() == Some("Cambios guardados.")
+        });
+        assert_eq!(
+            rt.state.video.shown.notice.as_deref(),
+            Some("Cambios guardados."),
+            "{:?}",
+            log.lock().unwrap()
+        );
+        click(&mut rt, "video/r1/approve");
+        settle_video(&mut rt, |s| {
+            s.video.shown.notice.as_deref() == Some("Costo aprobado.")
+        });
+        assert_eq!(
+            rt.state.video.shown.notice.as_deref(),
+            Some("Costo aprobado."),
+            "{:?}",
+            log.lock().unwrap()
+        );
+        let calls = log.lock().unwrap().clone();
+        assert_eq!(calls[0].0, "PATCH");
+        assert_eq!(calls[0].1, "/api/video/projects/r1");
+        let patch: Value = serde_json::from_str(&calls[0].2).unwrap();
+        assert_eq!(patch["scenes"][0]["prompt"], "un paisaje al amanecer");
+        assert_eq!(patch["scenes"][0]["id"], "a");
+        assert!(
+            calls
+                .iter()
+                .any(|c| c.0 == "POST" && c.1 == "/api/video/projects/r1/approve")
+        );
+    }
+
+    #[test]
+    fn the_video_page_manages_characters_faces_and_saved_avatars() {
+        fn reel() -> Value {
+            json!({"id": "r1", "title": "Con personaje", "status": "draft",
+                "characters": [{"id": "c1", "name": "Ana", "description": "chaqueta roja", "face_path": null, "image_path": null, "voice_id": null}],
+                "scenes": [{"id": "a", "seconds": 4, "source": "clip", "prompt": "Ana saluda", "dialogue": "Hola", "status": "pending", "character_ids": ["c1"]}],
+                "cost": {"total_usd": 0.0, "pending_scenes": 1}, "approved_cost_usd": null, "identity": {"preset": "swiss"},
+                "style": {"transition": {"type": "fade"}, "music": {"enabled": true}}, "subtitles": true})
+        }
+        let photo = std::env::temp_dir().join(format!("rune-face-{}.png", std::process::id()));
+        std::fs::write(&photo, [0x89, 0x50, 0x4e, 0x47, 1, 2, 3]).unwrap();
+        let log: Arc<Mutex<Vec<(String, String, String)>>> = Default::default();
+        let seen = log.clone();
+        let (port, _server) = fake_http(
+            move |m, p, _, body| {
+                seen.lock()
+                    .unwrap()
+                    .push((m.to_string(), p.to_string(), body.to_string()));
+                match (m, p.split('?').next().unwrap()) {
+                    ("GET", "/api/video/status") => {
+                        (200, json!({"enabled": true, "voice_enabled": false}))
+                    }
+                    ("GET", "/api/video/projects") => (200, json!({"projects": [reel()]})),
+                    ("GET", "/api/video/avatars") => (
+                        200,
+                        json!({"avatars": [{"id": "av1", "name": "Marta", "available": true}]}),
+                    ),
+                    _ => (200, json!({"ok": true})),
+                }
+            },
+            12,
+        );
+        let mut rt = work_rt_sized(
+            port,
+            |s| {
+                demo_video(s);
+                let r = reel();
+                let mut d = s.video.shown.clone();
+                d.projects = vec![r.clone()];
+                d.avatars = vec![json!({"id": "av1", "name": "Marta", "available": true})];
+                s.video.seed(d);
+                s.video_ui.selected = Some("r1".into());
+                s.video_ui.sync_with(Some(&r));
+            },
+            (1440.0, 5200.0),
+        );
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(
+            rt.find("video/r1/char/0/image").is_some(),
+            "un personaje guardado se puede dibujar"
+        );
+        assert!(
+            rt.find("video/r1/avatar/av1").is_some(),
+            "los avatares guardados se ofrecen"
+        );
+        assert!(
+            rt.find("video/r1/scene/0/who/c1").is_some(),
+            "la escena elige quién sale"
+        );
+        // Guardar conserva a quién sale en la escena.
+        let body = rt.state.video_ui.save_body();
+        assert_eq!(body["scenes"][0]["character_ids"], json!(["c1"]));
+        assert_eq!(body["characters"][0]["id"], "c1");
+        // Subir el rostro manda la foto en base64 y el consentimiento.
+        rt.update_if(|s: &mut State, _| {
+            s.video_ui.face_path = rune::TextEdit::new(photo.to_string_lossy().as_ref());
+            s.video_ui.face_consent = true;
+            true
+        });
+        click(&mut rt, "video/r1/char/0/upload");
+        settle_video(&mut rt, |s| {
+            s.video.shown.notice.as_deref() == Some("Rostro guardado.")
+        });
+        click(&mut rt, "video/r1/avatar/av1");
+        settle_video(&mut rt, |s| {
+            s.video.shown.notice.as_deref() == Some("Avatar agregado al reel.")
+        });
+        let calls = log.lock().unwrap().clone();
+        let up = calls
+            .iter()
+            .find(|c| c.1.ends_with("/characters/c1/face"))
+            .expect("se subió el rostro");
+        let sent: Value = serde_json::from_str(&up.2).unwrap();
+        assert_eq!(sent["consent"], true);
+        assert!(sent["image_b64"].as_str().is_some_and(|b| !b.is_empty()));
+        assert!(
+            calls
+                .iter()
+                .any(|c| c.0 == "POST" && c.1 == "/api/video/projects/r1/avatars/av1")
+        );
+        let _ = std::fs::remove_file(&photo);
+    }
+
+    #[test]
+    fn the_video_page_clones_a_voice_from_a_sample_with_consent() {
+        let sample = std::env::temp_dir().join(format!("rune-voice-{}.wav", std::process::id()));
+        std::fs::write(&sample, [1u8, 2, 3, 4]).unwrap();
+        let log: Arc<Mutex<Vec<(String, String, String)>>> = Default::default();
+        let seen = log.clone();
+        let (port, _server) = fake_http(
+            move |m, p, _, body| {
+                seen.lock()
+                    .unwrap()
+                    .push((m.to_string(), p.to_string(), body.to_string()));
+                match (m, p.split('?').next().unwrap()) {
+                    ("GET", "/api/video/status") => {
+                        (200, json!({"enabled": true, "voice_enabled": true}))
+                    }
+                    ("GET", "/api/video/projects") => (
+                        200,
+                        json!({"projects": [{"id": "r1", "title": "x", "status": "draft", "scenes": [], "cost": {}}]}),
+                    ),
+                    ("GET", "/api/video/voices") => (
+                        200,
+                        json!({"voices": [{"voice_id": "nueva", "name": "Mi voz"}]}),
+                    ),
+                    ("POST", "/api/video/voices/clone") => {
+                        (201, json!({"ok": true, "voice": {"voice_id": "nueva"}}))
+                    }
+                    _ => (200, json!({})),
+                }
+            },
+            12,
+        );
+        let mut rt = work_rt_sized(
+            port,
+            |s| {
+                demo_video(s);
+                let r = json!({"id": "r1", "title": "x", "status": "draft", "scenes": [], "cost": {}, "identity": {"preset": "swiss"}, "style": {"music": {"enabled": true}}});
+                let mut d = s.video.shown.clone();
+                d.projects = vec![r.clone()];
+                d.voice_enabled = true;
+                s.video.seed(d);
+                s.video_ui.selected = Some("r1".into());
+                s.video_ui.sync_with(Some(&r));
+                s.video_ui.clone_name = rune::TextEdit::new("Mi voz");
+                s.video_ui.clone_consent = true;
+            },
+            (1440.0, 9000.0),
+        );
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        rt.update_if(|s: &mut State, _| {
+            s.video_ui.clone_path = rune::TextEdit::new(sample.to_string_lossy().as_ref());
+            true
+        });
+        click(&mut rt, "video/r1/clone/go");
+        settle_video(&mut rt, |s| {
+            s.video.shown.notice.as_deref() == Some("Voz clonada: ya aparece en la lista.")
+        });
+        let calls = log.lock().unwrap().clone();
+        let sent = calls
+            .iter()
+            .find(|c| c.1 == "/api/video/voices/clone")
+            .expect("se mandó la muestra");
+        let body: Value = serde_json::from_str(&sent.2).unwrap();
+        assert_eq!(
+            (
+                body["name"].as_str(),
+                body["consent"].clone(),
+                body["mime_type"].as_str()
+            ),
+            (Some("Mi voz"), json!(true), Some("audio/wav"))
+        );
+        assert!(
+            rt.state
+                .video
+                .shown
+                .voices
+                .iter()
+                .any(|v| v["voice_id"] == "nueva"),
+            "la voz nueva aparece en la lista"
+        );
+        let _ = std::fs::remove_file(&sample);
+    }
+
+    #[test]
+    fn the_video_page_asks_the_ai_for_scenes_and_for_a_better_idea() {
+        let log: Arc<Mutex<Vec<(String, String, String)>>> = Default::default();
+        let seen = log.clone();
+        let (port, _server) = fake_http(
+            move |m, p, _, body| {
+                seen.lock()
+                    .unwrap()
+                    .push((m.to_string(), p.to_string(), body.to_string()));
+                match (m, p.split('?').next().unwrap()) {
+                    ("GET", "/api/video/status") => {
+                        (200, json!({"enabled": true, "voice_enabled": false}))
+                    }
+                    ("GET", "/api/video/projects") => (
+                        200,
+                        json!({"projects": [{"id": "r1", "title": "Borrador", "brief": "algo", "status": "draft", "scenes": [], "cost": {}, "final_path": "/tmp/x.mp4"}]}),
+                    ),
+                    ("POST", "/api/video/improve") => (
+                        200,
+                        json!({"ok": true, "title": "Aprende IA hoy", "brief": "Una idea clara."}),
+                    ),
+                    ("POST", "/api/video/script") => (
+                        200,
+                        json!({"ok": true, "script": "Guion final", "scenes": [{"seconds": 6, "prompt": "Un escritorio", "dialogue": "Hola", "source": "clip", "character_ids": []}, {"seconds": 4, "prompt": "73 %", "dialogue": "", "source": "card", "card": {"kind": "stat", "value": "73 %", "title": "usan IA"}}]}),
+                    ),
+                    _ => (200, json!({})),
+                }
+            },
+            12,
+        );
+        let mut rt = work_rt_sized(
+            port,
+            |s| {
+                demo_video(s);
+                let r = json!({"id": "r1", "title": "Borrador", "brief": "algo", "status": "draft", "scenes": [], "cost": {}, "final_path": "/tmp/x.mp4", "identity": {"preset": "swiss"}, "style": {"music": {"enabled": true}}});
+                let mut d = s.video.shown.clone();
+                d.projects = vec![r.clone()];
+                s.video.seed(d);
+                s.video_ui.selected = Some("r1".into());
+                s.video_ui.sync_with(Some(&r));
+            },
+            (1440.0, 6000.0),
+        );
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(
+            rt.find("video/r1/watch").is_some(),
+            "un reel terminado se puede ver"
+        );
+        click(&mut rt, "video/r1/ai/improve");
+        settle_video(&mut rt, |s| {
+            s.video
+                .shown
+                .notice
+                .as_deref()
+                .is_some_and(|n| n.starts_with("Título e idea"))
+        });
+        rt.update_if(|s: &mut State, _| {
+            let p = s.video.project("r1").cloned();
+            s.video_ui.sync_with(p.as_ref());
+            true
+        });
+        assert_eq!(rt.state.video_ui.title.text, "Aprende IA hoy");
+        assert_eq!(rt.state.video_ui.brief.text, "Una idea clara.");
+        click(&mut rt, "video/r1/ai/script");
+        settle_video(&mut rt, |s| {
+            s.video
+                .shown
+                .notice
+                .as_deref()
+                .is_some_and(|n| n.starts_with("Escenas propuestas"))
+        });
+        rt.update_if(|s: &mut State, _| {
+            let p = s.video.project("r1").cloned();
+            s.video_ui.sync_with(p.as_ref());
+            true
+        });
+        assert_eq!(rt.state.video_ui.scenes.len(), 2);
+        assert_eq!(rt.state.video_ui.scenes[1].source, "card");
+        let body = rt.state.video_ui.save_body();
+        assert_eq!(body["script"], "Guion final");
+        let sent = log
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|c| c.1 == "/api/video/script")
+            .cloned()
+            .expect("pidió el guion");
+        let asked: Value = serde_json::from_str(&sent.2).unwrap();
+        assert_eq!(asked["mode"], "voiceover");
+        assert_eq!(asked["title"], "Aprende IA hoy");
+    }
+
+    #[test]
+    fn the_video_page_researches_the_web_and_proposes_a_title_and_idea() {
+        let polls: Arc<Mutex<u32>> = Default::default();
+        let seen = polls.clone();
+        let (port, _server) = fake_http(
+            move |m, p, _, _| match (m, p.split('?').next().unwrap()) {
+                ("GET", "/api/video/status") => {
+                    (200, json!({"enabled": true, "voice_enabled": false}))
+                }
+                ("GET", "/api/video/projects") => (
+                    200,
+                    json!({"projects": [{"id": "r1", "title": "IA", "brief": "", "status": "draft", "scenes": [], "cost": {}}]}),
+                ),
+                ("POST", "/api/video/research") => (
+                    202,
+                    json!({"ok": true, "job": {"id": "j1", "status": "running"}}),
+                ),
+                ("GET", "/api/video/research/j1") => {
+                    let mut n = seen.lock().unwrap();
+                    *n += 1;
+                    if *n < 2 {
+                        (
+                            200,
+                            json!({"ok": true, "job": {"status": "running", "phase": "investigando"}}),
+                        )
+                    } else {
+                        (
+                            200,
+                            json!({"ok": true, "job": {"status": "done", "title": "IA que sí ayuda", "brief": "Tres usos reales.", "sources": ["https://a.com", "https://b.com"]}}),
+                        )
+                    }
+                }
+                _ => (200, json!({})),
+            },
+            30,
+        );
+        let mut rt = work_rt_sized(
+            port,
+            |s| {
+                demo_video(s);
+                let r = json!({"id": "r1", "title": "IA", "brief": "", "status": "draft", "scenes": [], "cost": {}, "identity": {"preset": "swiss"}, "style": {"music": {"enabled": true}}});
+                let mut d = s.video.shown.clone();
+                d.projects = vec![r.clone()];
+                s.video.seed(d);
+                s.video_ui.selected = Some("r1".into());
+                s.video_ui.sync_with(Some(&r));
+            },
+            (1440.0, 6000.0),
+        );
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        click(&mut rt, "video/r1/ai/research");
+        settle_video(&mut rt, |s| {
+            s.video
+                .shown
+                .notice
+                .as_deref()
+                .is_some_and(|n| n.contains("2 fuentes"))
+        });
+        assert!(
+            rt.state
+                .video
+                .shown
+                .notice
+                .as_deref()
+                .is_some_and(|n| n.contains("2 fuentes")),
+            "{:?}",
+            rt.state.video.shown.notice
+        );
+        rt.update_if(|s: &mut State, _| {
+            let p = s.video.project("r1").cloned();
+            s.video_ui.sync_with(p.as_ref());
+            true
+        });
+        assert_eq!(rt.state.video_ui.title.text, "IA que sí ayuda");
+        assert_eq!(rt.state.video_ui.brief.text, "Tres usos reales.");
     }
 
     #[test]
@@ -6767,13 +8205,14 @@ mod ui_tests {
     fn the_updates_page_reports_the_servers_version_and_whether_it_is_current() {
         let rt = scene_rt(demo_updates);
         assert!(rt.find("update/server").is_some() && rt.find("update/app").is_some());
-        assert!(rt
-            .state
-            .sys
-            .shown
-            .version
-            .as_ref()
-            .is_some_and(|v| v.up_to_date()));
+        assert!(
+            rt.state
+                .sys
+                .shown
+                .version
+                .as_ref()
+                .is_some_and(|v| v.up_to_date())
+        );
     }
 
     #[test]
@@ -7389,7 +8828,8 @@ mod ui_tests {
     #[ignore = "necesita HIVE_RUNE_PROFILE (copia de un perfil) y HIVE_GATEWAY_BIN"]
     fn real_gateway_contract_every_screen_loads_from_the_sdk_gateway() {
         let profile = std::env::var("HIVE_RUNE_PROFILE").expect("HIVE_RUNE_PROFILE");
-        std::env::set_var("HIVE_HOME", &profile);
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::set_var("HIVE_HOME", &profile) };
         let gw = crate::gateway::Gateway::start()
             .expect("el gateway del SDK arranca con la copia del perfil");
         let port = gw.port;
@@ -7450,7 +8890,10 @@ mod ui_tests {
         let auth = crate::settings::api::request(&conn, "GET", "/api/auth/status", None).unwrap();
         let denied = crate::settings::api::request(&anon, "GET", "/api/ocr", None);
         if auth["hasCredentials"].as_bool() == Some(true) {
-            assert!(denied.is_err(), "con credenciales configuradas, sin token no se leen los ajustes de OCR: {denied:?}");
+            assert!(
+                denied.is_err(),
+                "con credenciales configuradas, sin token no se leen los ajustes de OCR: {denied:?}"
+            );
         } else {
             // Sin contraseña el gateway es local y abierto: así lo trata también el escritorio.
             eprintln!("perfil sin credenciales: el acceso sin token está permitido ({auth})");
@@ -7629,7 +9072,11 @@ mod ui_tests {
                         let stop = json!({"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":4,"total_tokens":9}});
                         format!("data: {delta}\r\n\r\ndata: {stop}\r\n\r\ndata: [DONE]\r\n\r\n")
                     };
-                    let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
                 });
             }
         });
@@ -9105,12 +10552,418 @@ mod ui_tests {
         assert_eq!(state.msgs[0].text, "Respuesta confirmada");
     }
 
+    fn step_frame(id: &str, turn: &str, status: &str, label: &str, done: bool) -> Value {
+        json!({"type":"process","id":id,"stepId":id,"messageId":turn,"processStatus":status,"label":label,
+            "detail":"detalle del paso","turnDone":done,"timestamp":1,"narrationKind":"tool_call"})
+    }
+
+    fn chat_keys(state: State) -> Vec<&'static str> {
+        let mut rt = Runtime::new(
+            state,
+            view,
+            (1440.0, 1000.0),
+            Env {
+                system_dark: true,
+                scale: 1.0,
+            },
+        );
+        rt.frame(0.0);
+        [
+            "process-block/t1",
+            "process-toggle/t1",
+            "process/s1",
+            "process/s2",
+        ]
+        .into_iter()
+        .filter(|key| rt.find(key).is_some())
+        .collect()
+    }
+
+    #[test]
+    fn the_process_block_sits_on_its_answer_open_while_active_and_folded_when_done() {
+        let mut state = State::offline();
+        state.chat_ready = true;
+        state.busy = true;
+        for frame in [
+            step_frame("s1", "t1", "thinking", "Buscando en la web", false),
+            step_frame("s2", "t1", "done", "Leyó la página", false),
+        ] {
+            apply(&mut state, chat::parse(&frame).unwrap());
+        }
+        // En curso, y todavía sin respuesta: el bloque va al final del hilo y se ve abierto.
+        assert_eq!(
+            chat_keys_of(&state),
+            vec![
+                "process-block/t1",
+                "process-toggle/t1",
+                "process/s1",
+                "process/s2"
+            ]
+        );
+
+        // La respuesta llega con el mismo id del turno y el turno termina: el bloque queda plegado sobre ella.
+        apply(
+            &mut state,
+            Event::Final {
+                id: "t1".into(),
+                text: "Listo".into(),
+            },
+        );
+        apply(
+            &mut state,
+            chat::parse(
+                &json!({"type":"process","messageId":"t1","processStatus":"done","turnDone":true}),
+            )
+            .unwrap(),
+        );
+        state.busy = false;
+        assert_eq!(
+            chat_keys_of(&state),
+            vec!["process-block/t1", "process-toggle/t1"]
+        );
+        assert_eq!(
+            turn_state(&state, "t1", &state.processes.iter().collect::<Vec<_>>()),
+            TurnState::Done
+        );
+
+        // Un clic en la cabecera lo abre.
+        state.process_open.push("t1".into());
+        assert_eq!(
+            chat_keys_of(&state),
+            vec![
+                "process-block/t1",
+                "process-toggle/t1",
+                "process/s1",
+                "process/s2"
+            ]
+        );
+    }
+
+    fn chat_keys_of(state: &State) -> Vec<&'static str> {
+        let copy = State::offline();
+        let mut copy = copy;
+        copy.chat_ready = true;
+        copy.busy = state.busy;
+        copy.msgs = state
+            .msgs
+            .iter()
+            .map(|m| Msg {
+                id: m.id.clone(),
+                mine: m.mine,
+                text: m.text.clone(),
+            })
+            .collect();
+        copy.processes = state.processes.clone();
+        copy.process_open = state.process_open.clone();
+        copy.latest_turn = state.latest_turn.clone();
+        chat_keys(copy)
+    }
+
+    fn has_key(state: State, key: &str) -> bool {
+        let mut rt = Runtime::new(
+            state,
+            view,
+            (1440.0, 1000.0),
+            Env {
+                system_dark: true,
+                scale: 1.0,
+            },
+        );
+        rt.frame(0.0);
+        rt.find(key).is_some()
+    }
+
+    #[test]
+    fn live_reasoning_accumulates_per_turn_and_shows_in_the_thinking_block_even_before_any_step() {
+        let mut state = State::offline();
+        state.chat_ready = true;
+        state.busy = true;
+        for piece in ["Pienso ", "en voz ", "alta"] {
+            apply(
+                &mut state,
+                Event::Reasoning {
+                    id: "t1".into(),
+                    text: piece.into(),
+                },
+            );
+        }
+        apply(
+            &mut state,
+            Event::Reasoning {
+                id: "t2".into(),
+                text: "otro turno".into(),
+            },
+        );
+        assert_eq!(
+            state.reasoning.iter().find(|(t, _)| t == "t1").unwrap().1,
+            "Pienso en voz alta"
+        );
+        assert_eq!(state.latest_turn.as_deref(), Some("t2"));
+        // El turno en curso (t2) se ve abierto con su razonamiento aunque no tenga pasos; el otro, plegado y sin pasos.
+        assert!(has_key(state_with(&state), "process-thought/t2"));
+        assert!(
+            !has_key(state_with(&state), "process-thought/t1"),
+            "un turno que no está en curso queda plegado"
+        );
+    }
+
+    #[test]
+    fn reasoning_is_capped_per_turn_and_in_how_many_turns_are_kept() {
+        let mut state = State::offline();
+        apply(
+            &mut state,
+            Event::Reasoning {
+                id: "t1".into(),
+                text: "x".repeat(MAX_REASONING_CHARS),
+            },
+        );
+        apply(
+            &mut state,
+            Event::Reasoning {
+                id: "t1".into(),
+                text: "FIN".into(),
+            },
+        );
+        let thought = &state.reasoning[0].1;
+        assert_eq!(thought.chars().count(), MAX_REASONING_CHARS);
+        assert!(
+            thought.ends_with("FIN"),
+            "se conserva el final, que es lo más reciente"
+        );
+        for n in 0..(MAX_REASONING_TURNS + 5) {
+            apply(
+                &mut state,
+                Event::Reasoning {
+                    id: format!("turno{n}"),
+                    text: "a".into(),
+                },
+            );
+        }
+        assert_eq!(state.reasoning.len(), MAX_REASONING_TURNS);
+    }
+
+    fn state_with(from: &State) -> State {
+        let mut copy = State::offline();
+        copy.chat_ready = true;
+        copy.busy = from.busy;
+        copy.reasoning = from.reasoning.clone();
+        copy.latest_turn = from.latest_turn.clone();
+        copy.processes = from.processes.clone();
+        copy.process_open = from.process_open.clone();
+        copy
+    }
+
+    #[test]
+    fn an_image_the_agent_creates_is_its_own_message_and_comes_back_with_the_history() {
+        let mut state = State::offline();
+        state.chat_ready = true;
+        apply(
+            &mut state,
+            Event::Image {
+                id: "r1:image:c1".into(),
+                url: "/api/artifacts/aaa/download".into(),
+            },
+        );
+        assert_eq!(state.msgs.len(), 1);
+        assert!(state.msgs[0].text.is_empty() && !state.msgs[0].mine);
+        assert_eq!(
+            state.images,
+            vec![ImageCard {
+                msg_id: "r1:image:c1".into(),
+                url: "/api/artifacts/aaa/download".into()
+            }]
+        );
+        // After a reload the picture is attached to the answer that delivered it, and only there.
+        let history = json!({"messages":[
+            {"id":"u1","role":"user","content":"hazme una abeja"},
+            {"id":"a1","role":"assistant","content":"Aquí está","image":"/api/artifacts/bbb/download","imageMimeType":"image/jpeg"},
+            {"id":"a2","role":"assistant","content":"¿Algo más?"},
+            {"id":"a3","role":"assistant","content":"x","image":"https://evil.example/y.png"},
+        ]});
+        assert_eq!(
+            history_images(&history),
+            vec![ImageCard {
+                msg_id: "a1".into(),
+                url: "/api/artifacts/bbb/download".into()
+            }]
+        );
+        // The list is bounded.
+        for n in 0..80 {
+            apply(
+                &mut state,
+                Event::Image {
+                    id: format!("i{n}"),
+                    url: format!("/api/artifacts/{n}/download"),
+                },
+            );
+        }
+        assert_eq!(state.images.len(), 64);
+    }
+
+    #[test]
+    fn a_file_the_agent_sends_shows_a_save_card_that_follows_the_download() {
+        let mut state = State::offline();
+        state.chat_ready = true;
+        apply(
+            &mut state,
+            Event::Document {
+                id: "r1:file:c1".into(),
+                path: "informe_corregido.docx".into(),
+                filename: "informe_corregido.docx".into(),
+                caption: None,
+            },
+        );
+        // It is a message of the chat, with a card under it.
+        assert_eq!(
+            state.msgs.last().unwrap().text,
+            "Archivo listo: informe_corregido.docx"
+        );
+        assert_eq!(state.files[0].state, FileState::Ready);
+        assert!(has_key(state_with_files(&state), "file-save/r1:file:c1"));
+
+        // The result of the download arrives from another thread and moves the card on.
+        FILE_RESULTS.lock().unwrap().push((
+            "r1:file:c1".into(),
+            Ok("/home/yo/Descargas/informe_corregido.docx".into()),
+        ));
+        assert!(drain_file_results(&mut state));
+        assert_eq!(
+            state.files[0].state,
+            FileState::Saved("/home/yo/Descargas/informe_corregido.docx".into())
+        );
+        FILE_RESULTS
+            .lock()
+            .unwrap()
+            .push(("r1:file:c1".into(), Err("sin conexión".into())));
+        drain_file_results(&mut state);
+        assert_eq!(
+            state.files[0].state,
+            FileState::Failed("sin conexión".into())
+        );
+        // A result for a card that is gone changes nothing.
+        FILE_RESULTS
+            .lock()
+            .unwrap()
+            .push(("otro".into(), Ok("x".into())));
+        assert!(!drain_file_results(&mut state));
+        // Saving without a connection fails at once instead of waiting forever.
+        state.files[0].state = FileState::Ready;
+        state.settings.conn = None;
+        save_file(&mut state, "r1:file:c1");
+        assert_eq!(
+            state.files[0].state,
+            FileState::Failed("sin conexión con el gateway".into())
+        );
+    }
+
+    fn state_with_files(from: &State) -> State {
+        let mut copy = State::offline();
+        copy.chat_ready = true;
+        copy.msgs = from
+            .msgs
+            .iter()
+            .map(|m| Msg {
+                id: m.id.clone(),
+                mine: m.mine,
+                text: m.text.clone(),
+            })
+            .collect();
+        copy.files = from.files.clone();
+        copy
+    }
+
+    fn attachment(name: &str) -> files::Attachment {
+        files::Attachment {
+            name: name.into(),
+            mime: "application/octet-stream".into(),
+            size: 2048,
+            base64: "YWJj".into(),
+        }
+    }
+
+    #[test]
+    fn the_attach_button_is_in_the_bar_and_a_chosen_file_shows_as_a_chip_that_can_be_removed() {
+        let mut state = State::offline();
+        state.chat_ready = true;
+        let mut rt = Runtime::new(
+            state,
+            view,
+            (1440.0, 1000.0),
+            Env {
+                system_dark: true,
+                scale: 1.0,
+            },
+        );
+        rt.frame(0.0);
+        assert!(rt.find("chat/attach").is_some());
+        assert!(rt.find("chat/attachment").is_none());
+
+        let mut with = State::offline();
+        with.chat_ready = true;
+        with.attachment = Some(attachment("Informe Q3.docx"));
+        let mut rt = Runtime::new(
+            with,
+            view,
+            (1440.0, 1000.0),
+            Env {
+                system_dark: true,
+                scale: 1.0,
+            },
+        );
+        rt.frame(0.0);
+        assert!(rt.find("chat/attachment").is_some());
+        assert!(rt.find("chat/attachment-remove").is_some());
+    }
+
+    #[test]
+    fn what_the_person_chose_arrives_from_the_dialog_thread_and_a_cancel_changes_nothing() {
+        let mut state = State::offline();
+        state.picking = true;
+        assert!(!drain_picked(&mut state), "nothing chosen yet");
+        *PICKED.lock().unwrap() = Some(Ok(Some(attachment("ventas.xlsx"))));
+        assert!(drain_picked(&mut state));
+        assert!(!state.picking);
+        assert_eq!(state.attachment.as_ref().unwrap().name, "ventas.xlsx");
+        // Cancelling the dialog keeps what was already chosen.
+        state.picking = true;
+        *PICKED.lock().unwrap() = Some(Ok(None));
+        assert!(drain_picked(&mut state));
+        assert!(!state.picking && state.attachment.is_some());
+        // A file that cannot be attached is explained.
+        *PICKED.lock().unwrap() = Some(Err("«x.pdf» está vacío.".into()));
+        drain_picked(&mut state);
+        assert!(
+            state
+                .notices
+                .iter()
+                .any(|(_, text, _)| text.contains("está vacío"))
+        );
+    }
+
+    #[test]
+    fn an_interrupted_turn_is_marked_as_such() {
+        let mut state = State::offline();
+        state.chat_ready = true;
+        apply(
+            &mut state,
+            chat::parse(&step_frame(
+                "s1",
+                "t1",
+                "error",
+                "La herramienta falló",
+                true,
+            ))
+            .unwrap(),
+        );
+        let steps: Vec<_> = state.processes.iter().collect();
+        assert_eq!(turn_state(&state, "t1", &steps), TurnState::Failed);
+    }
+
     #[test]
     fn webchat_sidebar_and_narrative_steps_are_scoped_and_update_in_place() {
         let mut state = State::offline();
         state.chat_ready = true;
         state.busy = true;
-        state.process_expanded = true;
         state.shown.capabilities = Some(vec!["chat".into(), "conversations".into()]);
         state.webchat.items=serde_json::from_value(json!([{"id":"opaque/a","title":"Consulta anterior","messageCount":2,"lastMessageAt":1794400000000u64}])).unwrap();
         state.webchat.active = Some("opaque/a".into());

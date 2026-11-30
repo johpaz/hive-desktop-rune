@@ -15,9 +15,9 @@ pub mod playback;
 pub mod screen;
 pub mod video;
 
-pub use camera::{list_cameras, Camera, CameraDevice};
+pub use camera::{Camera, CameraDevice, list_cameras};
 pub use capture::Capture;
-pub use devices::{list as list_devices, list_system_sources, AudioDevice, Direction};
+pub use devices::{AudioDevice, Direction, list as list_devices, list_system_sources};
 pub use echo::EchoCanceller;
 pub use error::{MediaError, MediaErrorKind};
 pub use playback::Player;

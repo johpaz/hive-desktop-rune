@@ -7,15 +7,15 @@ use std::{
     path::PathBuf,
     process::{Child, Command, Stdio},
     sync::{
-        atomic::{AtomicBool, Ordering},
         Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
     },
     thread,
     time::{Duration, Instant},
 };
 
 /// Puerto local habitual de Hive.
-pub const DEFAULT_PORT: u16 = 18790;
+pub const DEFAULT_PORT: u16 = 18795;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Status {
@@ -31,7 +31,7 @@ pub struct Gateway {
     pub port: u16,
 }
 
-/// `$HIVE_HOME` o `~/.hive`, el mismo directorio que usa la CLI.
+/// `$HIVE_HOME` o `~/.hiverust`: carpeta propia de la app Rune, separada de `~/.hive` (la CLI y la web).
 pub fn resolve_hive_home() -> Result<PathBuf, String> {
     if let Some(explicit) = std::env::var_os("HIVE_HOME") {
         return Ok(PathBuf::from(explicit));
@@ -39,11 +39,12 @@ pub fn resolve_hive_home() -> Result<PathBuf, String> {
     // HOME en Linux y macOS; USERPROFILE en Windows, que no define HOME.
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(|home| PathBuf::from(home).join(".hive"))
+        .map(|home| PathBuf::from(home).join(".hiverust"))
         .ok_or_else(|| "No se pudo resolver el directorio del usuario".into())
 }
 
-/// Busca el sidecar: `HIVE_GATEWAY_BIN`, junto al ejecutable (instalado) o el del repo (desarrollo).
+/// Busca el sidecar: `HIVE_GATEWAY_BIN`, junto al ejecutable (instalado), el de `scripts/fetch-gateway.sh`
+/// (crates.io) o, en desarrollo, el del SDK vecino.
 fn sidecar_path() -> Result<PathBuf, String> {
     if let Some(explicit) = std::env::var_os("HIVE_GATEWAY_BIN") {
         return Ok(PathBuf::from(explicit));
@@ -54,16 +55,56 @@ fn sidecar_path() -> Result<PathBuf, String> {
         "hive-gateway-rust"
     };
     let mut candidates = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join(name));
-        }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        candidates.push(dir.join(name));
     }
-    let sdk = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../hiveSDK-Rust/target");
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    candidates.push(manifest.join("target/gateway/bin").join(name));
+    let sdk = manifest.join("../hiveSDK-Rust/target");
     candidates.push(sdk.join("debug").join(name));
     candidates.push(sdk.join("release").join(name));
     candidates.into_iter().find(|path| path.is_file()).ok_or_else(||
-        "No se encontró hive-gateway-rust. Compila: cargo build --manifest-path ../hiveSDK-Rust/Cargo.toml -p hive-gateway-rust (o usa HIVE_GATEWAY_BIN)".into())
+        "No se encontró hive-gateway-rust. Ejecuta scripts/fetch-gateway.sh (o define HIVE_GATEWAY_BIN)".into())
+}
+
+/// Las credenciales de Google que van al gateway. El equipo no tiene `.env`, así que se compilan con
+/// `HIVE_GOOGLE_CLIENT_ID` y `HIVE_GOOGLE_CLIENT_SECRET` (un cliente OAuth de tipo «Aplicación de escritorio»); lo
+/// que haya en el entorno al ejecutar manda sobre lo compilado, y sin ninguna de las dos no se pasa nada.
+fn google_env_from(
+    runtime_id: Option<&str>,
+    runtime_secret: Option<&str>,
+    built_id: Option<&str>,
+    built_secret: Option<&str>,
+) -> Vec<(&'static str, String)> {
+    let present = |v: Option<&str>| {
+        v.map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+    };
+    match (
+        present(runtime_id),
+        present(runtime_secret),
+        present(built_id),
+        present(built_secret),
+    ) {
+        // El entorno ya los trae completos: el hijo los hereda tal cual.
+        (Some(_), Some(_), _, _) => vec![],
+        (_, _, Some(id), Some(secret)) => {
+            vec![("GOOGLE_CLIENT_ID", id), ("GOOGLE_CLIENT_SECRET", secret)]
+        }
+        _ => vec![],
+    }
+}
+
+fn google_env() -> Vec<(&'static str, String)> {
+    google_env_from(
+        std::env::var("GOOGLE_CLIENT_ID").ok().as_deref(),
+        std::env::var("GOOGLE_CLIENT_SECRET").ok().as_deref(),
+        option_env!("HIVE_GOOGLE_CLIENT_ID"),
+        option_env!("HIVE_GOOGLE_CLIENT_SECRET"),
+    )
 }
 
 fn spawn_sidecar(port: u16, hive_home: &PathBuf) -> Result<Child, String> {
@@ -74,6 +115,7 @@ fn spawn_sidecar(port: u16, hive_home: &PathBuf) -> Result<Child, String> {
         .env("HIVE_PORT", port.to_string())
         .env("HIVE_GATEWAY_CHILD", "1")
         .env("NO_BROWSER", "1")
+        .envs(google_env())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     // Que el gateway muera con la app en cualquier salida (cerrar durante el arranque, un fallo, SIGKILL):
@@ -204,7 +246,9 @@ fn wait_for(
             .as_mut()
             .and_then(|c| c.try_wait().ok().flatten())
         {
-            return Err(format!("hive-gateway-rust terminó durante el arranque ({status}); revisa el diagnóstico del gateway"));
+            return Err(format!(
+                "hive-gateway-rust terminó durante el arranque ({status}); revisa el diagnóstico del gateway"
+            ));
         }
         if compatible(port, home) {
             return Ok(());
@@ -263,37 +307,39 @@ impl Gateway {
     /// Reinicia el gateway si deja de contestar a /health (el servidor real corre como nieto
     /// del envoltorio, así que la salida del proceso hijo no basta).
     fn watch(port: u16, home: PathBuf, child: Arc<Mutex<Option<Child>>>, down: Arc<AtomicBool>) {
-        thread::spawn(move || loop {
-            thread::sleep(Duration::from_secs(5));
-            if down.load(Ordering::SeqCst) {
-                break;
-            }
-            if compatible(port, &home) {
-                continue;
-            }
-            thread::sleep(Duration::from_secs(3));
-            if down.load(Ordering::SeqCst) || compatible(port, &home) {
-                continue;
-            }
-            eprintln!("[Hive Agents] el gateway dejó de responder — reiniciándolo");
-            if let Some(mut previous) = child.lock().ok().and_then(|mut c| c.take()) {
-                let _ = previous.kill();
-                let _ = previous.wait();
-            }
-            let next = {
-                let Ok(mut slot) = child.lock() else { break };
+        thread::spawn(move || {
+            loop {
+                thread::sleep(Duration::from_secs(5));
                 if down.load(Ordering::SeqCst) {
                     break;
                 }
-                spawn_sidecar(port, &home).map(|next| *slot = Some(next))
-            };
-            match next {
-                Ok(()) => {
-                    if wait_for(port, &home, &child, Duration::from_secs(30)).is_err() {
-                        eprintln!("[Hive Agents] el gateway reiniciado no respondió a tiempo");
-                    }
+                if compatible(port, &home) {
+                    continue;
                 }
-                Err(e) => eprintln!("[Hive Agents] no se pudo reiniciar el gateway: {e}"),
+                thread::sleep(Duration::from_secs(3));
+                if down.load(Ordering::SeqCst) || compatible(port, &home) {
+                    continue;
+                }
+                eprintln!("[Hive Agents] el gateway dejó de responder — reiniciándolo");
+                if let Some(mut previous) = child.lock().ok().and_then(|mut c| c.take()) {
+                    let _ = previous.kill();
+                    let _ = previous.wait();
+                }
+                let next = {
+                    let Ok(mut slot) = child.lock() else { break };
+                    if down.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    spawn_sidecar(port, &home).map(|next| *slot = Some(next))
+                };
+                match next {
+                    Ok(()) => {
+                        if wait_for(port, &home, &child, Duration::from_secs(30)).is_err() {
+                            eprintln!("[Hive Agents] el gateway reiniciado no respondió a tiempo");
+                        }
+                    }
+                    Err(e) => eprintln!("[Hive Agents] no se pudo reiniciar el gateway: {e}"),
+                }
             }
         });
     }
@@ -319,6 +365,34 @@ impl Gateway {
 impl Drop for Gateway {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+#[cfg(test)]
+mod google_env_tests {
+    use super::google_env_from;
+
+    #[test]
+    fn the_runtime_environment_beats_the_compiled_credentials_and_nothing_leaks_without_both() {
+        assert!(
+            google_env_from(Some("id"), Some("secret"), Some("b-id"), Some("b-secret")).is_empty(),
+            "the child inherits the runtime ones"
+        );
+        assert_eq!(
+            google_env_from(None, None, Some("b-id"), Some("b-secret")),
+            vec![
+                ("GOOGLE_CLIENT_ID", "b-id".to_owned()),
+                ("GOOGLE_CLIENT_SECRET", "b-secret".to_owned())
+            ]
+        );
+        // A half-set runtime pair does not mix with the compiled one by accident: the compiled pair is used whole.
+        assert_eq!(
+            google_env_from(Some("id"), None, Some("b-id"), Some("b-secret")).len(),
+            2
+        );
+        assert!(google_env_from(None, None, Some("b-id"), None).is_empty());
+        assert!(google_env_from(None, None, Some(" "), Some("")).is_empty());
+        assert!(google_env_from(None, None, None, None).is_empty());
     }
 }
 
@@ -385,7 +459,7 @@ mod tests {
         assert!(free_port().unwrap() > 0);
     }
 
-    /// Prueban el cierre con la app contra el gateway real (`HIVE_HOME` temporal, puerto 18790):
+    /// Prueban el cierre con la app contra el gateway real (`HIVE_HOME` temporal, puerto 18795):
     /// `cargo test -- --ignored --test-threads=1 gateway_`
     /// El gateway del SDK acompaña a un perfil Hive que ya existe: no crea uno desde cero. Estas pruebas parten de
     /// una copia aislada (`HIVE_RUNE_PROFILE`, preparada con `hive-gateway-rust --prepare-test-home`).
@@ -406,7 +480,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("hive-rune-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         copy(std::path::Path::new(&profile), &dir);
-        std::env::set_var("HIVE_HOME", dir);
+        // FIXME: Audit that the environment access only happens in single-threaded code.
+        unsafe { std::env::set_var("HIVE_HOME", dir) };
     }
 
     fn wait_until(secs: u64, cond: impl Fn() -> bool) -> bool {

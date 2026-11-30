@@ -2,7 +2,7 @@
 name = "hive-media"
 version = "0.1.0"
 description = "Audio, cámara y pantalla nativos para la voz de Hive, independientes de quien los llame"
-edition = "2021"
+edition = "2024"
 license = "MIT"
 
 [dependencies]

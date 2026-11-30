@@ -1,14 +1,14 @@
 //! La pestaña «Oráculo» de Ajustes: un segundo modelo que revisa la respuesta final del coordinador antes de que
 //! la vea la persona (`/api/oracle`). Apagado por defecto; si falla, la respuesta sale igual. La clave se escribe
 //! aquí, se guarda cifrada en el gateway y nunca vuelve: solo se muestra si existe.
+use crate::State;
 use crate::remote::Remote;
 use crate::settings::api::Conn;
 use crate::settings::view::{cardx, chip, field, header, icon_box, mono, pill, switch};
-use crate::ui::{icons, text, theme as th, Tap};
-use crate::State;
-use rune::tok::{type_, TextStyle};
-use rune::{col, row, El, TextEdit};
-use serde_json::{json, Value};
+use crate::ui::{Tap, icons, text, theme as th};
+use rune::tok::{TextStyle, type_};
+use rune::{El, TextEdit, col, row};
+use serde_json::{Value, json};
 
 pub struct Oracle {
     pub remote: Remote,

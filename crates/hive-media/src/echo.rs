@@ -378,7 +378,10 @@ mod tests {
                 }
                 eprintln!(
                     "DIAG ns={ns:5} {nombre:12}: voz {:.5} | mic {:.5} | salida {:.5} | salida/voz {:.1} dB",
-                    energia(&v), energia(&m), energia(&o), db(energia(&o) / energia(&v))
+                    energia(&v),
+                    energia(&m),
+                    energia(&o),
+                    db(energia(&o) / energia(&v))
                 );
             }
         }

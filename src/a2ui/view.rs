@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 
 use rune::color::hex;
 use rune::tok::{radius, type_};
-use rune::{col, el, row, text, text_input, El, TextEdit};
-use serde_json::{json, Value};
+use rune::{El, TextEdit, col, el, row, text, text_input};
+use serde_json::{Value, json};
 
 use super::model::*;
 use crate::State;
@@ -37,11 +37,7 @@ fn new_edit(def: &Value, initial: String) -> TextEdit {
     let obscured = ["variant", "textFieldType"]
         .iter()
         .any(|k| def.get(*k).and_then(Value::as_str) == Some("obscured"));
-    if obscured {
-        edit.secure()
-    } else {
-        edit
-    }
+    if obscured { edit.secure() } else { edit }
 }
 
 impl A2State {
@@ -65,11 +61,11 @@ impl A2State {
                     .get("value")
                     .and_then(|v| v.get("path"))
                     .and_then(Value::as_str);
-                if let (true, Some(p)) = (is_text_input(kind), path) {
-                    if p.starts_with('/') {
-                        let text = dyn_string(Some(&json!({"path": p})), &Ctx::new(&s.data, None));
-                        wanted.push((format!("{}/{}", s.id, id), def.clone(), text));
-                    }
+                if let (true, Some(p)) = (is_text_input(kind), path)
+                    && p.starts_with('/')
+                {
+                    let text = dyn_string(Some(&json!({"path": p})), &Ctx::new(&s.data, None));
+                    wanted.push((format!("{}/{}", s.id, id), def.clone(), text));
                 }
             }
         }
@@ -319,10 +315,10 @@ fn build(
                 col().gap(8.0)
             };
             let mut items = kids(r, def, scope, anc, key);
-            if items.is_empty() {
-                if let Some(c) = def.get("child").and_then(Value::as_str) {
-                    items.push(node(r, c, scope, anc, &format!("{key}>{c}")));
-                }
+            if items.is_empty()
+                && let Some(c) = def.get("child").and_then(Value::as_str)
+            {
+                items.push(node(r, c, scope, anc, &format!("{key}>{c}")));
             }
             items.into_iter().fold(e, |e, c| e.child(c))
         }
@@ -446,10 +442,10 @@ fn build(
                             .grow(1.0),
                     ),
             );
-            if a.error_url.as_deref() == Some(url.as_str()) {
-                if let Some(e) = &a.error {
-                    c = c.child(text(e.clone()).font(type_::LABEL).color(red).wrap());
-                }
+            if a.error_url.as_deref() == Some(url.as_str())
+                && let Some(e) = &a.error
+            {
+                c = c.child(text(e.clone()).font(type_::LABEL).color(red).wrap());
             }
             c
         }
@@ -628,12 +624,12 @@ fn build(
             }
             let current = edit.text.clone();
             let mut errors = run_checks(def.get("checks"), &ctx);
-            if def.get("checks").is_none() && !current.is_empty() {
-                if let Some(re) = def.get("validationRegexp").and_then(Value::as_str) {
-                    if !regex::Regex::new(re).is_ok_and(|r| r.is_match(&current)) {
-                        errors = vec!["Formato inválido".into()];
-                    }
-                }
+            if def.get("checks").is_none()
+                && !current.is_empty()
+                && let Some(re) = def.get("validationRegexp").and_then(Value::as_str)
+                && !regex::Regex::new(re).is_ok_and(|r| r.is_match(&current))
+            {
+                errors = vec!["Formato inválido".into()];
             }
             let (with_date, with_time) = (
                 dyn_bool(def.get("enableDate"), &ctx),
@@ -895,10 +891,10 @@ fn build(
                     if let Some(p) = &p2 {
                         s.a2.write(&s2, p, json!(next));
                     }
-                    if d.phase == rune::Phase::Up {
-                        if let Some((name, _)) = &act2 {
-                            s.a2.fire(&s2, &this2, name, json!({"value": next}));
-                        }
+                    if d.phase == rune::Phase::Up
+                        && let Some((name, _)) = &act2
+                    {
+                        s.a2.fire(&s2, &this2, name, json!({"value": next}));
                     }
                 });
             row()

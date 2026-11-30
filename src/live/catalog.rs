@@ -1,6 +1,6 @@
 //! Model selection is saved by the gateway in the canonical HiveDB catalog.
 use crate::settings::api::{self, Conn};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::sync::mpsc::{self, Receiver};
 
 #[derive(Default)]

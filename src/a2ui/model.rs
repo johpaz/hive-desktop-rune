@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use regex::Regex;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 // ───────────────────────────── almacén ─────────────────────────────
 
@@ -90,15 +90,15 @@ fn normalize(def: &Value) -> Option<(String, Value)> {
     let obj = def.as_object()?;
     let id = obj.get("id")?.as_str()?.to_string();
     let mut out = obj.clone();
-    if let Some(Value::Object(inner)) = obj.get("component") {
-        if let Some((kind, props)) = inner.iter().next() {
-            if let Value::Object(p) = props {
-                for (k, v) in p {
-                    out.insert(k.clone(), v.clone());
-                }
+    if let Some(Value::Object(inner)) = obj.get("component")
+        && let Some((kind, props)) = inner.iter().next()
+    {
+        if let Value::Object(p) = props {
+            for (k, v) in p {
+                out.insert(k.clone(), v.clone());
             }
-            out.insert("component".into(), Value::String(kind.clone()));
         }
+        out.insert("component".into(), Value::String(kind.clone()));
     }
     Some((id, Value::Object(out)))
 }
@@ -289,11 +289,11 @@ pub fn set_path(root: &mut Value, path: &str, value: Option<Value>) {
     let (last, mid) = segs.split_last().expect("al menos un segmento");
     let mut cur = root;
     for seg in mid {
-        if let Ok(i) = seg.parse::<usize>() {
-            if cur.as_array().is_some_and(|a| i < a.len()) {
-                cur = &mut cur[i];
-                continue;
-            }
+        if let Ok(i) = seg.parse::<usize>()
+            && cur.as_array().is_some_and(|a| i < a.len())
+        {
+            cur = &mut cur[i];
+            continue;
         }
         if !cur.is_object() {
             *cur = json!({});
@@ -437,11 +437,7 @@ pub fn dyn_number(v: Option<&Value>, ctx: &Ctx) -> f64 {
         Some(x) if is_call(x) => n(execute_call(x, ctx)),
         Some(x) => {
             let f = js_number(x);
-            if f.is_nan() {
-                0.0
-            } else {
-                f
-            }
+            if f.is_nan() { 0.0 } else { f }
         }
     }
 }

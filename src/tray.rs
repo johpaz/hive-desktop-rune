@@ -139,7 +139,12 @@ mod tests {
             "org.freedesktop.DBus 1 dbus-broker\norg.kde.StatusNotifierWatcher 842 gnome-shell\n";
         assert!(has_watcher(kde));
         assert!(has_watcher("org.freedesktop.StatusNotifierWatcher 1 x"));
-        assert!(!has_watcher("org.freedesktop.DBus 1 dbus-broker\n:1.5 99 foo\norg.kde.StatusNotifierItem-1-1 5 y"), "un ítem no es un anfitrión");
+        assert!(
+            !has_watcher(
+                "org.freedesktop.DBus 1 dbus-broker\n:1.5 99 foo\norg.kde.StatusNotifierItem-1-1 5 y"
+            ),
+            "un ítem no es un anfitrión"
+        );
         assert!(!has_watcher(""));
     }
 

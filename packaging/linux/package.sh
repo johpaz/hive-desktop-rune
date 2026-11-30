@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
 # Empaqueta la app para Linux: un .deb y un tar.gz portátil. Uso: packaging/linux/package.sh [carpeta-salida]
-# Necesita: cargo, dpkg-deb y el sidecar hive-gateway-rust (HIVE_GATEWAY_BIN o el del SDK Rust vecino).
+# Necesita: cargo, dpkg-deb y el sidecar hive-gateway-rust (HIVE_GATEWAY_BIN o el de crates.io, versión de GATEWAY_VERSION).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 OUT="${1:-dist}"
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 ARCH_DEB="$(dpkg --print-architecture)"
-if [ -z "${HIVE_GATEWAY_BIN:-}" ]; then
-  cargo build --manifest-path ../hiveSDK-Rust/Cargo.toml --release -p hive-gateway-rust
-fi
-GATEWAY="${HIVE_GATEWAY_BIN:-../hiveSDK-Rust/target/release/hive-gateway-rust}"
+GATEWAY="${HIVE_GATEWAY_BIN:-$(scripts/fetch-gateway.sh)}"
 [ -f "$GATEWAY" ] || { echo "No encuentro el sidecar: $GATEWAY (define HIVE_GATEWAY_BIN)" >&2; exit 1; }
 
 cargo build --release --bin hive-desktop-rune

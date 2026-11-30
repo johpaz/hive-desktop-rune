@@ -6,8 +6,8 @@
 use std::{
     collections::HashMap,
     sync::{
-        atomic::{AtomicBool, Ordering},
         Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
     },
     thread,
 };
@@ -17,7 +17,7 @@ use symphonia::core::{
     io::MediaSourceStream, meta::MetadataOptions, probe::Hint,
 };
 
-use super::images::{fetch, Origin};
+use super::images::{Origin, fetch};
 
 pub const MAX_BYTES: u64 = 20 * 1024 * 1024;
 pub const MAX_SECONDS: u32 = 120;

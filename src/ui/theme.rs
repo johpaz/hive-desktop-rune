@@ -47,11 +47,7 @@ pub fn set_light(light: bool) {
 }
 
 fn pick(dark: Color, light: Color) -> Color {
-    if is_light() {
-        light
-    } else {
-        dark
-    }
+    if is_light() { light } else { dark }
 }
 
 /// Los tokens de `rune::tok` (los que usan Ajustes, A2UI y Reuniones) siguen al tema activo.
@@ -194,7 +190,7 @@ pub fn save() {
 
 /// Paleta de HiveLive (`voice.css`): grafito y oro, con el cian de Hive.
 pub mod vx {
-    use rune::{color::oklcha, Color};
+    use rune::{Color, color::oklcha};
     pub fn honey() -> Color {
         oklcha(0.82, 0.15, 78.0, 1.0)
     }
@@ -288,11 +284,7 @@ mod tests {
         let lum = |c: Color| c.luminance();
         let ratio = |a: Color, b: Color| {
             let (x, y) = (lum(a) + 0.05, lum(b) + 0.05);
-            if x > y {
-                x / y
-            } else {
-                y / x
-            }
+            if x > y { x / y } else { y / x }
         };
         for (name, text, bg) in [
             ("texto sobre fondo", foreground(), background()),

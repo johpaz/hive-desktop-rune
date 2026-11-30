@@ -2,14 +2,14 @@
 //! hilos y dejan su resultado en `data`; `sync` lo copia a lo que pinta la vista (igual que Ajustes).
 
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
     Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
 };
 use std::time::{Duration, Instant};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use crate::settings::api::{request, ApiError, Conn};
+use crate::settings::api::{ApiError, Conn, request};
 
 /// Cada cuánto se vuelven a leer las métricas mientras se mira el Dashboard (la web lo hace cada 5 s).
 pub const REFRESH: Duration = Duration::from_secs(5);
@@ -842,10 +842,12 @@ mod tests {
             (v.current.as_str(), v.installation.as_str()),
             ("1.1.4", "binary")
         );
-        assert!(!parse_version(
-            &json!({"current": "1.1.4", "latest": "1.2.0", "status": "update-available"})
-        )
-        .up_to_date());
+        assert!(
+            !parse_version(
+                &json!({"current": "1.1.4", "latest": "1.2.0", "status": "update-available"})
+            )
+            .up_to_date()
+        );
     }
 
     #[test]
@@ -1101,10 +1103,12 @@ mod tests {
                 .is_none(),
             "GET no lleva cuerpo"
         );
-        assert!(http_payload("HEAD", "https://a.b", &[], &[], "{}")
-            .unwrap()
-            .get("body")
-            .is_none());
+        assert!(
+            http_payload("HEAD", "https://a.b", &[], &[], "{}")
+                .unwrap()
+                .get("body")
+                .is_none()
+        );
         assert_eq!(
             http_payload("GET", "  ", &[], &[], ""),
             Err("Escribe la URL")
