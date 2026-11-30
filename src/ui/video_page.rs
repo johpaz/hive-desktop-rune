@@ -250,6 +250,8 @@ pub struct VideoUi {
     pub created: Arc<Mutex<Option<String>>>,
     /// Lo que la IA propuso ("improve" o "script") y todavía no se pasó a los campos.
     pub ai: Arc<Mutex<Option<(String, Value)>>>,
+    /// Archivo elegido en el diálogo del sistema: a qué campo va (`face` o `clone`) y su ruta.
+    pub picked: Arc<Mutex<Option<(String, String)>>>,
     /// El guion que acompaña a las escenas (lo escribe la IA; se guarda con el reel).
     pub script: String,
 }
@@ -279,9 +281,20 @@ impl Default for VideoUi {
             loaded_for: None,
             created: Default::default(),
             ai: Default::default(),
+            picked: Default::default(),
             script: String::new(),
         }
     }
+}
+
+/// Abre el selector de archivos del sistema en otro hilo; la ruta elegida llega por `picked` y se vuelca en el campo `target`.
+fn pick_into(s: &mut State, target: &'static str) {
+    let slot = s.video_ui.picked.clone();
+    std::thread::spawn(move || {
+        if let Ok(Some(path)) = crate::files::pick() {
+            *slot.lock().unwrap() = Some((target.to_string(), path.to_string_lossy().into_owned()));
+        }
+    });
 }
 
 impl VideoUi {
@@ -289,6 +302,13 @@ impl VideoUi {
     pub fn sync_with(&mut self, project: Option<&Value>) {
         if let Some(id) = self.created.lock().unwrap().take() {
             self.selected = Some(id);
+        }
+        if let Some((target, path)) = self.picked.lock().unwrap().take() {
+            if target == "face" {
+                self.face_path = TextEdit::new(&path);
+            } else {
+                self.clone_path = TextEdit::new(&path);
+            }
         }
         let Some(p) = project else { return };
         if let Some((kind, v)) = self.ai.lock().unwrap().take() {
@@ -1228,6 +1248,12 @@ fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
                         "/home/…/foto.jpg",
                         |s| &mut s.video_ui.face_path,
                     ))
+                    .child(row().child(button(
+                        "Elegir foto…",
+                        format!("{key}/pickface"),
+                        th::blue(),
+                        |s: &mut State| pick_into(s, "face"),
+                    )))
                     .child(toggle(
                         format!("{key}/consent"),
                         "El rostro es mío o tengo permiso: sí",
@@ -1635,6 +1661,7 @@ fn voice_panel(s: &State, id: &str, p: &Value) -> El {
             .child(label("CLONAR MI VOZ (ruta de una muestra de 1 a 5 minutos, MP3, WAV o M4A)"))
             .child(field(&u.clone_name, format!("video/{id}/clone/name"), "Nombre de la voz", |s| &mut s.video_ui.clone_name))
             .child(field(&u.clone_path, format!("video/{id}/clone/path"), "/home/…/muestra.mp3", |s| &mut s.video_ui.clone_path))
+            .child(row().child(button("Elegir muestra…", format!("video/{id}/clone/pick"), th::blue(), |s: &mut State| pick_into(s, "clone"))))
             .child(toggle(
                 format!("video/{id}/clone/consent"),
                 "La voz es mía o tengo permiso: sí",

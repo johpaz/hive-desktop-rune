@@ -7556,6 +7556,16 @@ mod ui_tests {
         let body = rt.state.video_ui.save_body();
         assert_eq!(body["scenes"][0]["character_ids"], json!(["c1"]));
         assert_eq!(body["characters"][0]["id"], "c1");
+        // El selector del sistema ofrece elegir la foto; lo elegido llega al campo de la ruta.
+        assert!(
+            rt.find("video/r1/char/0/pickface").is_some(),
+            "se puede elegir la foto con el selector"
+        );
+        rt.update_if(|s: &mut State, _| {
+            *s.video_ui.picked.lock().unwrap() = Some(("face".into(), "/tmp/elegida.jpg".into()));
+            true
+        });
+        settle_video(&mut rt, |s| s.video_ui.face_path.text == "/tmp/elegida.jpg");
         // Subir el rostro manda la foto en base64 y el consentimiento.
         rt.update_if(|s: &mut State, _| {
             s.video_ui.face_path = rune::TextEdit::new(photo.to_string_lossy().as_ref());
