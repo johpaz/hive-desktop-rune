@@ -1032,7 +1032,8 @@ fn channels(s: &State) -> El {
 fn channel_card(s: &State, ch: &super::api::Channel) -> El {
     let id = ch.id.clone();
     let active = ch.enabled && ch.active;
-    let connected = ch.status == "connected";
+    // Un canal por webhook no se conecta a nada: «listening» es su estado sano.
+    let connected = matches!(ch.status.as_str(), "connected" | "listening");
     let configured = ch.is_configured || connected;
     let name = if ch.kind.is_empty() {
         ch.id.clone()
@@ -1114,12 +1115,11 @@ fn channel_card(s: &State, ch: &super::api::Channel) -> El {
     c
 }
 
-/// La configuración de un canal: activarlo, su token de bot y, en WhatsApp, vincular con QR.
+/// La configuración de un canal: activarlo, los datos que pide su tipo y, en WhatsApp por QR, vincular con QR.
 fn channel_config(s: &State, ch: &super::api::Channel) -> El {
     let accent = th::amber();
     let id = ch.id.clone();
     let active = ch.enabled && ch.active;
-    let tid = id.clone();
     let toggle_id = id.clone();
     let mut c = col()
         .w_full()
@@ -1152,34 +1152,69 @@ fn channel_config(s: &State, ch: &super::api::Channel) -> El {
                     },
                 )),
         );
-    if matches!(ch.kind.as_str(), "telegram" | "discord" | "slack") {
-        let (edit_id, save_id) = (tid.clone(), tid.clone());
-        let temp = TextEdit::new("").secure();
-        let edit = s.settings.channel_tokens.get(&tid).unwrap_or(&temp);
+    if let Some(reason) = &ch.error {
+        c = c.child(
+            text(reason.clone())
+                .font(type_::LABEL)
+                .color(th::red())
+                .wrap(),
+        );
+    }
+    let fields = super::channel_fields(&ch.kind);
+    for f in fields {
+        let temp = super::blank(f.secret);
+        let edit = s
+            .settings
+            .channel_fields
+            .get(&id)
+            .and_then(|all| all.get(f.key))
+            .unwrap_or(&temp);
+        let (pick_id, pick_key, secret) = (id.clone(), f.key, f.secret);
+        c = c.child(field(
+            edit,
+            format!("chan/{id}/field/{}", f.key),
+            f.hint,
+            move |s: &mut State| {
+                s.settings
+                    .channel_fields
+                    .entry(pick_id.clone())
+                    .or_default()
+                    .entry(pick_key)
+                    .or_insert_with(|| super::blank(secret))
+            },
+        ));
+    }
+    if !fields.is_empty() {
+        let save_id = id.clone();
         c = c
-            .child(field(
-                edit,
-                format!("chan/{tid}/token"),
-                "Nuevo token del bot",
-                move |s: &mut State| {
-                    s.settings
-                        .channel_tokens
-                        .entry(edit_id.clone())
-                        .or_insert_with(|| TextEdit::new("").secure())
-                },
-            ))
+            .child(
+                text("El gateway guarda estos datos como secreto y los reemplaza: escribe todos los campos.")
+                    .font(type_::LABEL)
+                    .color(th::muted_foreground())
+                    .wrap(),
+            )
             .child(button(
-                "Guardar token",
-                format!("chan/{tid}/token-save"),
+                "Guardar y reconectar",
+                format!("chan/{id}/save"),
                 accent.alpha(0.5),
                 move |s: &mut State| {
-                    s.settings.dispatch(Action::SetChannelToken {
+                    s.settings.dispatch(Action::SaveChannelConfig {
                         id: save_id.clone(),
                     })
                 },
             ));
     }
     if ch.kind == "whatsapp" {
+        c = c.child(
+            text(format!(
+                "Expón https://<tu-dominio>/webhook/whatsapp/{id} en Meta con el verify token."
+            ))
+            .font(type_::LABEL)
+            .color(th::muted_foreground())
+            .wrap(),
+        );
+    }
+    if ch.kind == "whatsapp_qr" {
         let wa = s
             .settings
             .shown
@@ -1209,7 +1244,15 @@ fn channel_config(s: &State, ch: &super::api::Channel) -> El {
                     .child(text("En el teléfono: WhatsApp → Dispositivos vinculados → Vincular un dispositivo. El código se renueva solo.").font(type_::LABEL).color(dim).wrap()),
                 ("starting", _) => c.child(text("Generando el código QR…").font(type_::LABEL).color(dim)),
                 ("connected", _) => c.child(text("WhatsApp vinculado").font(type_::LABEL).color(th::green())),
-                ("error", _) => c.child(text("No se pudo vincular. Inténtalo de nuevo.").font(type_::LABEL).color(dim)),
+                ("error", _) => c.child(
+                    text(match &w.reason {
+                        Some(reason) => format!("No se pudo vincular: {reason}"),
+                        None => "No se pudo vincular. Inténtalo de nuevo.".to_string(),
+                    })
+                    .font(type_::LABEL)
+                    .color(dim)
+                    .wrap(),
+                ),
                 ("timeout", _) => c.child(text("El código caducó sin escanearse. Vuelve a pedirlo.").font(type_::LABEL).color(dim)),
                 _ => c,
             };
@@ -1218,29 +1261,24 @@ fn channel_config(s: &State, ch: &super::api::Channel) -> El {
     c
 }
 
-/// Formulario «Nuevo canal»: tipo, token del bot y el segundo dato que pide cada tipo.
+/// Formulario «Nuevo canal»: el tipo y los datos que pide ese tipo.
 fn add_channel(s: &State) -> El {
     let accent = th::amber();
     let chosen = s.settings.add_kind.as_deref();
     let mut kinds = row().gap(6.0).flex_wrap();
-    for k in ["telegram", "discord", "slack", "whatsapp"] {
+    for (kind, label) in super::CHANNEL_KINDS {
         kinds = kinds.child(pill(
-            k.to_string(),
-            format!("chan/add/{k}"),
-            chosen == Some(k),
+            label.to_string(),
+            format!("chan/add/{kind}"),
+            chosen == Some(kind),
             move |s: &mut State| {
-                s.settings.add_kind = if s.settings.add_kind.as_deref() == Some(k) {
+                s.settings.add_kind = if s.settings.add_kind.as_deref() == Some(kind) {
                     None
                 } else {
-                    Some(k.to_string())
+                    Some(kind.to_string())
                 };
-                // Token y signing secret son secretos; el Application ID de Discord no.
-                s.settings.add_token = TextEdit::new("").secure();
-                s.settings.add_extra = if k == "slack" {
-                    TextEdit::new("").secure()
-                } else {
-                    TextEdit::new("")
-                };
+                // Lo escrito era de otro tipo (y puede ser un secreto): no se queda en el formulario.
+                s.settings.add_fields.clear();
             },
         ));
     }
@@ -1251,32 +1289,21 @@ fn add_channel(s: &State) -> El {
         .child(text("NUEVO CANAL").font(mono(10.5, 2.0)).color(th::blue()))
         .child(kinds);
     if let Some(kind) = chosen {
-        if kind != "whatsapp" {
+        for f in super::channel_fields(kind) {
+            let temp = super::blank(f.secret);
+            let edit = s.settings.add_fields.get(f.key).unwrap_or(&temp);
+            let (pick_key, secret) = (f.key, f.secret);
             c = c.child(field(
-                &s.settings.add_token,
-                "chan/add/token".into(),
-                "Token del bot",
-                |s: &mut State| &mut s.settings.add_token,
+                edit,
+                format!("chan/add/field/{}", f.key),
+                f.hint,
+                move |s: &mut State| {
+                    s.settings
+                        .add_fields
+                        .entry(pick_key)
+                        .or_insert_with(|| super::blank(secret))
+                },
             ));
-        }
-        match kind {
-            "discord" => {
-                c = c.child(field(
-                    &s.settings.add_extra,
-                    "chan/add/extra".into(),
-                    "Application ID",
-                    |s: &mut State| &mut s.settings.add_extra,
-                ))
-            }
-            "slack" => {
-                c = c.child(field(
-                    &s.settings.add_extra,
-                    "chan/add/extra".into(),
-                    "Signing secret",
-                    |s: &mut State| &mut s.settings.add_extra,
-                ))
-            }
-            _ => {}
         }
         c = c.child(button(
             "Crear canal",

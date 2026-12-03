@@ -287,6 +287,9 @@ pub struct Channel {
     pub status: String,
     #[serde(default)]
     pub is_configured: bool,
+    /// Por qué el canal no arranca, tal como lo dice su adaptador (nunca un secreto).
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 /// Herramienta del agente. `active` y `enabled` llegan como booleano o como 0/1.
@@ -551,14 +554,20 @@ pub fn create_channel(conn: &Conn, kind: &str, config: Value) -> Result<(), ApiE
     .map(drop)
 }
 
-/// Estado de conexión de un canal; para WhatsApp trae el texto del QR mientras espera el escaneo.
+/// Estado de conexión de un canal; para WhatsApp por QR trae el texto del QR mientras espera el escaneo.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelStatus {
     #[serde(default, deserialize_with = "text_or_empty")]
     pub status: String,
+    /// El texto del QR (`qr` en el gateway Rust, `qrCode` en la web).
+    #[serde(default, alias = "qrCode")]
+    pub qr: Option<String>,
     #[serde(default)]
-    pub qr_code: Option<String>,
+    pub error: Option<String>,
+    /// La ruta del webhook que hay que exponer, en los canales que reciben por webhook.
+    #[serde(default)]
+    pub webhook: Option<String>,
 }
 
 pub fn channel_status(conn: &Conn, kind: &str, id: &str) -> Result<ChannelStatus, ApiError> {
@@ -571,7 +580,7 @@ pub fn channel_status(conn: &Conn, kind: &str, id: &str) -> Result<ChannelStatus
     serde_json::from_value(v).map_err(|e| ApiError::Net(e.to_string()))
 }
 
-/// Reconecta el canal sin cambiar su configuración (en WhatsApp genera un QR nuevo).
+/// Reconecta el canal sin cambiar su configuración (en WhatsApp por QR genera un QR nuevo).
 pub fn reconnect_channel(conn: &Conn, id: &str) -> Result<(), ApiError> {
     request(
         conn,
@@ -582,13 +591,14 @@ pub fn reconnect_channel(conn: &Conn, id: &str) -> Result<(), ApiError> {
     .map(drop)
 }
 
-/// Cambia el token del bot y reconecta el canal (lo mismo que hace la web con «Cambiar token»).
-pub fn set_channel_token(conn: &Conn, id: &str, token: &str) -> Result<(), ApiError> {
+/// Guarda la configuración completa del canal y lo reconecta. El gateway la guarda como secreto y
+/// solo arranca el canal si está completa (token y lista de permitidos).
+pub fn save_channel_config(conn: &Conn, id: &str, config: Value) -> Result<(), ApiError> {
     request(
         conn,
         "POST",
         &format!("/api/channels/{}/reconnect", urlenc(id)),
-        Some(json!({"config": {"botToken": token.trim()}})),
+        Some(json!({"config": config})),
     )
     .map(drop)
 }
@@ -780,7 +790,12 @@ mod tests {
         update_agent(&c, "a1", json!({"name": "Pepe", "tone": "formal"})).unwrap();
         toggle_channel(&c, "telegram", true).unwrap();
         toggle_model(&c, "openai/gpt 4", true).unwrap();
-        set_channel_token(&c, "telegram", " 123:abc-token ").unwrap();
+        save_channel_config(
+            &c,
+            "telegram",
+            json!({"bot_token": "123:abc-token", "allowed_chat_ids": [42]}),
+        )
+        .unwrap();
         verify_key(&c, "openai", " sk-x ").unwrap();
         let seen = server.join().unwrap();
         let shape: Vec<(String, String, Value)> = seen
@@ -842,9 +857,9 @@ mod tests {
             (
                 "POST".into(),
                 "/api/channels/telegram/reconnect".into(),
-                json!({"config": {"botToken": "123:abc-token"}})
+                json!({"config": {"bot_token": "123:abc-token", "allowed_chat_ids": [42]}})
             ),
-            "el token se recorta"
+            "la configuración va tal cual, con los nombres que pide el gateway"
         );
         assert_eq!(
             shape[7],

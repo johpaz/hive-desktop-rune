@@ -63,6 +63,189 @@ pub struct WhatsApp {
     /// `starting`, `qr`, `connected`, `error` o `timeout`.
     pub status: String,
     pub qr: Option<String>,
+    /// Por qué no se pudo vincular (lo que dice el gateway; nunca un secreto).
+    pub reason: Option<String>,
+}
+
+/// Un campo vacío; los secretos se escriben ocultos.
+pub fn blank(secret: bool) -> TextEdit {
+    let edit = TextEdit::new("");
+    if secret { edit.secure() } else { edit }
+}
+
+/// Un dato que pide un canal para arrancar, con el nombre exacto con que el gateway lo guarda.
+pub struct ChannelField {
+    pub key: &'static str,
+    pub hint: &'static str,
+    pub secret: bool,
+    pub shape: Shape,
+}
+
+/// Cómo se manda lo escrito en un campo.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Shape {
+    /// Tal cual, sin espacios alrededor.
+    Text,
+    /// Una lista de textos separada por comas (ids de canal de Discord o Slack).
+    Ids,
+    /// Una lista de enteros separada por comas (ids de chat de Telegram).
+    Numbers,
+    /// Una lista de teléfonos separada por comas, normalizados a dígitos con `+`.
+    Phones,
+}
+
+const TELEGRAM: &[ChannelField] = &[
+    ChannelField {
+        key: "bot_token",
+        hint: "Token del bot (de @BotFather)",
+        secret: true,
+        shape: Shape::Text,
+    },
+    ChannelField {
+        key: "allowed_chat_ids",
+        hint: "Chats permitidos (ids separados por comas)",
+        secret: false,
+        shape: Shape::Numbers,
+    },
+];
+const DISCORD: &[ChannelField] = &[
+    ChannelField {
+        key: "bot_token",
+        hint: "Token del bot",
+        secret: true,
+        shape: Shape::Text,
+    },
+    ChannelField {
+        key: "allowed_channel_ids",
+        hint: "Canales permitidos (ids separados por comas)",
+        secret: false,
+        shape: Shape::Ids,
+    },
+];
+const SLACK: &[ChannelField] = &[
+    ChannelField {
+        key: "bot_token",
+        hint: "Token del bot (xoxb-…)",
+        secret: true,
+        shape: Shape::Text,
+    },
+    ChannelField {
+        key: "app_token",
+        hint: "Token de la app (xapp-…)",
+        secret: true,
+        shape: Shape::Text,
+    },
+    ChannelField {
+        key: "allowed_channel_ids",
+        hint: "Canales permitidos (C0123, D0123…)",
+        secret: false,
+        shape: Shape::Ids,
+    },
+];
+const WHATSAPP: &[ChannelField] = &[
+    ChannelField {
+        key: "access_token",
+        hint: "Access token de Meta",
+        secret: true,
+        shape: Shape::Text,
+    },
+    ChannelField {
+        key: "phone_number_id",
+        hint: "Phone number id",
+        secret: false,
+        shape: Shape::Text,
+    },
+    ChannelField {
+        key: "app_secret",
+        hint: "App secret (firma del webhook)",
+        secret: true,
+        shape: Shape::Text,
+    },
+    ChannelField {
+        key: "verify_token",
+        hint: "Verify token",
+        secret: true,
+        shape: Shape::Text,
+    },
+    ChannelField {
+        key: "allowed_numbers",
+        hint: "Números permitidos (+57 300…)",
+        secret: false,
+        shape: Shape::Phones,
+    },
+];
+const WHATSAPP_QR: &[ChannelField] = &[ChannelField {
+    key: "allowed_numbers",
+    hint: "Números permitidos (+57 300…)",
+    secret: false,
+    shape: Shape::Phones,
+}];
+
+/// Los datos que pide cada tipo de canal: el token y la lista de permitidos, sin la cual el
+/// gateway no arranca el canal. Vacío para un tipo que no se configura (el chat web).
+pub fn channel_fields(kind: &str) -> &'static [ChannelField] {
+    match kind {
+        "telegram" => TELEGRAM,
+        "discord" => DISCORD,
+        "slack" => SLACK,
+        "whatsapp" => WHATSAPP,
+        "whatsapp_qr" => WHATSAPP_QR,
+        _ => &[],
+    }
+}
+
+/// Los tipos que se pueden añadir.
+pub const CHANNEL_KINDS: [(&str, &str); 5] = [
+    ("telegram", "Telegram"),
+    ("discord", "Discord"),
+    ("slack", "Slack"),
+    ("whatsapp", "WhatsApp Cloud"),
+    ("whatsapp_qr", "WhatsApp QR"),
+];
+
+fn list(text: &str) -> Vec<&str> {
+    text.split([',', ';', '\n'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// El `config` de un canal a partir de lo escrito en sus campos; el error es lo que se le dice a la
+/// persona. Se pide todo porque el gateway guarda la configuración completa y la reemplaza.
+pub fn channel_config(
+    fields: &HashMap<&'static str, TextEdit>,
+    kind: &str,
+) -> Result<serde_json::Value, &'static str> {
+    let mut config = json!({});
+    for f in channel_fields(kind) {
+        let text = fields.get(f.key).map(|e| e.text.trim()).unwrap_or("");
+        if text.is_empty() {
+            return Err("Completa todos los datos del canal (el token y la lista de permitidos)");
+        }
+        match f.shape {
+            Shape::Text => config[f.key] = json!(text),
+            Shape::Ids => config[f.key] = json!(list(text)),
+            Shape::Numbers => {
+                let ids: Result<Vec<i64>, _> = list(text).iter().map(|s| s.parse()).collect();
+                match ids {
+                    Ok(ids) => config[f.key] = json!(ids),
+                    Err(_) => {
+                        return Err(
+                            "Los chats permitidos de Telegram son ids numéricos, separados por comas",
+                        );
+                    }
+                }
+            }
+            Shape::Phones => {
+                let numbers: Vec<String> = list(text)
+                    .iter()
+                    .map(|s| format!("+{}", s.chars().filter(char::is_ascii_digit).collect::<String>()))
+                    .collect();
+                config[f.key] = json!(numbers);
+            }
+        }
+    }
+    Ok(config)
 }
 
 /// QR → RGBA8: módulos de 6 px y margen de 4 módulos, negro sobre blanco para que lo lea cualquier teléfono.
@@ -129,7 +312,8 @@ pub enum Action {
         id: String,
     },
     CreateChannel,
-    SetChannelToken {
+    /// Guarda la configuración completa del canal y lo reconecta.
+    SaveChannelConfig {
         id: String,
     },
     /// Guarda el formulario completo del panel de Agentes (nombre, descripción, prompt, tono, iteraciones, activo).
@@ -276,12 +460,12 @@ pub struct Settings {
     /// Categoría elegida en las galerías de herramientas y de skills.
     pub tool_cat: Option<String>,
     pub skill_cat: Option<String>,
-    /// Campo del token del bot por canal (siempre secreto).
-    pub channel_tokens: HashMap<String, TextEdit>,
-    /// Formulario «Añadir canal»: tipo elegido y sus campos (token y, según el tipo, `applicationId` o `signingSecret`).
+    /// Campos de configuración de cada canal (los secretos se borran al enviarlos).
+    pub channel_fields: HashMap<String, HashMap<&'static str, TextEdit>>,
+    /// Campos del formulario «Añadir canal».
+    pub add_fields: HashMap<&'static str, TextEdit>,
+    /// Tipo elegido en el formulario «Añadir canal».
     pub add_kind: Option<String>,
-    pub add_token: TextEdit,
-    pub add_extra: TextEdit,
     /// Imagen del QR de WhatsApp y el texto con que se dibujó.
     pub qr_pixels: rune::Pixels,
     qr_drawn: Option<String>,
@@ -338,9 +522,17 @@ impl Settings {
         d.error = None;
     }
 
-    /// Reconecta WhatsApp y consulta su estado hasta que se vincule, falle o pasen ~3 min.
+    /// Reconecta un canal de WhatsApp por QR y consulta su estado hasta que se vincule, falle o
+    /// pasen ~3 min. El tipo del canal es el que dice la lista (`whatsapp_qr`).
     fn link_whatsapp(&mut self, conn: Conn, id: String) {
         let data = self.data.clone();
+        let kind = self
+            .shown
+            .channels
+            .iter()
+            .find(|c| c.id == id)
+            .map(|c| c.kind.clone())
+            .unwrap_or_else(|| "whatsapp_qr".to_string());
         let pause = std::time::Duration::from_millis(self.whatsapp_poll_ms.unwrap_or(2000));
         {
             let mut d = data.lock().unwrap();
@@ -354,14 +546,16 @@ impl Settings {
                 channel: id.clone(),
                 status: "starting".into(),
                 qr: None,
+                reason: None,
             });
         }
         thread::spawn(move || {
-            let set = |status: &str, qr: Option<String>| {
+            let set = |status: &str, qr: Option<String>, reason: Option<String>| {
                 data.lock().unwrap().whatsapp = Some(WhatsApp {
                     channel: id.clone(),
                     status: status.into(),
                     qr,
+                    reason,
                 });
             };
             if let Err(e) = api::reconnect_channel(&conn, &id) {
@@ -373,28 +567,28 @@ impl Settings {
             }
             for _ in 0..90 {
                 thread::sleep(pause);
-                match api::channel_status(&conn, "whatsapp", &id) {
-                    Ok(st) => match (st.status.as_str(), st.qr_code) {
-                        ("qr", Some(code)) => set("qr", Some(code)),
+                match api::channel_status(&conn, &kind, &id) {
+                    Ok(st) => match (st.status.as_str(), st.qr) {
+                        ("qr", Some(code)) => set("qr", Some(code), None),
                         ("connected", _) => {
-                            set("connected", None);
+                            set("connected", None, None);
                             if let Ok((p, a, c)) = load(&conn) {
                                 let mut d = data.lock().unwrap();
                                 (d.providers, d.agents, d.channels) = (p, a, c);
                             }
                             return;
                         }
-                        ("error", _) => return set("error", None),
-                        _ => {} // starting o disconnected: Baileys renueva el QR solo
+                        ("error", _) => return set("error", None, st.error),
+                        _ => {} // starting o disconnected: el QR se renueva solo
                     },
                     Err(ApiError::Unauthorized) => {
                         data.lock().unwrap().unauthorized = true;
-                        return set("error", None);
+                        return set("error", None, None);
                     }
                     Err(_) => {} // fallo de red puntual: se sigue consultando
                 }
             }
-            set("timeout", None);
+            set("timeout", None, None);
         });
     }
 
@@ -443,33 +637,37 @@ impl Settings {
                 let Some(kind) = self.add_kind.clone() else {
                     return self.note("Elige primero el tipo de canal");
                 };
-                let (token, extra) = (
-                    self.add_token.text.trim().to_string(),
-                    self.add_extra.text.trim().to_string(),
-                );
-                let config = match kind.as_str() {
-                    "whatsapp" => json!({}),
-                    "telegram" if token.len() > 10 => json!({"botToken": token}),
-                    "discord" if token.len() > 10 && !extra.is_empty() => json!({"botToken": token, "applicationId": extra}),
-                    "slack" if token.len() > 10 && extra.len() > 10 => json!({"botToken": token, "signingSecret": extra}),
-                    _ => return self.note("Completa los datos del canal (token del bot y, en Discord y Slack, el segundo campo)"),
-                };
-                patch = Some(config);
-                self.add_token.clear(); // los secretos no se quedan en pantalla
-                self.add_extra.clear();
+                match channel_config(&self.add_fields, &kind) {
+                    Ok(config) => patch = Some(config),
+                    Err(e) => return self.note(e),
+                }
+                // Los secretos no se quedan en pantalla y el formulario se cierra.
+                for f in channel_fields(&kind).iter().filter(|f| f.secret) {
+                    if let Some(e) = self.add_fields.get_mut(f.key) {
+                        e.clear();
+                    }
+                }
                 self.add_kind = None;
             }
-            Action::SetChannelToken { id } => {
-                key = self
-                    .channel_tokens
-                    .get(id)
-                    .map(|e| e.text.trim().to_string())
+            Action::SaveChannelConfig { id } => {
+                let kind = self
+                    .shown
+                    .channels
+                    .iter()
+                    .find(|c| c.id == *id)
+                    .map(|c| c.kind.clone())
                     .unwrap_or_default();
-                if key.len() <= 10 {
-                    return self.note("Escribe el token completo del bot primero");
+                let empty = HashMap::new();
+                match channel_config(self.channel_fields.get(id).unwrap_or(&empty), &kind) {
+                    Ok(config) => patch = Some(config),
+                    Err(e) => return self.note(e),
                 }
-                if let Some(e) = self.channel_tokens.get_mut(id) {
-                    e.clear(); // el token no se queda en pantalla
+                if let Some(fields) = self.channel_fields.get_mut(id) {
+                    for f in channel_fields(&kind).iter().filter(|f| f.secret) {
+                        if let Some(e) = fields.get_mut(f.key) {
+                            e.clear(); // los secretos no se quedan en pantalla
+                        }
+                    }
                 }
             }
             Action::CreateAgent => {
@@ -611,8 +809,10 @@ impl Settings {
                 Action::VerifyKey { id } => {
                     api::verify_key(&conn, id, &key).map(|_| "La clave es válida")
                 }
-                Action::SetChannelToken { id } => api::set_channel_token(&conn, id, &key)
-                    .map(|_| "Token guardado; el canal se está reconectando"),
+                Action::SaveChannelConfig { id } => {
+                    api::save_channel_config(&conn, id, patch.clone().unwrap_or_default())
+                        .map(|_| "Configuración guardada; el canal se está reconectando")
+                }
                 Action::LinkWhatsApp { .. } => Ok(""),
                 Action::CreateChannel => {
                     let kind = kind_for_create.clone().unwrap_or_default();
@@ -753,6 +953,77 @@ mod tests {
     #[test]
     fn an_oversized_code_is_an_error_not_a_panic() {
         assert!(super::qr_rgba(&"x".repeat(9000)).is_err());
+    }
+
+    #[test]
+    fn every_channel_kind_sends_the_names_and_lists_the_gateway_reads() {
+        let fields = |pairs: &[(&'static str, &str)]| -> HashMap<&'static str, TextEdit> {
+            pairs.iter().map(|(k, v)| (*k, TextEdit::new(*v))).collect()
+        };
+        assert_eq!(
+            channel_config(
+                &fields(&[("bot_token", "1:abc"), ("allowed_chat_ids", " 42, -100 ")]),
+                "telegram"
+            )
+            .unwrap(),
+            json!({"bot_token": "1:abc", "allowed_chat_ids": [42, -100]})
+        );
+        assert_eq!(
+            channel_config(
+                &fields(&[
+                    ("bot_token", "DCTOKEN"),
+                    ("allowed_channel_ids", "111, 222")
+                ]),
+                "discord"
+            )
+            .unwrap(),
+            json!({"bot_token": "DCTOKEN", "allowed_channel_ids": ["111", "222"]})
+        );
+        assert_eq!(
+            channel_config(
+                &fields(&[
+                    ("bot_token", "xoxb-1"),
+                    ("app_token", "xapp-1"),
+                    ("allowed_channel_ids", "D0123")
+                ]),
+                "slack"
+            )
+            .unwrap(),
+            json!({"bot_token": "xoxb-1", "app_token": "xapp-1", "allowed_channel_ids": ["D0123"]})
+        );
+        assert_eq!(
+            channel_config(
+                &fields(&[
+                    ("access_token", "EAAB"),
+                    ("phone_number_id", "1055"),
+                    ("app_secret", "shh"),
+                    ("verify_token", "vt"),
+                    ("allowed_numbers", "+57 300 111 2222")
+                ]),
+                "whatsapp"
+            )
+            .unwrap(),
+            json!({"access_token": "EAAB", "phone_number_id": "1055", "app_secret": "shh",
+                "verify_token": "vt", "allowed_numbers": ["+573001112222"]})
+        );
+        assert_eq!(
+            channel_config(&fields(&[("allowed_numbers", "573001112233")]), "whatsapp_qr")
+                .unwrap(),
+            json!({"allowed_numbers": ["+573001112233"]})
+        );
+        // Sin la lista de permitidos el gateway no arranca el canal: no se envía nada.
+        assert!(channel_config(&fields(&[("bot_token", "1:abc")]), "telegram").is_err());
+        assert!(channel_config(&fields(&[]), "whatsapp_qr").is_err());
+        // Los chats de Telegram son ids numéricos.
+        assert!(
+            channel_config(
+                &fields(&[("bot_token", "1:abc"), ("allowed_chat_ids", "@canal")]),
+                "telegram"
+            )
+            .is_err()
+        );
+        // Un tipo sin configuración (el chat web) no pide nada.
+        assert_eq!(channel_config(&fields(&[]), "webchat").unwrap(), json!({}));
     }
 
     #[test]

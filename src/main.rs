@@ -1874,7 +1874,7 @@ fn demo_channels(s: &mut State) {
             ch("telegram", "telegram", false, "", false),
             ch("webchat", "webchat", true, "connected", true),
             ch("whatsapp", "whatsapp", false, "", false),
-            ch("whatsapp_cloud", "whatsapp_cloud", false, "", false)
+            ch("whatsapp_qr", "whatsapp_qr", false, "", false)
         ]))
         .unwrap();
     }
@@ -5238,37 +5238,48 @@ mod ui_tests {
     }
 
     #[test]
-    fn a_channel_token_is_sent_through_reconnect_and_cleared_from_the_field() {
+    fn a_channel_configuration_is_sent_through_reconnect_and_the_secrets_are_cleared() {
         let (port, server) = fake_http(|_, p, _, _| (200, lists(p)), 4);
         let mut rt = settings_rt(port, Tab::Channels);
         assert!(
-            rt.find("chan/telegram/token").is_some(),
-            "los canales con bot muestran el campo"
+            rt.find("chan/telegram/field/bot_token").is_some()
+                && rt.find("chan/telegram/field/allowed_chat_ids").is_some(),
+            "cada canal pide lo que el gateway exige para arrancarlo"
         );
-        // Demasiado corto: no se envía nada y el campo se queda.
+        // Sin la lista de permitidos no sale nada y lo escrito se queda.
         rt.update_if(|s: &mut State, _| {
             s.settings
-                .channel_tokens
-                .insert("telegram".into(), rune::TextEdit::new("123").secure());
+                .channel_fields
+                .entry("telegram".into())
+                .or_default()
+                .insert("bot_token", rune::TextEdit::new("123").secure());
             true
         });
         rt.frame(1.0 / 60.0);
-        click(&mut rt, "chan/telegram/token-save");
+        click(&mut rt, "chan/telegram/save");
         assert_eq!(
             rt.state.settings.data.lock().unwrap().busy,
             0,
-            "un token corto no sale"
+            "incompleto no se envía"
         );
-        assert_eq!(rt.state.settings.channel_tokens["telegram"].text, "123");
+        assert_eq!(
+            rt.state.settings.channel_fields["telegram"]["bot_token"].text,
+            "123"
+        );
         rt.update_if(|s: &mut State, _| {
-            s.settings.channel_tokens.insert(
-                "telegram".into(),
+            let fields = s.settings.channel_fields.entry("telegram".into()).or_default();
+            fields.insert(
+                "bot_token",
                 rune::TextEdit::new(" 123456:ABC-secreto ").secure(),
+            );
+            fields.insert(
+                "allowed_chat_ids",
+                rune::TextEdit::new(" 42, -1001234567890 "),
             );
             true
         });
         rt.frame(1.0 / 60.0);
-        click(&mut rt, "chan/telegram/token-save");
+        click(&mut rt, "chan/telegram/save");
         wait_idle(&rt);
         let seen = bodies(&server.join().unwrap());
         assert_eq!(
@@ -5276,12 +5287,17 @@ mod ui_tests {
             (
                 "POST".into(),
                 "/api/channels/telegram/reconnect".into(),
-                json!({"config": {"botToken": "123456:ABC-secreto"}})
+                json!({"config": {"bot_token": "123456:ABC-secreto", "allowed_chat_ids": [42, -1001234567890i64]}})
             )
         );
         assert_eq!(
-            rt.state.settings.channel_tokens["telegram"].text, "",
+            rt.state.settings.channel_fields["telegram"]["bot_token"].text, "",
             "el token no se queda en pantalla"
+        );
+        assert_eq!(
+            rt.state.settings.channel_fields["telegram"]["allowed_chat_ids"].text,
+            " 42, -1001234567890 ",
+            "lo que no es un secreto se conserva"
         );
         let notice = rt
             .state
@@ -5299,18 +5315,15 @@ mod ui_tests {
     }
 
     #[test]
-    fn linking_whatsapp_shows_the_qr_then_reports_connected() {
+    fn linking_whatsapp_qr_shows_the_code_then_reports_connected() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let polls = std::sync::Arc::new(AtomicUsize::new(0));
         let p2 = polls.clone();
         let (port, server) = fake_http(
             move |m, p, _, _| {
-                if p == "/api/channels/whatsapp/wa1/status" && m == "GET" {
+                if p == "/api/channels/whatsapp_qr/wa1/status" && m == "GET" {
                     return match p2.fetch_add(1, Ordering::SeqCst) {
-                        0 => (
-                            200,
-                            json!({"status": "qr", "qrCode": "2@abc123,def456,ghi789=="}),
-                        ),
+                        0 => (200, json!({"status": "qr", "qr": "2@abc123,def456,ghi789=="})),
                         _ => (200, json!({"status": "connected"})),
                     };
                 }
@@ -5322,7 +5335,7 @@ mod ui_tests {
         rt.state.settings.whatsapp_poll_ms = Some(150);
         {
             let mut d = rt.state.settings.data.lock().unwrap();
-            d.channels.push(serde_json::from_value(json!({"id": "wa1", "type": "whatsapp", "enabled": true, "active": true, "status": "disconnected", "isConfigured": false})).unwrap());
+            d.channels.push(serde_json::from_value(json!({"id": "wa1", "type": "whatsapp_qr", "enabled": true, "active": true, "status": "disconnected", "isConfigured": false})).unwrap());
         }
         rt.state.settings.sync();
         rt.update_if(|s: &mut State, _| {
@@ -5330,7 +5343,14 @@ mod ui_tests {
             true
         });
         rt.frame(1.0 / 60.0);
-        assert!(rt.find("chan/wa1/token").is_none(), "WhatsApp no usa token");
+        assert!(
+            rt.find("chan/wa1/field/bot_token").is_none(),
+            "el canal por QR no pide token"
+        );
+        assert!(
+            rt.find("chan/wa1/field/allowed_numbers").is_some(),
+            "sí la lista de números permitidos"
+        );
         click(&mut rt, "chan/wa1/link");
         // Espera el QR.
         let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -5353,7 +5373,7 @@ mod ui_tests {
                 json!({"config": {}})
             )
         );
-        assert_eq!(seen[1].1, "/api/channels/whatsapp/wa1/status");
+        assert_eq!(seen[1].1, "/api/channels/whatsapp_qr/wa1/status");
         rt.state.settings.sync();
         assert_eq!(
             rt.state
@@ -5376,21 +5396,25 @@ mod ui_tests {
         let (port, server) = fake_http(|_, p, _, _| (200, lists(p)), 4);
         let mut rt = settings_rt(port, Tab::Channels);
         assert!(
-            rt.find("chan/add/token").is_none(),
+            rt.find("chan/add/field/bot_token").is_none(),
             "el formulario empieza cerrado"
         );
         click(&mut rt, "chan/add/discord");
         assert!(
-            rt.find("chan/add/token").is_some() && rt.find("chan/add/extra").is_some(),
-            "Discord pide token y Application ID"
+            rt.find("chan/add/field/bot_token").is_some()
+                && rt.find("chan/add/field/allowed_channel_ids").is_some(),
+            "Discord pide el token y los canales permitidos"
         );
         assert!(
-            rt.state.settings.add_token.is_secure(),
+            rt.state.settings.add_fields["bot_token"].is_secure(),
             "el token es secreto"
         );
-        // Falta el Application ID: no sale nada.
+        // Falta la lista de permitidos: no sale nada.
         rt.update_if(|s: &mut State, _| {
-            s.settings.add_token = rune::TextEdit::new("discord-token-123456").secure();
+            s.settings.add_fields.insert(
+                "bot_token",
+                rune::TextEdit::new("discord-token-123456").secure(),
+            );
             true
         });
         rt.frame(1.0 / 60.0);
@@ -5401,11 +5425,14 @@ mod ui_tests {
             "incompleto no se envía"
         );
         assert_eq!(
-            rt.state.settings.add_token.text, "discord-token-123456",
+            rt.state.settings.add_fields["bot_token"].text, "discord-token-123456",
             "y el campo se conserva"
         );
         rt.update_if(|s: &mut State, _| {
-            s.settings.add_extra = rune::TextEdit::new(" 998877 ");
+            s.settings.add_fields.insert(
+                "allowed_channel_ids",
+                rune::TextEdit::new(" 998877, 112233 "),
+            );
             true
         });
         rt.frame(1.0 / 60.0);
@@ -5417,11 +5444,11 @@ mod ui_tests {
             (
                 "POST".into(),
                 "/api/channels".into(),
-                json!({"type": "discord", "config": {"botToken": "discord-token-123456", "applicationId": "998877"}})
+                json!({"type": "discord", "config": {"bot_token": "discord-token-123456", "allowed_channel_ids": ["998877", "112233"]}})
             )
         );
         assert_eq!(
-            rt.state.settings.add_token.text, "",
+            rt.state.settings.add_fields["bot_token"].text, "",
             "el token no queda en pantalla"
         );
         assert_eq!(rt.state.settings.add_kind, None, "el formulario se cierra");
@@ -8601,11 +8628,26 @@ mod ui_tests {
     }
 
     #[test]
-    fn adding_whatsapp_needs_no_secrets() {
+    fn adding_whatsapp_qr_only_asks_for_the_allowed_numbers() {
         let (port, server) = fake_http(|_, p, _, _| (200, lists(p)), 4);
         let mut rt = settings_rt(port, Tab::Channels);
-        click(&mut rt, "chan/add/whatsapp");
-        assert!(rt.find("chan/add/token").is_none());
+        click(&mut rt, "chan/add/whatsapp_qr");
+        assert!(
+            rt.find("chan/add/field/bot_token").is_none(),
+            "vincular por QR no necesita ningún token"
+        );
+        assert!(rt.find("chan/add/field/allowed_numbers").is_some());
+        // Sin la lista de permitidos el canal no arranca: no se envía nada.
+        click(&mut rt, "chan/add/create");
+        assert_eq!(rt.state.settings.data.lock().unwrap().busy, 0);
+        rt.update_if(|s: &mut State, _| {
+            s.settings.add_fields.insert(
+                "allowed_numbers",
+                rune::TextEdit::new("+57 300 111 2222, 14155550123"),
+            );
+            true
+        });
+        rt.frame(1.0 / 60.0);
         click(&mut rt, "chan/add/create");
         wait_idle(&rt);
         let seen = bodies(&server.join().unwrap());
@@ -8614,7 +8656,7 @@ mod ui_tests {
             (
                 "POST".into(),
                 "/api/channels".into(),
-                json!({"type": "whatsapp", "config": {}})
+                json!({"type": "whatsapp_qr", "config": {"allowed_numbers": ["+573001112222", "+14155550123"]}})
             )
         );
     }
