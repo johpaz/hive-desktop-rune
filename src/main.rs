@@ -5392,6 +5392,73 @@ mod ui_tests {
     }
 
     #[test]
+    fn linking_switches_a_channel_that_is_off_on_first() {
+        let (port, server) = fake_http(
+            |m, p, _, _| {
+                if p == "/api/channels/whatsapp_qr/wa2/status" && m == "GET" {
+                    return (
+                        200,
+                        json!({"status": "error", "error": "el canal no tiene configuración"}),
+                    );
+                }
+                (200, lists(p))
+            },
+            3,
+        );
+        let mut rt = settings_rt(port, Tab::Channels);
+        rt.state.settings.whatsapp_poll_ms = Some(20);
+        {
+            let mut d = rt.state.settings.data.lock().unwrap();
+            d.channels.push(serde_json::from_value(json!({"id": "wa2", "type": "whatsapp_qr", "enabled": false, "active": false, "status": "disconnected", "isConfigured": false})).unwrap());
+        }
+        rt.state.settings.sync();
+        rt.update_if(|s: &mut State, _| {
+            s.settings.config_open = Some("wa2".into());
+            true
+        });
+        rt.frame(1.0 / 60.0);
+        click(&mut rt, "chan/wa2/link");
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < end {
+            rt.update_if(|s: &mut State, _| s.settings.sync());
+            if rt
+                .state
+                .settings
+                .shown
+                .whatsapp
+                .as_ref()
+                .is_some_and(|w| w.status == "error")
+            {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let seen = bodies(&server.join().unwrap());
+        assert_eq!(
+            seen[0],
+            (
+                "POST".into(),
+                "/api/channels/wa2/toggle".into(),
+                json!({"active": true})
+            ),
+            "vincular enciende el canal"
+        );
+        assert_eq!(seen[1].1, "/api/channels/wa2/reconnect");
+        assert_eq!(seen[2].1, "/api/channels/whatsapp_qr/wa2/status");
+        assert_eq!(
+            rt.state
+                .settings
+                .shown
+                .whatsapp
+                .as_ref()
+                .and_then(|w| w.reason.clone())
+                .as_deref(),
+            Some("el canal no tiene configuración"),
+            "la tarjeta dice por qué no hay QR"
+        );
+    }
+
+    #[test]
     fn adding_a_channel_validates_the_fields_then_posts_and_clears_the_secrets() {
         let (port, server) = fake_http(|_, p, _, _| (200, lists(p)), 4);
         let mut rt = settings_rt(port, Tab::Channels);

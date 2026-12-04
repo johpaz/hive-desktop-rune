@@ -526,13 +526,12 @@ impl Settings {
     /// pasen ~3 min. El tipo del canal es el que dice la lista (`whatsapp_qr`).
     fn link_whatsapp(&mut self, conn: Conn, id: String) {
         let data = self.data.clone();
-        let kind = self
-            .shown
-            .channels
-            .iter()
-            .find(|c| c.id == id)
+        let row = self.shown.channels.iter().find(|c| c.id == id);
+        let kind = row
             .map(|c| c.kind.clone())
             .unwrap_or_else(|| "whatsapp_qr".to_string());
+        // Vincular exige que el canal esté encendido: si no lo está, se enciende al pedirlo.
+        let on = row.is_some_and(|c| c.enabled && c.active);
         let pause = std::time::Duration::from_millis(self.whatsapp_poll_ms.unwrap_or(2000));
         {
             let mut d = data.lock().unwrap();
@@ -558,7 +557,12 @@ impl Settings {
                     reason,
                 });
             };
-            if let Err(e) = api::reconnect_channel(&conn, &id) {
+            let first = if on {
+                Ok(())
+            } else {
+                api::toggle_channel(&conn, &id, true)
+            };
+            if let Err(e) = first.and_then(|()| api::reconnect_channel(&conn, &id)) {
                 let mut d = data.lock().unwrap();
                 d.unauthorized |= e == ApiError::Unauthorized;
                 d.error = Some(e.to_string());
