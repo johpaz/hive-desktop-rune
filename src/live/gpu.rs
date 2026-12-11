@@ -725,6 +725,49 @@ mod tests {
     }
 
     #[test]
+    fn the_model_keeps_dark_materials_readable() {
+        let Some((device, queue)) = headless() else {
+            return;
+        };
+        let mut gpu = LiveGpu::new(&device, &queue, None);
+        let size = (900u32, 700u32);
+        let backdrop = render(
+            &device,
+            &queue,
+            &mut gpu,
+            size,
+            Params {
+                model: false,
+                ..params(0.0)
+            },
+        );
+        let figure = render(&device, &queue, &mut gpu, size, model_params(0.0));
+        let at = |px: &[u8], x: u32, y: u32| {
+            let p = &px[((y * size.0 + x) * 4) as usize..][..3];
+            [p[0], p[1], p[2]]
+        };
+        let mut sum = 0u64;
+        let mut count = 0u64;
+        for y in (280..580).step_by(2) {
+            for x in (350..550).step_by(2) {
+                let p = at(&figure, x, y);
+                let b = at(&backdrop, x, y);
+                if (0..3).any(|k| (p[k] as i32 - b[k] as i32).abs() > 12) {
+                    sum += (p[0] as u64 * 2126 + p[1] as u64 * 7152 + p[2] as u64 * 722)
+                        / 10000;
+                    count += 1;
+                }
+            }
+        }
+        assert!(count > 1_000, "el torso está dentro de la zona medida: {count}");
+        assert!(
+            sum / count > 45,
+            "el traje conserva detalle sobre el fondo: luminosidad media {}",
+            sum / count
+        );
+    }
+
+    #[test]
     fn the_3d_model_draws_a_lit_figure_that_turns_and_opens_its_mouth() {
         let Some((device, queue)) = headless() else {
             eprintln!("(sin adaptador gráfico: prueba omitida)");

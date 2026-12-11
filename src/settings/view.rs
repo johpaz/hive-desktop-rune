@@ -365,7 +365,7 @@ fn providers(s: &State) -> El {
     let count = |c: u8| all.iter().filter(|p| provider_in_cat(p, c)).count();
     let mut tabs = row().w_full().gap(8.0).flex_wrap();
     for (i, name) in [
-        "Providers",
+        crate::i18n::t("settings.tab.providers"),
         crate::i18n::t("settings.tab.image"),
         crate::i18n::t("settings.tab.voice"),
     ]
@@ -1209,7 +1209,7 @@ fn channel_card(s: &State, ch: &super::api::Channel) -> El {
                 .child(
                     text(if configured {
                         if active {
-                            "ACTIVO"
+                            crate::i18n::t("common.active_caps")
                         } else {
                             crate::i18n::t("common.disabled_caps")
                         }
@@ -1502,7 +1502,7 @@ fn category_pills(
     set: fn(&mut State, Option<String>),
 ) -> El {
     let mut r = row().w_full().gap(8.0).flex_wrap().child(pill(
-        format!("Todos ({total})"),
+        crate::i18n::tf("settings.all_count", &[("total", &total.to_string())]),
         format!("{prefix}/cat/all"),
         current.is_none(),
         move |s: &mut State| set(s, None),
