@@ -298,13 +298,17 @@ fn top_bar(s: &State, desks: &[Desk]) -> El {
     if !is_compact(o) {
         right = right
             .child(toggle(
-                if o.high_quality { "Alta" } else { "Eco" },
+                if o.high_quality { crate::i18n::t("office.quality_high") } else { crate::i18n::t("office.quality_eco") },
                 "office/quality",
                 o.high_quality,
                 |s| s.office.high_quality = !s.office.high_quality,
             ))
             .child(toggle(
-                if o.sound_on { "Audio" } else { crate::i18n::t("office.mute") },
+                if o.sound_on {
+                    "Audio"
+                } else {
+                    crate::i18n::t("office.mute")
+                },
                 "office/sound",
                 o.sound_on,
                 |s| {
@@ -314,14 +318,18 @@ fn top_bar(s: &State, desks: &[Desk]) -> El {
             ));
     }
     right = right.child(toggle(
-        if o.calm { crate::i18n::t("office.focus") } else { crate::i18n::t("office.fixed") },
+        if o.calm {
+            crate::i18n::t("office.focus")
+        } else {
+            crate::i18n::t("office.fixed")
+        },
         "office/motion",
         o.calm,
         |s| s.office.calm = !s.office.calm,
     ));
     let mut heading = col().child(
         text(if is_compact(o) {
-            "Oficina 3D"
+            crate::i18n::t("office.title_3d")
         } else {
             crate::i18n::t("office.title")
         })
@@ -330,11 +338,7 @@ fn top_bar(s: &State, desks: &[Desk]) -> El {
     );
     if !is_compact(o) {
         heading = heading.child(
-            text(format!(
-                "{} especialistas · {} trabajando",
-                desks.len(),
-                working
-            ))
+            text(crate::i18n::tf("office.hud_specialists_working", &[("count", &desks.len().to_string()), ("working", &working.to_string())]))
             .font(type_::LABEL)
             .color(dim()),
         );
@@ -389,7 +393,11 @@ fn now_happening(o: &OfficeState, desks: &[Desk], coordinator: Option<&Coordinat
         .w(w)
         .gap(2.0)
         .border(1.0, accent.alpha(0.5))
-        .child(text(crate::i18n::t("office.now_caps")).font(type_::LABEL).color(dim()))
+        .child(
+            text(crate::i18n::t("office.now_caps"))
+                .font(type_::LABEL)
+                .color(dim()),
+        )
         .child(text(phase_label(&e.phase)).font(type_::BODY).color(accent))
         .child(
             text(format!("{} → {}", name(&e.actor_id), target))
@@ -431,7 +439,11 @@ fn roster(s: &State, desks: &[Desk], coordinator: Option<&Coordinator>) -> El {
                         .font(type_::LABEL)
                         .color(dim()),
                 )
-                .child(text(crate::i18n::t("office.who_does_what")).font(type_::BODY).color(fg())),
+                .child(
+                    text(crate::i18n::t("office.who_does_what"))
+                        .font(type_::BODY)
+                        .color(fg()),
+                ),
         )
         .child(
             text(if collapsed { "▸" } else { "▾" })
@@ -500,7 +512,7 @@ fn roster(s: &State, desks: &[Desk], coordinator: Option<&Coordinator>) -> El {
     }
     let flows = hud::flow(&o.graph, desks, coordinator);
     body = body.child(
-        text(format!("Flujo activo  {}", flows.len()))
+        text(crate::i18n::tf("office.active_flow", &[("count", &flows.len().to_string())]))
             .font(type_::LABEL)
             .color(dim()),
     );
@@ -513,7 +525,11 @@ fn roster(s: &State, desks: &[Desk], coordinator: Option<&Coordinator>) -> El {
         );
     }
     for f in &flows {
-        let last_label = if f.failed { crate::i18n::t("office.attention") } else { STAGES[3] };
+        let last_label = if f.failed {
+            crate::i18n::t("office.attention")
+        } else {
+            STAGES[3]
+        };
         let bar = row().gap(3.0).children((0..4).map(|i| {
             let on = i as u8 <= f.stage;
             let c = if f.failed && i == 3 {
@@ -560,7 +576,7 @@ fn roster(s: &State, desks: &[Desk], coordinator: Option<&Coordinator>) -> El {
         );
     }
     body = body.child(
-        text(format!("Especialistas  {}", desks.len()))
+        text(crate::i18n::tf("office.specialists_count", &[("count", &desks.len().to_string())]))
             .font(type_::LABEL)
             .color(dim()),
     );
@@ -679,14 +695,20 @@ fn inspector(o: &OfficeState, desks: &[Desk], coordinator: Option<&Coordinator>)
                     )
                     .child(close),
             )
-            .child(row_of(crate::i18n::t("common.status"), d.state.label().into()))
+            .child(row_of(
+                crate::i18n::t("common.status"),
+                d.state.label().into(),
+            ))
             .child(row_of(
                 crate::i18n::t("office.task"),
                 clipped(d.current_task.as_deref().unwrap_or("—"), 90),
             ));
         if !compact {
             c = c
-                .child(row_of(crate::i18n::t("office.role"), crate::i18n::t("office.specialist").into()))
+                .child(row_of(
+                    crate::i18n::t("office.role"),
+                    crate::i18n::t("office.specialist").into(),
+                ))
                 .child(row_of(
                     crate::i18n::t("office.delegated_by"),
                     d.delegated_by.as_deref().map_or("—".into(), name_of),
@@ -733,8 +755,14 @@ fn inspector(o: &OfficeState, desks: &[Desk], coordinator: Option<&Coordinator>)
                 )
                 .child(close),
         )
-        .child(row_of(crate::i18n::t("office.function"), crate::i18n::t("office.assigns_supervises").into()))
-        .child(row_of(crate::i18n::t("common.status"), c.state.label().into()));
+        .child(row_of(
+            crate::i18n::t("office.function"),
+            crate::i18n::t("office.assigns_supervises").into(),
+        ))
+        .child(row_of(
+            crate::i18n::t("common.status"),
+            c.state.label().into(),
+        ));
     if !compact && !c.description.is_empty() {
         card = card.child(
             text(c.description.clone())
@@ -750,7 +778,7 @@ fn view_controls(o: &OfficeState) -> El {
     let button = |label: &'static str, key: &'static str, action: fn(&mut State)| {
         row()
             .key(key)
-            .size(if label == "Recentrar" { 84.0 } else { 36.0 }, 34.0)
+            .size(if label == crate::i18n::t("office.recenter") { 84.0 } else { 36.0 }, 34.0)
             .center()
             .radius(8.0)
             .fill(ok(0.28, 0.025, 0.82))
@@ -761,20 +789,16 @@ fn view_controls(o: &OfficeState) -> El {
     let mut c = row()
         .gap(5.0)
         .center_y()
-        .child(button("−", "office/zoom-out", |s| {
-            s.office.zoom_by(-1.0)
-        }))
-        .child(button("+", "office/zoom-in", |s| {
-            s.office.zoom_by(1.0)
-        }))
+        .child(button("−", "office/zoom-out", |s| s.office.zoom_by(-1.0)))
+        .child(button("+", "office/zoom-in", |s| s.office.zoom_by(1.0)))
         .child(button(
-            if compact { "⌂" } else { "Recentrar" },
+            if compact { "⌂" } else { crate::i18n::t("office.recenter") },
             "office/reset-view",
             |s| s.office.reset_view(),
         ));
     if !compact {
         c = c.child(
-            text("Arrastra para orbitar · Ctrl + rueda: zoom")
+            text(crate::i18n::t("office.drag_hint"))
                 .font(type_::LABEL)
                 .color(dim())
                 .wrap(),
@@ -782,13 +806,16 @@ fn view_controls(o: &OfficeState) -> El {
     }
     let w: f32 = if compact { 160.0 } else { 390.0 };
     let w = w.min((o.viewport.0 - 24.0).max(0.0));
-    c.absolute(((o.viewport.0 - w) / 2.0).max(12.0), (o.viewport.1 - 50.0).max(12.0))
-        .w(w)
-        .px(6.0)
-        .py(4.0)
-        .radius(10.0)
-        .fill(ok(0.16, 0.03, 0.88))
-        .border(1.0, oklcha(0.7, 0.15, 230.0, 0.22))
+    c.absolute(
+        ((o.viewport.0 - w) / 2.0).max(12.0),
+        (o.viewport.1 - 50.0).max(12.0),
+    )
+    .w(w)
+    .px(6.0)
+    .py(4.0)
+    .radius(10.0)
+    .fill(ok(0.16, 0.03, 0.88))
+    .border(1.0, oklcha(0.7, 0.15, 230.0, 0.22))
 }
 
 fn ticker(o: &OfficeState) -> Option<El> {
@@ -803,7 +830,11 @@ fn ticker(o: &OfficeState) -> Option<El> {
         )
         .w((o.viewport.0 * 0.4).clamp(220.0, 340.0))
         .gap(3.0)
-        .child(text(crate::i18n::t("office.activity_caps")).font(type_::LABEL).color(dim()));
+        .child(
+            text(crate::i18n::t("office.activity_caps"))
+                .font(type_::LABEL)
+                .color(dim()),
+        );
     for (n, it) in shown.into_iter().enumerate() {
         let color = match it.kind {
             FeedKind::Warn => color_from(hud::ROSE, 1.0),

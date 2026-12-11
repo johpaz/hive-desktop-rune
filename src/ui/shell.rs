@@ -276,7 +276,12 @@ pub fn sidebar(s: &State) -> El {
                         Tab::Computer,
                     ),
                     ("nav/oracle", "nav.oracle", &icons::SHIELD, Tab::Oracle),
-                    ("nav/ethics", "nav.ethics", &icons::SHIELD_ALERT, Tab::Ethics),
+                    (
+                        "nav/ethics",
+                        "nav.ethics",
+                        &icons::SHIELD_ALERT,
+                        Tab::Ethics,
+                    ),
                 ],
             ),
             (
@@ -292,12 +297,7 @@ pub fn sidebar(s: &State) -> El {
                         &icons::MONITOR_COG,
                         Tab::Display,
                     ),
-                    (
-                        "nav/updates",
-                        "nav.updates",
-                        &icons::UPDATE,
-                        Tab::Updates,
-                    ),
+                    ("nav/updates", "nav.updates", &icons::UPDATE, Tab::Updates),
                 ],
             ),
         ];
@@ -324,7 +324,11 @@ pub fn sidebar(s: &State) -> El {
                             th::sidebar().alpha(0.0)
                         })
                         .child(rune::icon(icon, 14.0).color(fg))
-                        .child(text(crate::i18n::t(label)).font(type_::BODY.lh(18.0)).color(fg))
+                        .child(
+                            text(crate::i18n::t(label))
+                                .font(type_::BODY.lh(18.0))
+                                .color(fg),
+                        )
                         .tap(move |s: &mut State| crate::settings::view::select_tab(s, tab)),
                 );
             }

@@ -175,9 +175,9 @@ pub fn format_duration(ms: u64) -> String {
     }
     let m = s / 60;
     if m < 60 {
-        format!("{m} min {} s", s % 60)
+        crate::i18n::tf("runs.duration_min_s", &[("m", &m.to_string()), ("s", &(s % 60).to_string())])
     } else {
-        format!("{} h {} min", m / 60, m % 60)
+        crate::i18n::tf("runs.duration_h_min", &[("h", &(m / 60).to_string()), ("m", &(m % 60).to_string())])
     }
 }
 
@@ -245,7 +245,9 @@ impl Runs {
     }
 
     fn effective_agent(&self) -> String {
-        self.fixed_agent.clone().unwrap_or_else(|| self.agent.clone())
+        self.fixed_agent
+            .clone()
+            .unwrap_or_else(|| self.agent.clone())
     }
 
     /// Relee la lista y las estadísticas con los filtros de ahora.
@@ -254,10 +256,19 @@ impl Runs {
             return;
         }
         self.last = Some(Instant::now());
-        let (agent, status, kind) = (self.effective_agent(), self.status.clone(), self.kind.clone());
+        let (agent, status, kind) = (
+            self.effective_agent(),
+            self.status.clone(),
+            self.kind.clone(),
+        );
         let (conn, data, busy) = (conn.clone(), self.data.clone(), self.busy.clone());
         std::thread::spawn(move || {
-            let list = request(&conn, "GET", &format!("/api/runs?{}", query(&agent, &status, &kind, None)), None);
+            let list = request(
+                &conn,
+                "GET",
+                &format!("/api/runs?{}", query(&agent, &status, &kind, None)),
+                None,
+            );
             let stats_path = if agent.is_empty() {
                 "/api/runs/stats".to_string()
             } else {
@@ -284,14 +295,25 @@ impl Runs {
     }
 
     pub fn load_more(&mut self, conn: &Conn) {
-        let Some(cursor) = self.shown.next_cursor else { return };
+        let Some(cursor) = self.shown.next_cursor else {
+            return;
+        };
         if self.busy.swap(true, Ordering::SeqCst) {
             return;
         }
-        let (agent, status, kind) = (self.effective_agent(), self.status.clone(), self.kind.clone());
+        let (agent, status, kind) = (
+            self.effective_agent(),
+            self.status.clone(),
+            self.kind.clone(),
+        );
         let (conn, data, busy) = (conn.clone(), self.data.clone(), self.busy.clone());
         std::thread::spawn(move || {
-            let r = request(&conn, "GET", &format!("/api/runs?{}", query(&agent, &status, &kind, Some(cursor))), None);
+            let r = request(
+                &conn,
+                "GET",
+                &format!("/api/runs?{}", query(&agent, &status, &kind, Some(cursor))),
+                None,
+            );
             let mut d = data.lock().unwrap();
             match r {
                 Ok(v) => {
@@ -325,7 +347,12 @@ impl Runs {
     fn read_detail(&self, conn: &Conn, id: &str) {
         let (conn, data, id) = (conn.clone(), self.data.clone(), id.to_string());
         std::thread::spawn(move || {
-            let r = request(&conn, "GET", &format!("/api/runs/{}", crate::chat::urlenc(&id)), None);
+            let r = request(
+                &conn,
+                "GET",
+                &format!("/api/runs/{}", crate::chat::urlenc(&id)),
+                None,
+            );
             let mut d = data.lock().unwrap();
             match r {
                 Ok(v) => {
@@ -355,7 +382,13 @@ impl Runs {
         false
     }
 
-    pub fn set_filter(&mut self, conn: &Conn, status: Option<&str>, kind: Option<&str>, agent: Option<&str>) {
+    pub fn set_filter(
+        &mut self,
+        conn: &Conn,
+        status: Option<&str>,
+        kind: Option<&str>,
+        agent: Option<&str>,
+    ) {
         if let Some(v) = status {
             self.status = v.into();
         }
@@ -396,36 +429,67 @@ mod tests {
 
     #[test]
     fn the_list_stats_and_detail_are_parsed() {
-        let (runs, next) = parse_list(&json!({"runs": [run_json("r1", "running")], "nextCursor": 5}));
-        assert_eq!((runs[0].tokens_used, runs[0].duration_ms, next), (120, 65000, Some(5)));
-        let st = parse_stats(&json!({"total": 4, "byStatus": {"completed": 3, "failed": 1}, "tokens": 900, "avgDurationMs": 2500.4}));
-        assert_eq!((st.total, st.completed, st.failed, st.avg_duration_ms), (4, 3, 1, 2500));
-        let d = parse_detail(&json!({"run": run_json("r1", "failed"), "acceptance": [{"id": "1", "description": "Debe existir"}],
+        let (runs, next) =
+            parse_list(&json!({"runs": [run_json("r1", "running")], "nextCursor": 5}));
+        assert_eq!(
+            (runs[0].tokens_used, runs[0].duration_ms, next),
+            (120, 65000, Some(5))
+        );
+        let st = parse_stats(
+            &json!({"total": 4, "byStatus": {"completed": 3, "failed": 1}, "tokens": 900, "avgDurationMs": 2500.4}),
+        );
+        assert_eq!(
+            (st.total, st.completed, st.failed, st.avg_duration_ms),
+            (4, 3, 1, 2500)
+        );
+        let d = parse_detail(
+            &json!({"run": run_json("r1", "failed"), "acceptance": [{"id": "1", "description": "Debe existir"}],
             "traces": [{"id": "x", "agentName": "Bee", "tool": "web_search", "input": "q", "output": "o", "success": true, "error": null, "durationMs": 10, "tokens": null}],
             "tasks": [{"id": "k", "name": "paso", "status": "done", "progress": 1, "error": null}],
-            "narration": [{"id": "n", "kind": "k", "status": "s", "agentName": "Bee", "label": "empezó", "createdAt": 1}]}));
-        assert_eq!((d.acceptance.len(), d.traces[0].tool.as_deref(), d.tasks.len(), d.narration[0].label.as_str()), (1, Some("web_search"), 1, "empezó"));
+            "narration": [{"id": "n", "kind": "k", "status": "s", "agentName": "Bee", "label": "empezó", "createdAt": 1}]}),
+        );
+        assert_eq!(
+            (
+                d.acceptance.len(),
+                d.traces[0].tool.as_deref(),
+                d.tasks.len(),
+                d.narration[0].label.as_str()
+            ),
+            (1, Some("web_search"), 1, "empezó")
+        );
     }
 
     #[test]
     fn filters_go_to_the_query_string() {
         assert_eq!(query("", "", "", None), "limit=30");
-        assert_eq!(query("a b", "failed", "cron", Some(9)), "limit=30&agentId=a%20b&status=failed&kind=cron&cursor=9");
+        assert_eq!(
+            query("a b", "failed", "cron", Some(9)),
+            "limit=30&agentId=a%20b&status=failed&kind=cron&cursor=9"
+        );
     }
 
     #[test]
     fn refresh_reads_list_and_stats_with_the_agent_fixed() {
         let (port, server) = fake_http(
             |m, p, _, _| match (m, p) {
-                ("GET", "/api/runs?limit=30&agentId=a1") => (200, json!({"runs": [run_json("r1", "completed")], "nextCursor": null})),
-                ("GET", "/api/runs/stats?agentId=a1") => (200, json!({"total": 1, "byStatus": {"completed": 1}, "tokens": 5, "avgDurationMs": 10})),
+                ("GET", "/api/runs?limit=30&agentId=a1") => (
+                    200,
+                    json!({"runs": [run_json("r1", "completed")], "nextCursor": null}),
+                ),
+                ("GET", "/api/runs/stats?agentId=a1") => (
+                    200,
+                    json!({"total": 1, "byStatus": {"completed": 1}, "tokens": 5, "avgDurationMs": 10}),
+                ),
                 _ => (404, json!({})),
             },
             2,
         );
         let mut r = Runs::default();
         r.fixed_agent = Some("a1".into());
-        r.refresh(&Conn { base: format!("http://127.0.0.1:{port}"), token: None });
+        r.refresh(&Conn {
+            base: format!("http://127.0.0.1:{port}"),
+            token: None,
+        });
         let t = Instant::now();
         while !r.sync() && t.elapsed() < Duration::from_secs(5) {
             std::thread::sleep(Duration::from_millis(5));

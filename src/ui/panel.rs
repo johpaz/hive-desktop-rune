@@ -28,7 +28,7 @@ pub fn footer_label(n: usize) -> String {
     match n {
         0 => crate::i18n::t("panel.no_surfaces_title").into(),
         1 => crate::i18n::t("panel.one_surface").into(),
-        n => format!("{n} superficies A2UI activas"),
+        n => crate::i18n::tf("panel.n_surfaces", &[("n", &n.to_string())]),
     }
 }
 
@@ -41,9 +41,7 @@ pub fn delete_surface(s: &mut State, id: &str) {
     let (id, data) = (id.to_string(), s.settings.data.clone());
     std::thread::spawn(move || {
         if let Err(e) = crate::settings::api::delete_surface(&conn, &id) {
-            data.lock().unwrap().error = Some(format!(
-                "No se pudo borrar la superficie en el servidor: {e}"
-            ));
+            data.lock().unwrap().error = Some(crate::i18n::tf("panel.delete_failed", &[("err", &e.to_string())]));
         }
     });
 }

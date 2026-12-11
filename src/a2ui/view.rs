@@ -123,7 +123,7 @@ pub fn surface_view(st: &A2State, s: &Surface) -> El {
     let r = R { st, s };
     let body = match &s.root {
         Some(root) if s.components.contains_key(root) => node(&r, root, None, &mut vec![], root),
-        _ => text("Sin contenido disponible")
+        _ => text(crate::i18n::t("a2ui.empty"))
             .font(type_::LABEL)
             .color(t.text_secondary),
     };
@@ -145,11 +145,9 @@ fn node(r: &R, id: &str, scope: Option<&Value>, anc: &mut Vec<String>, key: &str
         return col();
     };
     if anc.iter().any(|a| a == id) || anc.len() >= 48 {
-        return text(format!(
-            "Componente \"{id}\" omitido: se contiene a sí mismo"
-        ))
-        .font(type_::LABEL)
-        .color(t.text_secondary);
+        return text(crate::i18n::tf("a2ui.cycle", &[("id", id)]))
+            .font(type_::LABEL)
+            .color(t.text_secondary);
     }
     anc.push(id.to_string());
     let el = build(r, def, id, scope, anc, key);
@@ -354,7 +352,11 @@ fn build(
                     .radius(radius::SM)
                     .fill(t.control_off)
                     .center()
-                    .child(text("Cargando…").font(type_::LABEL).color(t.text_secondary)),
+                    .child(
+                        text(crate::i18n::t("a2ui.loading"))
+                            .font(type_::LABEL)
+                            .color(t.text_secondary),
+                    ),
                 Status::Failed(e) => col()
                     .px(10.0)
                     .py(8.0)
@@ -396,11 +398,11 @@ fn build(
             let a = &r.st.audio;
             let (playing, loading) = (a.is_playing(&url), a.is_loading(&url));
             let label = if playing {
-                "■ Detener"
+                crate::i18n::t("a2ui.audio_stop")
             } else if loading {
-                "Cargando…"
+                crate::i18n::t("a2ui.loading")
             } else {
-                "▶ Reproducir"
+                crate::i18n::t("a2ui.audio_play")
             };
             let secs = match a.clips.peek(&url) {
                 Some(Clip::Ready { seconds, .. }) => format!(" · {} s", seconds.round() as u32),
@@ -471,7 +473,11 @@ fn build(
                             .radius(radius::SM)
                             .fill(accent.alpha(0.5))
                             .center()
-                            .child(text("▶ Abrir vídeo").font(type_::LABEL).color(t.text))
+                            .child(
+                                text(crate::i18n::t("a2ui.video_open"))
+                                    .font(type_::LABEL)
+                                    .color(t.text),
+                            )
                             .tap(move |s: &mut State| {
                                 if let Err(e) = super::images::open_in_browser(&full) {
                                     s.a2.audio.error = Some(e);
@@ -479,11 +485,14 @@ fn build(
                             }),
                     )
                     .child(
-                        text(format!("en el navegador · {host}"))
-                            .font(type_::LABEL)
-                            .color(t.text_secondary)
-                            .wrap()
-                            .grow(1.0),
+                        text(crate::i18n::tf(
+                            "a2ui.video_in_browser",
+                            &[("host", &host.to_string())],
+                        ))
+                        .font(type_::LABEL)
+                        .color(t.text_secondary)
+                        .wrap()
+                        .grow(1.0),
                     ),
                 Err(e) => col()
                     .px(10.0)
@@ -491,10 +500,13 @@ fn build(
                     .radius(radius::SM)
                     .fill(t.control_off)
                     .child(
-                        text(format!("Video no disponible: {e}"))
-                            .font(type_::LABEL)
-                            .color(t.text_secondary)
-                            .wrap(),
+                        text(crate::i18n::tf(
+                            "a2ui.video_unavailable",
+                            &[("err", &e.to_string())],
+                        ))
+                        .font(type_::LABEL)
+                        .color(t.text_secondary)
+                        .wrap(),
                     ),
             }
         }
@@ -629,7 +641,7 @@ fn build(
                 && let Some(re) = def.get("validationRegexp").and_then(Value::as_str)
                 && !regex::Regex::new(re).is_ok_and(|r| r.is_match(&current))
             {
-                errors = vec!["Formato inválido".into()];
+                errors = vec![crate::i18n::t("a2ui.invalid_format").into()];
             }
             let (with_date, with_time) = (
                 dyn_bool(def.get("enableDate"), &ctx),
@@ -640,9 +652,9 @@ fn build(
                 && !current.is_empty()
                 && !valid_datetime(&current, with_date, with_time)
             {
-                errors = vec![format!(
-                    "Usa el formato {}",
-                    datetime_format(with_date, with_time)
+                errors = vec![crate::i18n::tf(
+                    "a2ui.use_format",
+                    &[("format", &datetime_format(with_date, with_time).to_string())],
                 )];
             }
             let mut c = col().gap(4.0).w_full();
@@ -668,9 +680,13 @@ fn build(
                         .radius(radius::SM)
                         .fill(accent.alpha(0.35))
                         .child(
-                            text(if with_date { "Hoy" } else { "Ahora" })
-                                .font(type_::LABEL)
-                                .color(t.text),
+                            text(if with_date {
+                                crate::i18n::t("a2ui.today")
+                            } else {
+                                crate::i18n::t("a2ui.now")
+                            })
+                            .font(type_::LABEL)
+                            .color(t.text),
                         )
                         .tap(move |s: &mut State| {
                             s.a2.write(&s3, &p, json!(now_text(with_date, with_time)))
@@ -992,7 +1008,7 @@ fn build(
                         .border(1.0, t.separator)
                         .child(node(r, co, scope, anc, &format!("{key}>{co}")))
                         .child(
-                            text("Cerrar")
+                            text(crate::i18n::t("a2ui.close"))
                                 .key(ek("#x"))
                                 .font(type_::LABEL)
                                 .color(accent)
@@ -1011,9 +1027,12 @@ fn build(
             .border(1.0, t.separator)
             .border_dash(4.0, 3.0)
             .child(
-                text(format!("Unknown component: {other}"))
-                    .font(type_::LABEL)
-                    .color(t.text_secondary),
+                text(crate::i18n::tf(
+                    "a2ui.unknown_component",
+                    &[("kind", &other.to_string())],
+                ))
+                .font(type_::LABEL)
+                .color(t.text_secondary),
             ),
     }
 }

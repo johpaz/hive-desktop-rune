@@ -100,7 +100,10 @@ fn apply_events(d: &mut Data, events: Vec<MEvent>) -> bool {
             MEvent::Segment { seq, text, .. } if !text.is_empty() => d.segments.push((seq, text)),
             MEvent::Segment { .. } => {}
             MEvent::Stopped { segments } => {
-                d.notice = Some(crate::i18n::tf("meeting.finished", &[("count", &segments.to_string())]))
+                d.notice = Some(crate::i18n::tf(
+                    "meeting.finished",
+                    &[("count", &segments.to_string())],
+                ))
             }
             MEvent::Error(e) => d.error = Some(e),
             MEvent::Closed => closed = true,
@@ -141,7 +144,8 @@ pub fn start(s: &mut State) {
     let (Some(conn), Some(crate::gateway::Status::Ready { port, .. })) =
         (s.settings.conn.clone(), s.shown.status.clone())
     else {
-        s.meeting.data.lock().unwrap().error = Some(crate::i18n::t("meeting.gateway_not_ready").into());
+        s.meeting.data.lock().unwrap().error =
+            Some(crate::i18n::t("meeting.gateway_not_ready").into());
         return;
     };
     let include_system = s.meeting.include_system;
@@ -195,17 +199,16 @@ fn open_session(
     let m = Meeting::start_authenticated(port, &id, meeting::CHUNK_SECS, conn.token.as_deref())
         .map_err(&fail)?;
     let mic = Capture::start(None, None, m.mic_sink())
-        .map_err(|e| fail(format!("No se pudo abrir el micrófono: {}", e.message)))?;
+        .map_err(|e| fail(crate::i18n::tf("meeting.mic_failed", &[("err", &e.message)])))?;
     let system = if include_system {
-        let src = pick_system_source().ok_or_else(|| {
-            fail(
-                crate::i18n::t("meeting.no_system_audio")
-                    .into(),
-            )
-        })?;
+        let src = pick_system_source()
+            .ok_or_else(|| fail(crate::i18n::t("meeting.no_system_audio").into()))?;
         Some(
             Capture::start(Some(&src), None, m.system_sink()).map_err(|e| {
-                fail(crate::i18n::tf("meeting.system_audio_failed", &[("error", &e.message.to_string())]))
+                fail(crate::i18n::tf(
+                    "meeting.system_audio_failed",
+                    &[("error", &e.message.to_string())],
+                ))
             })?,
         )
     } else {
@@ -255,7 +258,12 @@ fn make_report(s: &mut State, id: String) {
         let mut d = data.lock().unwrap();
         d.generating = None;
         match r {
-            Ok(path) => d.notice = Some(crate::i18n::tf("meeting.report_ready", &[("path", &path.to_string())])),
+            Ok(path) => {
+                d.notice = Some(crate::i18n::tf(
+                    "meeting.report_ready",
+                    &[("path", &path.to_string())],
+                ))
+            }
             Err(e) => d.error = Some(e.to_string()),
         }
         if let Ok(l) = list {
@@ -317,9 +325,13 @@ pub fn view(s: &State) -> El {
             .fill(red)
             .child(rune::icon(&icons::MIC_OFF, 15.0).color(rune::Color::WHITE))
             .child(
-                text(if d.stopping { crate::i18n::t("meeting.closing") } else { crate::i18n::t("meeting.stop") })
-                    .font(TextStyle::new(13.0, 700.0))
-                    .color(rune::Color::WHITE),
+                text(if d.stopping {
+                    crate::i18n::t("meeting.closing")
+                } else {
+                    crate::i18n::t("meeting.stop")
+                })
+                .font(TextStyle::new(13.0, 700.0))
+                .color(rune::Color::WHITE),
             )
             .tap(|s: &mut State| stop(s))
     } else {
@@ -334,9 +346,13 @@ pub fn view(s: &State) -> El {
             .shadow(0.0, 14.0, amber.alpha(0.25))
             .child(rune::icon(&icons::MIC, 15.0).color(th::on_amber()))
             .child(
-                text(if d.starting { crate::i18n::t("meeting.opening") } else { crate::i18n::t("meeting.start") })
-                    .font(TextStyle::new(13.0, 700.0))
-                    .color(th::on_amber()),
+                text(if d.starting {
+                    crate::i18n::t("meeting.opening")
+                } else {
+                    crate::i18n::t("meeting.start")
+                })
+                .font(TextStyle::new(13.0, 700.0))
+                .color(th::on_amber()),
             )
             .tap(|s: &mut State| start(s))
     };
@@ -466,9 +482,12 @@ pub fn view(s: &State) -> El {
             .border(1.0, th::border_subtle())
             .child(rune::icon(&icons::HISTORY, 14.0).color(th::muted_foreground()))
             .child(
-                text(crate::i18n::tf("meeting.history", &[("count", &d.sessions.len().to_string())]))
-                    .font(TextStyle::new(10.5, 600.0).tracking(1.2))
-                    .color(th::muted_foreground()),
+                text(crate::i18n::tf(
+                    "meeting.history",
+                    &[("count", &d.sessions.len().to_string())],
+                ))
+                .font(TextStyle::new(10.5, 600.0).tracking(1.2))
+                .color(th::muted_foreground()),
             ),
     );
     for sess in d.sessions.iter().take(30) {
@@ -507,9 +526,12 @@ pub fn view(s: &State) -> El {
                             ),
                     )
                     .child(
-                        text(crate::i18n::tf("meeting.fragments", &[("count", &sess.segments.to_string())]))
-                            .font(TextStyle::new(10.5, 400.0))
-                            .color(th::text_muted()),
+                        text(crate::i18n::tf(
+                            "meeting.fragments",
+                            &[("count", &sess.segments.to_string())],
+                        ))
+                        .font(TextStyle::new(10.5, 400.0))
+                        .color(th::text_muted()),
                     ),
             );
         if sess.status != "active" && sess.segments > 0 {
@@ -538,10 +560,13 @@ pub fn view(s: &State) -> El {
         }
         if let Some(p) = &sess.report_path {
             c = c.child(
-                text(crate::i18n::tf("meeting.report_path", &[("path", &p.to_string())]))
-                    .font(TextStyle::new(10.0, 400.0).mono())
-                    .color(th::text_muted())
-                    .wrap(),
+                text(crate::i18n::tf(
+                    "meeting.report_path",
+                    &[("path", &p.to_string())],
+                ))
+                .font(TextStyle::new(10.0, 400.0).mono())
+                .color(th::text_muted())
+                .wrap(),
             );
         }
         past = past.child(c);

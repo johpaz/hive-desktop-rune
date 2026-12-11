@@ -1,7 +1,6 @@
 //! Estado en vivo del lienzo: grafo de nodos y aristas, eventos de trabajo.
 //! Mensajes `canvas:*` del WebSocket, según `stores/canvasStore.ts` de la UI web.
 
-
 use serde_json::Value;
 
 const MAX_WORK_EVENTS: usize = 64;

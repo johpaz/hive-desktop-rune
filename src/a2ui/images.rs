@@ -135,17 +135,20 @@ pub fn resolve(raw: &str, origin: Option<&Origin>) -> Result<(String, bool), Str
     let base = origin.and_then(|o| Url::parse(&o.base).ok());
     let url = if raw.starts_with('/') && !raw.starts_with("//") {
         base.as_ref()
-            .ok_or("ruta relativa sin gateway")?
+            .ok_or(crate::i18n::t("a2ui.img_relative"))?
             .join(raw)
             .map_err(|e| e.to_string())?
     } else {
-        Url::parse(raw).map_err(|_| "URL inválida".to_string())?
+        Url::parse(raw).map_err(|_| crate::i18n::t("a2ui.img_bad_url").to_string())?
     };
     if !matches!(url.scheme(), "http" | "https") {
-        return Err(format!("esquema no permitido: {}", url.scheme()));
+        return Err(crate::i18n::tf(
+            "a2ui.img_scheme",
+            &[("scheme", url.scheme())],
+        ));
     }
     if !url.username().is_empty() || url.password().is_some() {
-        return Err("URL con credenciales".into());
+        return Err(crate::i18n::t("a2ui.img_credentials").into());
     }
     let is_gateway = base.as_ref().is_some_and(|b| same_origin(b, &url));
     if !is_gateway {
@@ -162,7 +165,7 @@ pub fn resolve(raw: &str, origin: Option<&Origin>) -> Result<(String, bool), Str
             None => true,
         };
         if local {
-            return Err("dirección local o privada no permitida".into());
+            return Err(crate::i18n::t("a2ui.img_private").into());
         }
     }
     Ok((url.to_string(), is_gateway))
@@ -175,7 +178,7 @@ pub fn external_link(raw: &str) -> Result<(String, String), String> {
     let host = Url::parse(&full)
         .ok()
         .and_then(|u| u.host_str().map(str::to_string))
-        .ok_or("URL sin host")?;
+        .ok_or(crate::i18n::t("a2ui.img_no_host"))?;
     Ok((full, host))
 }
 
@@ -195,7 +198,7 @@ pub fn open_in_browser(url: &str) -> Result<(), String> {
         .stderr(std::process::Stdio::null())
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("No se pudo abrir el navegador: {e}"))
+        .map_err(|e| crate::i18n::tf("a2ui.browser_open", &[("err", &e.to_string())]))
 }
 
 /// Decodifica a RGBA8. Rechaza imágenes enormes antes de reservar memoria para los píxeles.
@@ -205,12 +208,15 @@ pub fn decode(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
         .map_err(|e| e.to_string())?;
     let (w, h) = reader
         .into_dimensions()
-        .map_err(|_| "no es una imagen reconocible".to_string())?;
+        .map_err(|_| crate::i18n::t("a2ui.img_unrecognized").to_string())?;
     if w == 0 || h == 0 || w > MAX_DIM || h > MAX_DIM {
-        return Err(format!("imagen demasiado grande ({w}×{h})"));
+        return Err(crate::i18n::tf(
+            "a2ui.img_too_big",
+            &[("w", &w.to_string()), ("h", &h.to_string())],
+        ));
     }
-    let img =
-        image::load_from_memory(bytes).map_err(|_| "no es una imagen reconocible".to_string())?;
+    let img = image::load_from_memory(bytes)
+        .map_err(|_| crate::i18n::t("a2ui.img_unrecognized").to_string())?;
     Ok((w, h, img.to_rgba8().into_raw()))
 }
 
@@ -229,14 +235,14 @@ pub fn fetch(url: &str, origin: Option<&Origin>, max_bytes: u64) -> Result<Vec<u
     }
     let resp = req
         .call()
-        .map_err(|e| format!("no se pudo descargar: {e}"))?;
+        .map_err(|e| crate::i18n::tf("a2ui.download_failed", &[("err", &e.to_string())]))?;
     let mut bytes = Vec::new();
     resp.into_reader()
         .take(max_bytes + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| format!("lectura fallida: {e}"))?;
+        .map_err(|e| crate::i18n::tf("a2ui.read_failed", &[("err", &e.to_string())]))?;
     if bytes.len() as u64 > max_bytes {
-        return Err("archivo demasiado pesado".into());
+        return Err(crate::i18n::t("a2ui.file_too_heavy").into());
     }
     Ok(bytes)
 }

@@ -7,10 +7,10 @@
 
 pub mod agents;
 pub mod connectors_page;
-pub mod runs_page;
 pub mod icons;
 pub mod live;
 pub mod panel;
+pub mod runs_page;
 pub mod shell;
 pub mod system_pages;
 pub mod theme;

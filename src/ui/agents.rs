@@ -202,30 +202,113 @@ fn hero(s: &State) -> El {
         });
     // Aviso si el servidor tiene más de un coordinador (p. ej. por crear agentes con el `POST` de REST): se corrige a mano.
     let warning = (!extras.is_empty()).then(|| {
-        row().key("agents/extra-coordinators").w_full().px(14.0).py(10.0).gap(12.0).center_y().radius(10.0).fill(th::amber().alpha(0.1)).border(1.0, th::amber().alpha(0.35))
-            .child(text(crate::i18n::tn_with("agents.extra_coordinators", extras.len() as u64, &[("names", &extras.join(", "))])).font(type_::LABEL).color(th::foreground()).wrap().grow(1.0))
+        row()
+            .key("agents/extra-coordinators")
+            .w_full()
+            .px(14.0)
+            .py(10.0)
+            .gap(12.0)
+            .center_y()
+            .radius(10.0)
+            .fill(th::amber().alpha(0.1))
+            .border(1.0, th::amber().alpha(0.35))
             .child(
-                row().key("agents/fix-coordinators").px(14.0).py(7.0).radius(8.0).fill(th::amber()).center()
-                    .child(text(crate::i18n::t("agents.fix")).font(TextStyle::new(12.0, 700.0)).color(th::on_amber()))
+                text(crate::i18n::tn_with(
+                    "agents.extra_coordinators",
+                    extras.len() as u64,
+                    &[("names", &extras.join(", "))],
+                ))
+                .font(type_::LABEL)
+                .color(th::foreground())
+                .wrap()
+                .grow(1.0),
+            )
+            .child(
+                row()
+                    .key("agents/fix-coordinators")
+                    .px(14.0)
+                    .py(7.0)
+                    .radius(8.0)
+                    .fill(th::amber())
+                    .center()
+                    .child(
+                        text(crate::i18n::t("agents.fix"))
+                            .font(TextStyle::new(12.0, 700.0))
+                            .color(th::on_amber()),
+                    )
                     .tap(|s: &mut State| s.settings.dispatch(Action::DemoteExtraCoordinators)),
             )
     });
-    card().key("agents/hero").w_full().px(24.0).py(20.0).gap(8.0)
+    card()
+        .key("agents/hero")
+        .w_full()
+        .px(24.0)
+        .py(20.0)
+        .gap(8.0)
         .child(
-            (if s.content_width()<920.0 {col()}else{row()}).w_full().gap(16.0).flex_wrap().justify_between()
+            (if s.content_width() < 920.0 {
+                col()
+            } else {
+                row()
+            })
+            .w_full()
+            .gap(16.0)
+            .flex_wrap()
+            .justify_between()
+            .child(
+                col()
+                    .shrink()
+                    .grow(1.0)
+                    .gap(8.0)
+                    .child(
+                        row()
+                            .gap(8.0)
+                            .center_y()
+                            .child(rune::el().size(6.0, 6.0).radius(3.0).fill(th::blue()))
+                            .child(
+                                text(crate::i18n::t("agents.eyebrow_caps"))
+                                    .font(TextStyle::new(9.5, 700.0).mono().tracking(1.8))
+                                    .color(th::blue()),
+                            ),
+                    )
+                    .child(
+                        row()
+                            .w_full()
+                            .gap(10.0)
+                            .flex_wrap()
+                            .items_end()
+                            .child(
+                                text(crate::i18n::t("agents.your_hive"))
+                                    .font(TextStyle::new(34.0, 800.0))
+                                    .color(th::foreground()),
+                            )
+                            .child(
+                                text("inteligente")
+                                    .font(TextStyle::new(34.0, 800.0))
+                                    .color(th::amber()),
+                            ),
+                    )
+                    .child(
+                        text(crate::i18n::t("agents.sub"))
+                            .font(type_::BODY.lh(20.0))
+                            .color(th::muted_foreground()),
+                    ),
+            )
+            .child(
+                (if s.content_width() < 920.0 {
+                    row().w_full().flex_wrap().justify_between().center_y()
+                } else {
+                    col().items_end()
+                })
+                .gap(14.0)
                 .child(
-                    col().shrink().grow(1.0).gap(8.0)
-                        .child(row().gap(8.0).center_y().child(rune::el().size(6.0, 6.0).radius(3.0).fill(th::blue())).child(text(crate::i18n::t("agents.eyebrow_caps")).font(TextStyle::new(9.5, 700.0).mono().tracking(1.8)).color(th::blue())))
-                        .child(row().w_full().gap(10.0).flex_wrap().items_end()
-                            .child(text(crate::i18n::t("agents.your_hive")).font(TextStyle::new(34.0, 800.0)).color(th::foreground()))
-                            .child(text("inteligente").font(TextStyle::new(34.0, 800.0)).color(th::amber())))
-                        .child(text(crate::i18n::t("agents.sub")).font(type_::BODY.lh(20.0)).color(th::muted_foreground())),
+                    row()
+                        .gap(20.0)
+                        .child(stat(active, "activos", th::green()))
+                        .child(stat(specialists, "especialistas", th::blue())),
                 )
-                .child(
-                    (if s.content_width()<920.0 {row().w_full().flex_wrap().justify_between().center_y()}else{col().items_end()}).gap(14.0)
-                        .child(row().gap(20.0).child(stat(active, "activos", th::green())).child(stat(specialists, "especialistas", th::blue())))
-                        .child(row().gap(10.0).child(sync).child(deploy)),
-                ),
+                .child(row().gap(10.0).child(sync).child(deploy)),
+            ),
         )
         .children(warning)
 }
@@ -300,7 +383,10 @@ fn node_card(s: &State, a: &Agent) -> El {
     let status = if a.enabled {
         (crate::i18n::t("common.active_caps"), th::green())
     } else {
-        (crate::i18n::t("common.inactive_caps"), th::muted_foreground())
+        (
+            crate::i18n::t("common.inactive_caps"),
+            th::muted_foreground(),
+        )
     };
     let desc = if a.description.is_empty() {
         crate::i18n::t("agents.no_description").to_string()
@@ -379,7 +465,12 @@ fn node_card(s: &State, a: &Agent) -> El {
                         .color(th::muted_foreground())
                         .wrap(),
                 )
-                .child(info_box(&icons::BRAIN, crate::i18n::t("agents.engine"), provider, false))
+                .child(info_box(
+                    &icons::BRAIN,
+                    crate::i18n::t("agents.engine"),
+                    provider,
+                    false,
+                ))
                 .child(info_box(
                     &icons::SPARKLES,
                     crate::i18n::t("agents.model"),
@@ -457,7 +548,10 @@ fn node_card(s: &State, a: &Agent) -> El {
                         )
                         .tap(|s: &mut State| {
                             s.agents_detail = true;
-                            if let Some(id) = current(&s.settings.shown.agents, s.agents_sel.as_deref()).map(|a| a.id.clone()) {
+                            if let Some(id) =
+                                current(&s.settings.shown.agents, s.agents_sel.as_deref())
+                                    .map(|a| a.id.clone())
+                            {
                                 crate::ui::runs_page::bind_agent(s, &id);
                             }
                         }),
@@ -536,7 +630,7 @@ fn node_hex(a: &Agent, coord: bool, selected: bool, x: f32, y: f32) -> El {
                 .font(TextStyle::new(8.0, 600.0).tracking(1.4))
                 .color(th::amber().alpha(0.7))
         } else {
-            text(format!("{tools} tools · {skills} skills"))
+            text(crate::i18n::tf("agents.tools_skills", &[("tools", &tools.to_string()), ("skills", &skills.to_string())]))
                 .font(TextStyle::new(8.0, 500.0))
                 .color(th::text_muted())
         });
@@ -777,15 +871,92 @@ fn editor(s: &State) -> El {
                 f.enabled = !f.enabled;
             }
         });
-    let mut c = card().key("agents/editor").grow(1.0).min_w(0.0).padding(22.0).gap(14.0)
-        .child(row().gap(12.0).center_y().child(row().size(34.0, 34.0).radius(9.0).center().fill(th::amber().alpha(0.12)).border(1.0, th::amber().alpha(0.3)).child(rune::icon(&icons::PENCIL, 16.0).color(th::amber())))
-            .child(col().shrink().gap(2.0).child(text(crate::i18n::t("agents.configure_caps")).font(TextStyle::new(12.0, 700.0).tracking(2.0)).color(th::foreground())).child(text(crate::i18n::t("agents.config_note")).font(TextStyle::new(11.0, 400.0)).color(th::text_muted()))))
-        .child(labelled(crate::i18n::t("common.name"), field(&f.name, "agents/f/name".into(), crate::i18n::t("agents.agent_name"), |s: &mut State| &mut s.settings.agent_form.as_mut().expect("formulario").name)))
-        .child(labelled(crate::i18n::t("common.description"), field(&f.desc, "agents/f/desc".into(), crate::i18n::t("agents.what_it_does"), |s: &mut State| &mut s.settings.agent_form.as_mut().expect("formulario").desc)))
-        .child(labelled(crate::i18n::t("agents.system_prompt"), area(&f.prompt, "agents/f/prompt", |s: &mut State| &mut s.settings.agent_form.as_mut().expect("formulario").prompt)))
-        .child(row().w_full().gap(14.0)
-            .child(col().grow(1.0).w(0.0).child(labelled(crate::i18n::t("agents.tone"), field(&f.tone, "agents/f/tone".into(), "friendly, professional…", |s: &mut State| &mut s.settings.agent_form.as_mut().expect("formulario").tone))))
-            .child(col().grow(1.0).w(0.0).child(labelled(crate::i18n::t("agents.max_iterations_short"), field(&f.iters, "agents/f/iters".into(), "1 – 200", |s: &mut State| &mut s.settings.agent_form.as_mut().expect("formulario").iters)))))
+    let mut c = card()
+        .key("agents/editor")
+        .grow(1.0)
+        .min_w(0.0)
+        .padding(22.0)
+        .gap(14.0)
+        .child(
+            row()
+                .gap(12.0)
+                .center_y()
+                .child(
+                    row()
+                        .size(34.0, 34.0)
+                        .radius(9.0)
+                        .center()
+                        .fill(th::amber().alpha(0.12))
+                        .border(1.0, th::amber().alpha(0.3))
+                        .child(rune::icon(&icons::PENCIL, 16.0).color(th::amber())),
+                )
+                .child(
+                    col()
+                        .shrink()
+                        .gap(2.0)
+                        .child(
+                            text(crate::i18n::t("agents.configure_caps"))
+                                .font(TextStyle::new(12.0, 700.0).tracking(2.0))
+                                .color(th::foreground()),
+                        )
+                        .child(
+                            text(crate::i18n::t("agents.config_note"))
+                                .font(TextStyle::new(11.0, 400.0))
+                                .color(th::text_muted()),
+                        ),
+                ),
+        )
+        .child(labelled(
+            crate::i18n::t("common.name"),
+            field(
+                &f.name,
+                "agents/f/name".into(),
+                crate::i18n::t("agents.agent_name"),
+                |s: &mut State| &mut s.settings.agent_form.as_mut().expect("formulario").name,
+            ),
+        ))
+        .child(labelled(
+            crate::i18n::t("common.description"),
+            field(
+                &f.desc,
+                "agents/f/desc".into(),
+                crate::i18n::t("agents.what_it_does"),
+                |s: &mut State| &mut s.settings.agent_form.as_mut().expect("formulario").desc,
+            ),
+        ))
+        .child(labelled(
+            crate::i18n::t("agents.system_prompt"),
+            area(&f.prompt, "agents/f/prompt", |s: &mut State| {
+                &mut s.settings.agent_form.as_mut().expect("formulario").prompt
+            }),
+        ))
+        .child(
+            row()
+                .w_full()
+                .gap(14.0)
+                .child(col().grow(1.0).w(0.0).child(labelled(
+                    crate::i18n::t("agents.tone"),
+                    field(
+                        &f.tone,
+                        "agents/f/tone".into(),
+                        "friendly, professional…",
+                        |s: &mut State| {
+                            &mut s.settings.agent_form.as_mut().expect("formulario").tone
+                        },
+                    ),
+                )))
+                .child(col().grow(1.0).w(0.0).child(labelled(
+                    crate::i18n::t("agents.max_iterations_short"),
+                    field(
+                        &f.iters,
+                        "agents/f/iters".into(),
+                        "1 – 200",
+                        |s: &mut State| {
+                            &mut s.settings.agent_form.as_mut().expect("formulario").iters
+                        },
+                    ),
+                ))),
+        )
         .child(toggle)
         .child(row().gap(10.0).child(save).child(cancel));
     if let Some(e) = &s.settings.shown.error {
@@ -913,7 +1084,7 @@ fn create_form(s: &State) -> El {
         .border(1.0, th::border_base())
         .center()
         .child(
-            text("Cancelar")
+            text(crate::i18n::t("agents.cancel"))
                 .font(TextStyle::new(13.0, 500.0))
                 .color(th::foreground()),
         )
@@ -1041,7 +1212,12 @@ fn create_form(s: &State) -> El {
             },
         ));
     if usable.is_empty() {
-        c = c.child(text(crate::i18n::t("agents.new.no_providers")).font(type_::LABEL).color(th::muted_foreground()).wrap());
+        c = c.child(
+            text(crate::i18n::t("agents.new.no_providers"))
+                .font(type_::LABEL)
+                .color(th::muted_foreground())
+                .wrap(),
+        );
     }
     if let Some(e) = &s.settings.shown.error {
         c = c.child(text(e.clone()).font(type_::LABEL).color(th::red()).wrap());
@@ -1169,7 +1345,10 @@ fn detail(s: &State, a: &Agent) -> El {
                     col()
                         .gap(6.0)
                         .items_end()
-                        .child(caption(crate::i18n::t("agents.operational_status"), th::text_muted()))
+                        .child(caption(
+                            crate::i18n::t("agents.operational_status"),
+                            th::text_muted(),
+                        ))
                         .child(
                             row()
                                 .px(18.0)
@@ -1332,7 +1511,10 @@ fn detail(s: &State, a: &Agent) -> El {
                         .child(count(skills.len(), "Skills", th::amber())),
                 ),
         )
-        .child(caption(crate::i18n::t("agents.tools_available"), th::green()))
+        .child(caption(
+            crate::i18n::t("agents.tools_available"),
+            th::green(),
+        ))
         .children(tools.is_empty().then(|| {
             text(crate::i18n::t("agents.no_tools"))
                 .font(type_::BODY)

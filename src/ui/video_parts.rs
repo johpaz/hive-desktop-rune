@@ -245,7 +245,7 @@ pub fn swatches(
             |s| &mut s.video_ui.hex,
         )))
         .child(crate::settings::view::button(
-            "Aplicar color",
+            crate::i18n::t("video.apply_color"),
             format!("{key}/apply"),
             th::glass_strong(),
             move |s: &mut State| {
@@ -259,7 +259,7 @@ pub fn swatches(
                     apply(s, t.to_uppercase());
                 } else {
                     s.video
-                        .fail("El color va como #RRGGBB, por ejemplo #22C55E.".into());
+                        .fail(crate::i18n::t("video.color_format").into());
                 }
             },
         ));
@@ -316,6 +316,6 @@ pub fn thumb(s: &State, key: String, artifact: Option<&str>, width: f32, tall: f
                     .pixels_fit(&slot.pixels, rune::SurfaceFit::Fit),
             ),
         Status::Loading => frame(Some(hint("…"))),
-        Status::Failed(_) => frame(Some(hint("sin vista"))),
+        Status::Failed(_) => frame(Some(hint(crate::i18n::t("video.no_preview")))),
     }
 }

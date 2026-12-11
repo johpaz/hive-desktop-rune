@@ -20,36 +20,36 @@ pub const RESOLUTIONS: [&str; 3] = ["360p", "720p", "1080p"];
 pub const ASPECTS: [&str; 2] = ["9:16", "16:9"];
 /// `(id, etiqueta)` de los estilos visuales.
 pub const PRESETS: [(&str, &str); 6] = [
-    ("swiss", "Pulso suizo"),
-    ("velvet", "Terciopelo"),
-    ("soft", "Señal suave"),
-    ("maximal", "Tipografía fuerte"),
-    ("drift", "Deriva de datos"),
-    ("shadow", "Corte oscuro"),
+    ("swiss", "video.preset.swiss"),
+    ("velvet", "video.preset.velvet"),
+    ("soft", "video.preset.soft"),
+    ("maximal", "video.preset.maximal"),
+    ("drift", "video.preset.drift"),
+    ("shadow", "video.preset.shadow"),
 ];
 pub const SOURCES: [(&str, &str); 3] = [
-    ("clip", "Clip de Gemini"),
-    ("card", "Tarjeta de gráficos"),
-    ("image", "Imagen con movimiento"),
+    ("clip", "video.source.clip"),
+    ("card", "video.source.card"),
+    ("image", "video.source.image"),
 ];
 pub const CARD_KINDS: [(&str, &str); 6] = [
-    ("title", "Título"),
-    ("stat", "Cifra"),
-    ("list", "Lista"),
-    ("quote", "Cita"),
-    ("compare", "Comparación"),
-    ("cta", "Llamada a la acción"),
+    ("title", "video.card.title"),
+    ("stat", "video.card.stat"),
+    ("list", "video.card.list"),
+    ("quote", "video.card.quote"),
+    ("compare", "video.card.compare"),
+    ("cta", "video.card.cta"),
 ];
 pub const FX: [(&str, &str); 9] = [
-    ("none", "Sin efecto"),
-    ("studio", "Estudio"),
-    ("podcast", "Podcast"),
-    ("intimate", "Íntima"),
-    ("radio", "Radio"),
-    ("telephone", "Teléfono"),
-    ("megaphone", "Megáfono"),
-    ("cinematic", "Cinematográfica"),
-    ("hall", "Sala amplia"),
+    ("none", "video.fx.none"),
+    ("studio", "video.fx.studio"),
+    ("podcast", "video.fx.podcast"),
+    ("intimate", "video.fx.intimate"),
+    ("radio", "video.fx.radio"),
+    ("telephone", "video.fx.telephone"),
+    ("megaphone", "video.fx.megaphone"),
+    ("cinematic", "video.fx.cinematic"),
+    ("hall", "video.fx.hall"),
 ];
 
 /// Lo que se edita de una escena.
@@ -84,11 +84,11 @@ pub struct SceneEdit {
 }
 
 pub const GRAPHICS: [(&str, &str); 5] = [
-    ("none", "Sin gráfico"),
-    ("title", "Título arriba"),
-    ("lower_third", "Tercio inferior"),
-    ("stat", "Dato destacado"),
-    ("cta", "Llamada a la acción"),
+    ("none", "video.graphic.none"),
+    ("title", "video.graphic.title"),
+    ("lower_third", "video.graphic.lower_third"),
+    ("stat", "video.graphic.stat"),
+    ("cta", "video.graphic.cta"),
 ];
 
 impl SceneEdit {
@@ -582,10 +582,7 @@ pub fn view(s: &State) -> El {
     ));
     content = content.child(banner(s));
     if d.loaded && !d.enabled {
-        content = content.child(note(
-            crate::i18n::t("video.need_gemini"),
-            th::amber(),
-        ));
+        content = content.child(note(crate::i18n::t("video.need_gemini"), th::amber()));
     }
     content = content.child(new_reel(s)).child(projects(s));
     if let Some(p) = s
@@ -626,6 +623,15 @@ fn refresh_button(s: &State) -> El {
         })
 }
 
+/// Las etiquetas de las listas fijas son claves de traducción; lo que no lo es (una fuente, una resolución) se muestra tal cual.
+pub(super) fn name_of(name: &'static str) -> &'static str {
+    if crate::i18n::has(name) {
+        crate::i18n::t(name)
+    } else {
+        name
+    }
+}
+
 pub(super) fn pills(
     key: &str,
     items: &[(&'static str, &'static str)],
@@ -636,7 +642,7 @@ pub(super) fn pills(
     for (id, name) in items {
         let (id, on) = (*id, on.clone());
         r = r.child(pill(
-            name.to_string(),
+            name_of(name).to_string(),
             format!("{key}/{id}"),
             current == id,
             move |s: &mut State| on(s, id),
@@ -804,7 +810,7 @@ fn projects(s: &State) -> El {
                         .flex_wrap()
                         .center_y()
                         .child(chip(status_label(status), tone))
-                        .child(chip(&format!("{scenes} ESCENAS"), th::muted_foreground()))
+                        .child(chip(&crate::i18n::tf("video.scenes_caps", &[("count", &scenes.to_string())]), th::muted_foreground()))
                         .child(chip(
                             &format!(
                                 "{} · {}",
@@ -918,18 +924,17 @@ fn editor(s: &State, p: &Value) -> El {
                 col()
                     .gap(3.0)
                     .child(
-                        text(p["title"].as_str().unwrap_or(crate::i18n::t("video.reel")).to_string())
-                            .font(TextStyle::new(22.0, 800.0))
-                            .color(th::foreground())
-                            .wrap(),
+                        text(
+                            p["title"]
+                                .as_str()
+                                .unwrap_or(crate::i18n::t("video.reel"))
+                                .to_string(),
+                        )
+                        .font(TextStyle::new(22.0, 800.0))
+                        .color(th::foreground())
+                        .wrap(),
                     )
-                    .child(hint(&format!(
-                        "{} · {} · objetivo {} s · {} s en escenas",
-                        p["aspect_ratio"].as_str().unwrap_or("9:16"),
-                        p["resolution"].as_str().unwrap_or("720p"),
-                        p["target_seconds"].as_f64().unwrap_or(0.0).round(),
-                        local.round()
-                    ))),
+                    .child(hint(&crate::i18n::tf("video.project_meta", &[("aspect", p["aspect_ratio"].as_str().unwrap_or("9:16")), ("resolution", p["resolution"].as_str().unwrap_or("720p")), ("target", &p["target_seconds"].as_f64().unwrap_or(0.0).round().to_string()), ("scenes", &local.round().to_string())]))),
             )
             .child(actions),
     );
@@ -1060,11 +1065,7 @@ fn editor(s: &State, p: &Value) -> El {
     }
     if local > max_total {
         scenes = scenes.child(note(
-            &format!(
-                "Las escenas suman {} s; el máximo es {} s.",
-                local.round(),
-                max_total.round()
-            ),
+            &crate::i18n::tf("video.scenes_over", &[("total", &local.round().to_string()), ("max", &max_total.round().to_string())]),
             th::red(),
         ));
     }
@@ -1120,11 +1121,7 @@ fn editor(s: &State, p: &Value) -> El {
     page_body = page_body.child(step_card(
         3,
         crate::i18n::t("video.step.scenes"),
-        &format!(
-            "Cada escena es un clip de {} a {} s. El vestuario y la escenografía los propone el Director de video; puedes ajustarlos.",
-            limits["min_clip_seconds"].as_u64().unwrap_or(3),
-            limits["max_clip_seconds"].as_u64().unwrap_or(15)
-        ),
+        &crate::i18n::tf("video.scenes_help", &[("min", &limits["min_clip_seconds"].as_u64().unwrap_or(3).to_string()), ("max", &limits["max_clip_seconds"].as_u64().unwrap_or(15).to_string())]),
         None,
         scenes.child(add),
     ));
@@ -1194,7 +1191,7 @@ fn strip_tags(t: &str) -> String {
 }
 
 fn fx_label(id: &str) -> &str {
-    FX.iter().find(|f| f.0 == id).map_or(id, |f| f.1)
+    FX.iter().find(|f| f.0 == id).map_or(id, |f| name_of(f.1))
 }
 
 fn card_hint(kind: &str) -> &'static str {
@@ -1220,9 +1217,15 @@ fn card_editor(key: &str, i: usize, sc: &SceneEdit) -> El {
             Some(crate::i18n::t("video.card.source_caps")),
         ),
         "list" => (crate::i18n::t("video.card.heading_caps"), None),
-        "quote" => (crate::i18n::t("video.card.quote_caps"), Some(crate::i18n::t("video.card.author_caps"))),
+        "quote" => (
+            crate::i18n::t("video.card.quote_caps"),
+            Some(crate::i18n::t("video.card.author_caps")),
+        ),
         "compare" => (crate::i18n::t("video.card.heading_caps"), None),
-        _ => (crate::i18n::t("video.card.cta_what_caps"), Some(crate::i18n::t("video.card.cta_link_caps"))),
+        _ => (
+            crate::i18n::t("video.card.cta_what_caps"),
+            Some(crate::i18n::t("video.card.cta_link_caps")),
+        ),
     };
     let mut c = col().w_full().gap(8.0).child(pills(
         &format!("{key}/kind"),
@@ -1282,7 +1285,11 @@ fn card_editor(key: &str, i: usize, sc: &SceneEdit) -> El {
                     .child(field(
                         &sc.col_label[n],
                         format!("{key}/clabel{n}"),
-                        if n == 0 { crate::i18n::t("video.card.before") } else { crate::i18n::t("video.card.after") },
+                        if n == 0 {
+                            crate::i18n::t("video.card.before")
+                        } else {
+                            crate::i18n::t("video.card.after")
+                        },
                         move |s| &mut pick_scene(s, i).col_label[n],
                     ))
                     .child(field(
@@ -1325,7 +1332,7 @@ fn scene_card(s: &State, id: &str, i: usize, sc: &SceneEdit, p: &Value) -> El {
             .center_y()
             .child(icon_box(&icons::VIDEO, tone, 30.0))
             .child(
-                text(format!("Escena {}", i + 1))
+                text(crate::i18n::tf("video.scene_n", &[("n", &(i + 1).to_string())]))
                     .font(TextStyle::new(13.5, 700.0))
                     .color(th::foreground()),
             )
@@ -1355,22 +1362,22 @@ fn scene_card(s: &State, id: &str, i: usize, sc: &SceneEdit, p: &Value) -> El {
         .filter(|a| !a.is_empty())
     {
         c = c
-            .child(label(
-                crate::i18n::t("video.scene.image_caps"),
-            ))
+            .child(label(crate::i18n::t("video.scene.image_caps")))
             .child(thumb(s, format!("{key}/look"), Some(look), 108.0, 192.0));
     }
     if let Some(poster) = server["poster_artifact_id"]
         .as_str()
         .filter(|a| !a.is_empty())
     {
-        c = c.child(label(crate::i18n::t("video.scene.frame_caps"))).child(thumb(
-            s,
-            format!("{key}/poster"),
-            Some(poster),
-            108.0,
-            192.0,
-        ));
+        c = c
+            .child(label(crate::i18n::t("video.scene.frame_caps")))
+            .child(thumb(
+                s,
+                format!("{key}/poster"),
+                Some(poster),
+                108.0,
+                192.0,
+            ));
     }
     c = c
         .child(pills(
@@ -1394,12 +1401,14 @@ fn scene_card(s: &State, id: &str, i: usize, sc: &SceneEdit, p: &Value) -> El {
             "image" => crate::i18n::t("video.source.image_help"),
             _ => crate::i18n::t("video.source.clip_help"),
         }));
-    c = c.child(label(crate::i18n::t("video.scene.seconds_caps"))).child(field(
-        &sc.seconds,
-        format!("{key}/seconds"),
-        "5",
-        move |s| &mut pick_scene(s, i).seconds,
-    ));
+    c = c
+        .child(label(crate::i18n::t("video.scene.seconds_caps")))
+        .child(field(
+            &sc.seconds,
+            format!("{key}/seconds"),
+            "5",
+            move |s| &mut pick_scene(s, i).seconds,
+        ));
     if sc.source == "card" {
         c = c.child(card_editor(&key, i, sc));
     } else {
@@ -1459,7 +1468,9 @@ fn scene_card(s: &State, id: &str, i: usize, sc: &SceneEdit, p: &Value) -> El {
                     },
                 ));
             }
-            c = c.child(label(crate::i18n::t("video.scene.who_caps"))).child(who);
+            c = c
+                .child(label(crate::i18n::t("video.scene.who_caps")))
+                .child(who);
         }
     }
     // Diálogo con su cupo de caracteres.
@@ -1559,33 +1570,35 @@ fn scene_card(s: &State, id: &str, i: usize, sc: &SceneEdit, p: &Value) -> El {
             None => "none".to_string(),
         };
         let who = if sc.characters.is_empty() {
-            "narrador"
+            crate::i18n::t("video.who_narrator")
         } else {
-            "personaje"
+            crate::i18n::t("video.who_character")
         };
         let current = sc.fx.clone().unwrap_or_else(|| inherited.clone());
         let mut fxs = row().gap(6.0).flex_wrap();
         fxs = fxs.child(pill(
-            format!("Como el {who} ({})", fx_label(&inherited)),
+            crate::i18n::tf("video.fx_inherit", &[("who", who), ("fx", fx_label(&inherited))]),
             format!("{key}/fx/inherit"),
             sc.fx.is_none(),
             move |s: &mut State| pick_scene(s, i).fx = None,
         ));
         for (fid, name) in FX {
             fxs = fxs.child(pill(
-                name.to_string(),
+                name_of(name).to_string(),
                 format!("{key}/fx/{fid}"),
                 sc.fx.as_deref() == Some(fid),
                 move |s: &mut State| pick_scene(s, i).fx = Some(fid.to_string()),
             ));
         }
-        c = c.child(label(crate::i18n::t("video.scene.voice_fx_caps"))).child(fxs);
+        c = c
+            .child(label(crate::i18n::t("video.scene.voice_fx_caps")))
+            .child(fxs);
         let sug = &p["fx_suggestions"][i];
         if let Some(sid) = sug["id"].as_str().filter(|x| *x != current) {
             let sid = sid.to_string();
             let reason = sug["reason"].as_str().unwrap_or_default();
             c = c.child(button(
-                &format!("Sugerido: {} · {reason}", fx_label(&sid)),
+                &crate::i18n::tf("video.fx_suggested", &[("fx", fx_label(&sid)), ("reason", reason)]),
                 format!("{key}/fx/suggested"),
                 th::blue().alpha(0.35),
                 move |s: &mut State| pick_scene(s, i).fx = Some(sid.clone()),
@@ -1593,24 +1606,32 @@ fn scene_card(s: &State, id: &str, i: usize, sc: &SceneEdit, p: &Value) -> El {
         }
     }
     // Gráfico animado.
-    c = c.child(label(crate::i18n::t("video.scene.graphic_caps"))).child(pills(
-        &format!("{key}/gkind"),
-        &GRAPHICS,
-        sc.g_kind,
-        move |s, v| {
-            pick_scene(s, i).g_kind = GRAPHICS
-                .iter()
-                .map(|x| x.0)
-                .find(|x| *x == v)
-                .unwrap_or("none")
-        },
-    ));
+    c = c
+        .child(label(crate::i18n::t("video.scene.graphic_caps")))
+        .child(pills(
+            &format!("{key}/gkind"),
+            &GRAPHICS,
+            sc.g_kind,
+            move |s, v| {
+                pick_scene(s, i).g_kind = GRAPHICS
+                    .iter()
+                    .map(|x| x.0)
+                    .find(|x| *x == v)
+                    .unwrap_or("none")
+            },
+        ));
     if sc.g_kind != "none" {
         let (text_label, text_hint) = match sc.g_kind {
-            "title" => (crate::i18n::t("video.f.title_caps"), crate::i18n::t("video.scene.hook_hint")),
+            "title" => (
+                crate::i18n::t("video.f.title_caps"),
+                crate::i18n::t("video.scene.hook_hint"),
+            ),
             "lower_third" => (crate::i18n::t("common.name_caps"), "Ana García"),
             "stat" => (crate::i18n::t("video.scene.number_caps"), "73 %"),
-            _ => (crate::i18n::t("video.scene.call_caps"), crate::i18n::t("video.scene.call_hint")),
+            _ => (
+                crate::i18n::t("video.scene.call_caps"),
+                crate::i18n::t("video.scene.call_hint"),
+            ),
         };
         c = c.child(label(text_label)).child(field(
             &sc.g_text,
@@ -1640,10 +1661,16 @@ fn scene_card(s: &State, id: &str, i: usize, sc: &SceneEdit, p: &Value) -> El {
 fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
     let u = &s.video_ui;
     let d = &s.video.shown;
-    let mut r = col().w_full().gap(10.0).child(label(crate::i18n::t("video.characters_caps")));
+    let mut r = col()
+        .w_full()
+        .gap(10.0)
+        .child(label(crate::i18n::t("video.characters_caps")));
     let server: Vec<&Value> = p["characters"].as_array().into_iter().flatten().collect();
     if u.chars.is_empty() {
-        r = r.child(note(crate::i18n::t("video.no_characters"), th::muted_foreground()));
+        r = r.child(note(
+            crate::i18n::t("video.no_characters"),
+            th::muted_foreground(),
+        ));
     }
     for (i, ch) in u.chars.iter().enumerate() {
         let key = format!("video/{id}/char/{i}");
@@ -1653,7 +1680,7 @@ fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
             .and_then(|cid| server.iter().find(|c| c["id"] == cid.as_str()).copied());
         let mut c = cardx().w_full().padding(14.0).gap(10.0).fill(th::glass());
         let mut head = row().w_full().gap(10.0).center_y().child(
-            text(format!("Personaje {}", i + 1))
+            text(crate::i18n::tf("video.character_n", &[("n", &(i + 1).to_string())]))
                 .font(TextStyle::new(13.5, 700.0))
                 .color(th::foreground()),
         );
@@ -1664,10 +1691,13 @@ fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
                 head = head.child(chip(crate::i18n::t("video.image_ready_caps"), th::blue()));
             }
             if let Some(v) = sv["voice_name"].as_str().filter(|x| !x.is_empty()) {
-                head = head.child(chip(&format!("VOZ {v}"), th::muted_foreground()));
+                head = head.child(chip(&crate::i18n::tf("video.voice_chip", &[("name", v)]), th::muted_foreground()));
             }
         } else {
-            head = head.child(chip(crate::i18n::t("video.unsaved_short_caps"), th::amber()));
+            head = head.child(chip(
+                crate::i18n::t("video.unsaved_short_caps"),
+                th::amber(),
+            ));
         }
         head = head.child(row().grow(1.0)).child(button(
             crate::i18n::t("common.remove"),
@@ -1687,18 +1717,22 @@ fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
                 .or_else(|| sv["image_artifact_id"].as_str());
             c = c.child(thumb(s, format!("{key}/thumb"), art, 96.0, 128.0));
         }
-        c = c.child(label(crate::i18n::t("common.name_caps"))).child(field(
-            &ch.name,
-            format!("{key}/name"),
-            crate::i18n::t("common.name"),
-            move |s| &mut pick_char(s, i).name,
-        ));
-        c = c.child(label(crate::i18n::t("video.char.look_caps"))).child(field(
-            &ch.description,
-            format!("{key}/desc"),
-            crate::i18n::t("video.char.look_hint"),
-            move |s| &mut pick_char(s, i).description,
-        ));
+        c = c
+            .child(label(crate::i18n::t("common.name_caps")))
+            .child(field(
+                &ch.name,
+                format!("{key}/name"),
+                crate::i18n::t("common.name"),
+                move |s| &mut pick_char(s, i).name,
+            ));
+        c = c
+            .child(label(crate::i18n::t("video.char.look_caps")))
+            .child(field(
+                &ch.description,
+                format!("{key}/desc"),
+                crate::i18n::t("video.char.look_hint"),
+                move |s| &mut pick_char(s, i).description,
+            ));
         if let (Some(sv), Some(cid)) = (saved, ch.id.clone()) {
             let has_face = sv["face_path"].as_str().is_some_and(|x| !x.is_empty());
             let mut acts = row().gap(8.0).flex_wrap();
@@ -1778,7 +1812,9 @@ fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
                         },
                     ));
                 }
-                c = c.child(label(crate::i18n::t("video.char.voice_caps"))).child(voices);
+                c = c
+                    .child(label(crate::i18n::t("video.char.voice_caps")))
+                    .child(voices);
                 if current.is_some() {
                     let (pidv, cidv, allv) = (id.to_string(), cid.clone(), all.clone());
                     let apply: std::sync::Arc<dyn Fn(&mut State, Value)> =
@@ -1849,7 +1885,7 @@ fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
                                         crate::i18n::t("video.char.face_saved"),
                                     );
                                 }
-                                Err(e) => s.video.fail(format!("No pude leer la foto: {e}")),
+                                Err(e) => s.video.fail(crate::i18n::tf("video.photo_read_failed", &[("err", &e.to_string())])),
                             }
                         },
                     )));
@@ -1890,11 +1926,14 @@ fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
         for a in avatars.iter().take(12) {
             let (aid, name) = (
                 a["id"].as_str().unwrap_or_default().to_string(),
-                a["name"].as_str().unwrap_or(crate::i18n::t("video.avatar")).to_string(),
+                a["name"]
+                    .as_str()
+                    .unwrap_or(crate::i18n::t("video.avatar"))
+                    .to_string(),
             );
             let pid = id.to_string();
             row_av = row_av.child(pill(
-                format!("Usar «{name}»"),
+                crate::i18n::tf("video.use_avatar", &[("name", &name.to_string())]),
                 format!("video/{id}/avatar/{aid}"),
                 false,
                 move |s: &mut State| {
@@ -1909,7 +1948,9 @@ fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
                 },
             ));
         }
-        r = r.child(label(crate::i18n::t("video.my_avatars_caps"))).child(row_av);
+        r = r
+            .child(label(crate::i18n::t("video.my_avatars_caps")))
+            .child(row_av);
     }
     r
 }
@@ -1931,7 +1972,10 @@ pub(super) fn toggle(
 
 fn voice_panel(s: &State, id: &str, p: &Value) -> El {
     let d = &s.video.shown;
-    let mut r = col().w_full().gap(10.0).child(label(crate::i18n::t("video.voiceover_caps")));
+    let mut r = col()
+        .w_full()
+        .gap(10.0)
+        .child(label(crate::i18n::t("video.voiceover_caps")));
     let current = p["narrator"]["voice_id"].as_str().map(str::to_string);
     let idn = id.to_string();
     let mut voices = row().gap(8.0).flex_wrap();
@@ -2033,7 +2077,7 @@ fn voice_panel(s: &State, id: &str, p: &Value) -> El {
                         s.video.forget_voices();
                         act(s, "POST", "/api/video/voices/clone".to_string(), Some(body), crate::i18n::t("video.clone.done"));
                     }
-                    Err(e) => s.video.fail(format!("No pude leer la muestra: {e}")),
+                    Err(e) => s.video.fail(crate::i18n::tf("video.sample_read_failed", &[("err", &e.to_string())])),
                 }
             })));
     }

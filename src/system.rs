@@ -160,9 +160,9 @@ pub fn parse_proposals(v: &Value) -> Vec<Proposal> {
 /// Los motivos que sabe traducir la web; cualquier otro se muestra tal cual.
 pub fn describe_reason(reason: &str) -> String {
     match reason {
-        "" => "revisión pendiente".into(),
+        "" => crate::i18n::t("system.reason_pending").into(),
         "harmful_count exceeded helpful_count" => {
-            "más resultados dañinos que útiles en sus verificaciones".into()
+            crate::i18n::t("system.reason_harmful").into()
         }
         other => other.to_string(),
     }
@@ -434,10 +434,10 @@ impl CronAction {
 
     fn done(self) -> &'static str {
         match self {
-            CronAction::Pause => "Tarea pausada",
-            CronAction::Resume => "Tarea reanudada",
-            CronAction::Trigger => "Tarea lanzada",
-            CronAction::Delete => "Tarea eliminada",
+            CronAction::Pause => crate::i18n::t("system.cron_paused"),
+            CronAction::Resume => crate::i18n::t("system.cron_resumed"),
+            CronAction::Trigger => crate::i18n::t("system.cron_triggered"),
+            CronAction::Delete => crate::i18n::t("system.cron_deleted"),
         }
     }
 }
@@ -499,10 +499,10 @@ pub fn http_payload(
 ) -> Result<Value, &'static str> {
     let url = url.trim();
     if url.is_empty() {
-        return Err("Escribe la URL");
+        return Err(crate::i18n::t("system.url_required"));
     }
     if !(url.starts_with("http://") || url.starts_with("https://")) {
-        return Err("La URL debe empezar por http:// o https://");
+        return Err(crate::i18n::t("system.url_scheme"));
     }
     let pairs = |l: &[(String, String, bool)]| -> serde_json::Map<String, Value> {
         l.iter()
@@ -750,7 +750,7 @@ impl Sys {
             let mut d = data.lock().unwrap();
             match r {
                 Ok(_) => {
-                    d.notice = Some("Perfil guardado".into());
+                    d.notice = Some(crate::i18n::t("system.profile_saved").into());
                     d.error = None;
                 }
                 Err(e) => merge_err(&mut d, e),
@@ -773,12 +773,12 @@ pub fn profile_patch(
 ) -> Result<Value, &'static str> {
     let (name, email) = (name.trim(), email.trim());
     if name.is_empty() {
-        return Err("Escribe tu nombre");
+        return Err(crate::i18n::t("system.name_required"));
     }
     if !email.is_empty()
         && !(email.contains('@') && email.rsplit('@').next().is_some_and(|d| d.contains('.')))
     {
-        return Err("El correo no parece válido");
+        return Err(crate::i18n::t("system.email_invalid"));
     }
     Ok(
         json!({"name": name, "occupation": occupation.trim(), "email": email, "language": language.trim(), "timezone": timezone.trim(), "notes": notes.trim()}),

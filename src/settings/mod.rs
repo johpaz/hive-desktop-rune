@@ -231,16 +231,19 @@ pub fn channel_config(
                 match ids {
                     Ok(ids) => config[f.key] = json!(ids),
                     Err(_) => {
-                        return Err(
-                            crate::i18n::t("settings.err.telegram_ids"),
-                        );
+                        return Err(crate::i18n::t("settings.err.telegram_ids"));
                     }
                 }
             }
             Shape::Phones => {
                 let numbers: Vec<String> = list(text)
                     .iter()
-                    .map(|s| format!("+{}", s.chars().filter(char::is_ascii_digit).collect::<String>()))
+                    .map(|s| {
+                        format!(
+                            "+{}",
+                            s.chars().filter(char::is_ascii_digit).collect::<String>()
+                        )
+                    })
                     .collect();
                 config[f.key] = json!(numbers);
             }
@@ -781,12 +784,10 @@ impl Settings {
             let result: Result<&'static str, ApiError> = match &action {
                 Action::LocalVoice { .. } => unreachable!(),
                 Action::Refresh | Action::RefreshExtras => Ok(""),
-                Action::ToggleTool { id, active } => {
-                    api::toggle_tool(&conn, id, *active).map(|_| crate::i18n::t("settings.note.tool_updated"))
-                }
-                Action::ToggleSkill { id, active } => {
-                    api::toggle_skill(&conn, id, *active).map(|_| crate::i18n::t("settings.note.skill_updated"))
-                }
+                Action::ToggleTool { id, active } => api::toggle_tool(&conn, id, *active)
+                    .map(|_| crate::i18n::t("settings.note.tool_updated")),
+                Action::ToggleSkill { id, active } => api::toggle_skill(&conn, id, *active)
+                    .map(|_| crate::i18n::t("settings.note.skill_updated")),
                 Action::DefaultModel { id, purpose } => api::request(
                     &conn,
                     "POST",
@@ -801,19 +802,15 @@ impl Settings {
                     Some(json!({})),
                 )
                 .map(|_| crate::i18n::t("settings.note.catalog_updated")),
-                Action::ToggleModel { id, active } => {
-                    api::toggle_model(&conn, id, *active).map(|_| crate::i18n::t("settings.note.model_updated"))
-                }
-                Action::ToggleProvider { id, active } => {
-                    api::toggle_provider(&conn, id, *active).map(|_| crate::i18n::t("settings.note.provider_updated"))
-                }
-                Action::SetKey { id } => {
-                    api::set_api_key(&conn, id, &key).map(|_| crate::i18n::t("settings.providers.key_saved"))
-                }
+                Action::ToggleModel { id, active } => api::toggle_model(&conn, id, *active)
+                    .map(|_| crate::i18n::t("settings.note.model_updated")),
+                Action::ToggleProvider { id, active } => api::toggle_provider(&conn, id, *active)
+                    .map(|_| crate::i18n::t("settings.note.provider_updated")),
+                Action::SetKey { id } => api::set_api_key(&conn, id, &key)
+                    .map(|_| crate::i18n::t("settings.providers.key_saved")),
                 Action::ClearKey { id } => api::clear_api_key(&conn, id).map(|_| "Clave eliminada"),
-                Action::VerifyKey { id } => {
-                    api::verify_key(&conn, id, &key).map(|_| crate::i18n::t("settings.note.key_valid"))
-                }
+                Action::VerifyKey { id } => api::verify_key(&conn, id, &key)
+                    .map(|_| crate::i18n::t("settings.note.key_valid")),
                 Action::SaveChannelConfig { id } => {
                     api::save_channel_config(&conn, id, patch.clone().unwrap_or_default())
                         .map(|_| crate::i18n::t("settings.note.channel_saved"))
@@ -824,9 +821,8 @@ impl Settings {
                     api::create_channel(&conn, &kind, patch.clone().unwrap_or_default())
                         .map(|_| crate::i18n::t("settings.note.channel_created"))
                 }
-                Action::ToggleChannel { id, active } => {
-                    api::toggle_channel(&conn, id, *active).map(|_| crate::i18n::t("settings.note.channel_updated"))
-                }
+                Action::ToggleChannel { id, active } => api::toggle_channel(&conn, id, *active)
+                    .map(|_| crate::i18n::t("settings.note.channel_updated")),
                 Action::CreateAgent => api::create_agent(&conn, patch.clone().unwrap_or_default())
                     .and_then(|id| {
                         // El servidor da `coordinator` a todo agente que crea por REST y solo puede haber uno: se corrige en
@@ -1012,8 +1008,11 @@ mod tests {
                 "verify_token": "vt", "allowed_numbers": ["+573001112222"]})
         );
         assert_eq!(
-            channel_config(&fields(&[("allowed_numbers", "573001112233")]), "whatsapp_qr")
-                .unwrap(),
+            channel_config(
+                &fields(&[("allowed_numbers", "573001112233")]),
+                "whatsapp_qr"
+            )
+            .unwrap(),
             json!({"allowed_numbers": ["+573001112233"]})
         );
         // Sin la lista de permitidos el gateway no arranca el canal: no se envía nada.

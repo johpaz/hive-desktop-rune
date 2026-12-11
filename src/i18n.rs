@@ -92,7 +92,11 @@ pub fn save(lang: Lang) {
 pub fn init() {
     let env: Vec<Option<String>> = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()
-        .map(|k| std::env::var(k).ok().filter(|v| !v.is_empty() && v != "C" && v != "POSIX"))
+        .map(|k| {
+            std::env::var(k)
+                .ok()
+                .filter(|v| !v.is_empty() && v != "C" && v != "POSIX")
+        })
         .collect();
     set(detect(load_saved().as_deref(), None, &env));
 }
@@ -225,7 +229,11 @@ mod tests {
         for src in [ES_SRC, EN_SRC] {
             let v: Value = serde_json::from_str(src).expect("el catálogo es JSON válido");
             let n = v.as_object().expect("es un objeto").len();
-            assert_eq!(n, parse_table(src).len(), "claves repetidas o valores que no son texto");
+            assert_eq!(
+                n,
+                parse_table(src).len(),
+                "claves repetidas o valores que no son texto"
+            );
         }
         let (es, en) = (keys(Lang::Es), keys(Lang::En));
         let only_es: Vec<_> = es.difference(&en).collect();
@@ -238,7 +246,10 @@ mod tests {
                 placeholders(&table(Lang::En)[k]),
                 "los parámetros de «{k}» no coinciden"
             );
-            assert!(!table(Lang::En)[k].trim().is_empty(), "«{k}» vacío en inglés");
+            assert!(
+                !table(Lang::En)[k].trim().is_empty(),
+                "«{k}» vacío en inglés"
+            );
         }
     }
 
@@ -247,10 +258,16 @@ mod tests {
         for lang in [Lang::Es, Lang::En] {
             for k in keys(lang) {
                 if let Some(base) = k.strip_suffix("_one") {
-                    assert!(table(lang).contains_key(&format!("{base}_other")), "{k} sin _other");
+                    assert!(
+                        table(lang).contains_key(&format!("{base}_other")),
+                        "{k} sin _other"
+                    );
                 }
                 if let Some(base) = k.strip_suffix("_other") {
-                    assert!(table(lang).contains_key(&format!("{base}_one")), "{k} sin _one");
+                    assert!(
+                        table(lang).contains_key(&format!("{base}_one")),
+                        "{k} sin _one"
+                    );
                 }
             }
         }
@@ -259,7 +276,10 @@ mod tests {
     #[test]
     fn detection_order_is_saved_then_profile_then_env_then_spanish() {
         let env = |v: &str| vec![None, Some(v.to_string())];
-        assert_eq!(detect(Some("en"), Some("es"), &env("es_CO.UTF-8")), Lang::En);
+        assert_eq!(
+            detect(Some("en"), Some("es"), &env("es_CO.UTF-8")),
+            Lang::En
+        );
         assert_eq!(detect(None, Some("en"), &env("es_CO.UTF-8")), Lang::En);
         assert_eq!(detect(None, Some("fr"), &env("en_US.UTF-8")), Lang::En);
         assert_eq!(detect(None, None, &env("C.UTF-8")), Lang::Es);
@@ -274,7 +294,10 @@ mod tests {
         assert_eq!(t_in(Lang::En, "no.such.key"), "no.such.key");
         assert_eq!(tn_in(Lang::En, "connectors.tools.count", 1), "1 tool");
         assert_eq!(tn_in(Lang::En, "connectors.tools.count", 3), "3 tools");
-        assert_eq!(tn_in(Lang::Es, "connectors.tools.count", 1), "1 herramienta");
+        assert_eq!(
+            tn_in(Lang::Es, "connectors.tools.count", 1),
+            "1 herramienta"
+        );
         assert_eq!(current(), Lang::Es, "las pruebas corren en español");
     }
 
@@ -291,9 +314,12 @@ mod tests {
 
     #[test]
     fn every_key_used_in_the_code_exists_in_both_catalogs() {
-        let re = regex::Regex::new(r#"(?:\bt|\btf|\btn|t_in\(Lang::\w+,)\(?\s*"([a-z_0-9]+\.[a-zA-Z_0-9.]+)"|(?:label|hint): "([a-z_]+\.[a-zA-Z_0-9.]+)""#).unwrap();
+        let re = regex::Regex::new(r#"(?:\bt|\btf|\btn|t_in\(Lang::\w+,)\(?\s*"([a-z_0-9]+\.[a-zA-Z_0-9.]+)"|(?:label|hint): "([a-z_]+\.[a-zA-Z_0-9.]+)"|\(\s*"[a-z_0-9]+",\s*"(video\.[a-z]+\.[a-z_0-9.]+)""#).unwrap();
         let mut files = Vec::new();
-        rust_files(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        rust_files(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut files,
+        );
         let (es, en) = (keys(Lang::Es), keys(Lang::En));
         let mut missing = Vec::new();
         let mut seen = 0;
@@ -302,7 +328,7 @@ mod tests {
             let src = src.split("#[cfg(test)]").next().unwrap();
             for c in re.captures_iter(src) {
                 seen += 1;
-                let k = c.get(1).or(c.get(2)).unwrap().as_str();
+                let k = c.get(1).or(c.get(2)).or(c.get(3)).unwrap().as_str();
                 let ok = |set: &BTreeSet<String>| {
                     set.contains(k) || set.contains(&format!("{k}_one")) || set.contains(&format!("{k}_other"))
                         // claves que se completan en tiempo de ejecución (`runs.status.` + estado…)

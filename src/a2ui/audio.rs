@@ -33,19 +33,19 @@ pub fn decode(bytes: Vec<u8>, max_secs: u32) -> Result<(Vec<f32>, u32), String> 
             &FormatOptions::default(),
             &MetadataOptions::default(),
         )
-        .map_err(|_| "formato de audio no reconocido".to_string())?;
+        .map_err(|_| crate::i18n::t("a2ui.audio_unknown_format").to_string())?;
     let mut format = probed.format;
     let track = format
         .default_track()
-        .ok_or("el archivo no tiene audio")?
+        .ok_or(crate::i18n::t("a2ui.audio_none"))?
         .clone();
     let rate = track
         .codec_params
         .sample_rate
-        .ok_or("el audio no declara su frecuencia")?;
+        .ok_or(crate::i18n::t("a2ui.audio_no_rate"))?;
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
-        .map_err(|_| "códec de audio no soportado".to_string())?;
+        .map_err(|_| crate::i18n::t("a2ui.audio_codec").to_string())?;
     let cap = rate as usize * max_secs as usize;
     let mut mono = Vec::new();
     loop {
@@ -79,7 +79,7 @@ pub fn decode(bytes: Vec<u8>, max_secs: u32) -> Result<(Vec<f32>, u32), String> 
         }
     }
     if mono.is_empty() {
-        return Err("el audio está vacío o no se pudo decodificar".into());
+        return Err(crate::i18n::t("a2ui.audio_empty").into());
     }
     Ok((mono, rate))
 }
@@ -127,7 +127,7 @@ impl Sink for Speaker {
         if slot.is_none() {
             *slot = Some(
                 hive_media::Player::start(None, None)
-                    .map_err(|e| format!("No se pudo abrir el altavoz: {}", e.message))?,
+                    .map_err(|e| crate::i18n::tf("a2ui.speaker_open", &[("err", &e.message)]))?,
             );
         }
         let player = slot.as_ref().unwrap();
@@ -141,7 +141,7 @@ impl Sink for Speaker {
         if slot.is_none() {
             *slot = Some(
                 hive_media::Player::start(None, None)
-                    .map_err(|e| format!("No se pudo abrir el altavoz: {}", e.message))?,
+                    .map_err(|e| crate::i18n::tf("a2ui.speaker_open", &[("err", &e.message)]))?,
             );
         }
         slot.as_ref().unwrap().enqueue(pcm);

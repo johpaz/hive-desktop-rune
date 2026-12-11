@@ -568,8 +568,13 @@ fn bee(b: &mut Builder, o: &OfficeState, id: &str, desk: &model::Desk) {
     let vis = sim.vis;
     let sphere = Shape::sphere(14, 14);
 
-    let body_color = lerp3(color, [1.0, 1.0, 1.0], 0.12);
-    let body_emissive = vis.intensity * 0.3;
+    let body_color = lerp3(color, [1.0, 1.0, 1.0], 0.22);
+    let visibility = if matches!(desk.state, model::DeskState::Disabled | model::DeskState::Archived) {
+        vis.opacity
+    } else {
+        vis.opacity.max(0.7)
+    };
+    let body_emissive = (0.4 + vis.intensity * 0.4) * visibility;
     b.solid_rgb(
         sphere,
         chain(&[
@@ -1074,15 +1079,24 @@ mod tests {
     }
 
     #[test]
-    fn an_idle_bee_is_seven_pieces_and_a_thinking_one_adds_a_ring() {
+    fn an_idle_bee_has_a_solid_body_holographic_wings_and_a_thinking_one_adds_a_ring() {
         let mut o = office(2);
         o.graph.nodes.push(node("w1", "thinking"));
         o.step(0.016);
         let f = build(&o);
         assert_eq!(
             count(&f, Material::Hologram),
-            2 * 5,
-            "abdomen, cabeza, aguijón y dos alas por abeja"
+            2 * 2,
+            "dos alas holográficas por abeja"
+        );
+        assert_eq!(
+            f.draws
+                .iter()
+                .filter(|d| d.material == Material::Solid
+                    && matches!(d.shape, Shape::Sphere { w: 14, h: 14 }))
+                .count(),
+            2,
+            "un abdomen sólido por abeja"
         );
         let rings = f
             .draws

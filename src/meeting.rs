@@ -140,7 +140,7 @@ fn ok(v: Value) -> Result<Value, ApiError> {
             200,
             v["error"]
                 .as_str()
-                .unwrap_or("el gateway rechazó la petición")
+                .unwrap_or(crate::i18n::t("meeting.rejected"))
                 .to_string(),
         ))
     }
@@ -156,7 +156,7 @@ pub fn create(conn: &Conn, title: &str) -> Result<String, ApiError> {
     v["session"]["id"]
         .as_str()
         .map(str::to_string)
-        .ok_or_else(|| ApiError::Net("respuesta sin id de sesión".into()))
+        .ok_or_else(|| ApiError::Net(crate::i18n::t("meeting.no_session_id").into()))
 }
 
 pub fn list(conn: &Conn) -> Result<Vec<Session>, ApiError> {
@@ -200,7 +200,7 @@ pub fn report(conn: &Conn, id: &str) -> Result<String, ApiError> {
     v["report_path"]
         .as_str()
         .map(str::to_string)
-        .ok_or_else(|| ApiError::Net("respuesta sin ruta del informe".into()))
+        .ok_or_else(|| ApiError::Net(crate::i18n::t("meeting.no_report_path").into()))
 }
 
 // ─── sesión en vivo ──────────────────────────────────────────────────────────

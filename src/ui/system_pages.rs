@@ -447,7 +447,10 @@ pub fn dashboard(s: &State) -> El {
             } else if v.up_to_date() {
                 chip(crate::i18n::t("dashboard.updated"), th::green())
             } else {
-                chip(&crate::i18n::tf("dashboard.available_version", &[("version", &v.latest)]), th::amber())
+                chip(
+                    &crate::i18n::tf("dashboard.available_version", &[("version", &v.latest)]),
+                    th::amber(),
+                )
             })
             .child(
                 text(format!(
@@ -464,17 +467,107 @@ pub fn dashboard(s: &State) -> El {
             ),
         None => row().child(text("—").font(type_::BODY).color(th::text_muted())),
     };
-    let head = row().w_full().justify_between().items_center().gap(20.0).flex_wrap()
-        .child(row().shrink().gap(16.0).center_y()
-            .child(row().size(96.0, 96.0).radius(16.0).center().fill(th::glass()).border(1.0, th::border_base()).child(rune::el().size(80.0, 80.0).pixels_fit(&s.logo, rune::SurfaceFit::Fit)))
-            .child(col().shrink().gap(6.0)
-                .child(row().gap(8.0).center_y().child(rune::el().size(6.0, 6.0).radius(3.0).fill(th::blue())).child(text(crate::i18n::t("dashboard.eyebrow")).font(mono(10.0, 2.0)).color(th::blue())))
-                .child(row().w_full().gap(10.0).flex_wrap().child(text(crate::i18n::t("dashboard.title_pre")).font(TextStyle::new(32.0, 800.0)).color(th::foreground())).child(text(crate::i18n::t("dashboard.title_accent")).font(TextStyle::new(32.0, 800.0).italic()).color(th::blue())))
-                .child(text(crate::i18n::t("dashboard.sub")).font(type_::BODY.lh(20.0)).color(th::muted_foreground()))))
-        .child(row().gap(22.0).center_y()
-            .child(col().gap(5.0).items_end().child(label(crate::i18n::t("dashboard.hive_status"))).child(row().gap(7.0).center_y().child(rune::el().size(7.0, 7.0).radius(3.5).fill(if online { th::blue() } else { th::red() })).child(text(if online { crate::i18n::t("common.online_caps") } else { crate::i18n::t("common.disconnected_caps") }).font(mono(10.0, 1.0)).color(if online { th::blue() } else { th::red() }))))
-            .child(col().w(1.0).h(40.0).fill(th::border_subtle()))
-            .child(col().gap(5.0).items_end().child(label(crate::i18n::t("common.version"))).child(version)));
+    let head =
+        row()
+            .w_full()
+            .justify_between()
+            .items_center()
+            .gap(20.0)
+            .flex_wrap()
+            .child(
+                row()
+                    .shrink()
+                    .gap(16.0)
+                    .center_y()
+                    .child(
+                        row()
+                            .size(96.0, 96.0)
+                            .radius(16.0)
+                            .center()
+                            .fill(th::glass())
+                            .border(1.0, th::border_base())
+                            .child(
+                                rune::el()
+                                    .size(80.0, 80.0)
+                                    .pixels_fit(&s.logo, rune::SurfaceFit::Fit),
+                            ),
+                    )
+                    .child(
+                        col()
+                            .shrink()
+                            .gap(6.0)
+                            .child(
+                                row()
+                                    .gap(8.0)
+                                    .center_y()
+                                    .child(rune::el().size(6.0, 6.0).radius(3.0).fill(th::blue()))
+                                    .child(
+                                        text(crate::i18n::t("dashboard.eyebrow"))
+                                            .font(mono(10.0, 2.0))
+                                            .color(th::blue()),
+                                    ),
+                            )
+                            .child(
+                                row()
+                                    .w_full()
+                                    .gap(10.0)
+                                    .flex_wrap()
+                                    .child(
+                                        text(crate::i18n::t("dashboard.title_pre"))
+                                            .font(TextStyle::new(32.0, 800.0))
+                                            .color(th::foreground()),
+                                    )
+                                    .child(
+                                        text(crate::i18n::t("dashboard.title_accent"))
+                                            .font(TextStyle::new(32.0, 800.0).italic())
+                                            .color(th::blue()),
+                                    ),
+                            )
+                            .child(
+                                text(crate::i18n::t("dashboard.sub"))
+                                    .font(type_::BODY.lh(20.0))
+                                    .color(th::muted_foreground()),
+                            ),
+                    ),
+            )
+            .child(
+                row()
+                    .gap(22.0)
+                    .center_y()
+                    .child(
+                        col()
+                            .gap(5.0)
+                            .items_end()
+                            .child(label(crate::i18n::t("dashboard.hive_status")))
+                            .child(
+                                row()
+                                    .gap(7.0)
+                                    .center_y()
+                                    .child(rune::el().size(7.0, 7.0).radius(3.5).fill(if online {
+                                        th::blue()
+                                    } else {
+                                        th::red()
+                                    }))
+                                    .child(
+                                        text(if online {
+                                            crate::i18n::t("common.online_caps")
+                                        } else {
+                                            crate::i18n::t("common.disconnected_caps")
+                                        })
+                                        .font(mono(10.0, 1.0))
+                                        .color(if online { th::blue() } else { th::red() }),
+                                    ),
+                            ),
+                    )
+                    .child(col().w(1.0).h(40.0).fill(th::border_subtle()))
+                    .child(
+                        col()
+                            .gap(5.0)
+                            .items_end()
+                            .child(label(crate::i18n::t("common.version")))
+                            .child(version),
+                    ),
+            );
 
     let cards = grid()
         .child(stat_card(
@@ -551,7 +644,10 @@ pub fn dashboard(s: &State) -> El {
                     if rust {
                         crate::i18n::t("dashboard.rust_gateway_process").into()
                     } else {
-                        crate::i18n::tf("dashboard.heap_used", &[("mb", &stats.heap_used.round().to_string())])
+                        crate::i18n::tf(
+                            "dashboard.heap_used",
+                            &[("mb", &stats.heap_used.round().to_string())],
+                        )
                     },
                 ))
                 .child(if rust {
@@ -567,11 +663,11 @@ pub fn dashboard(s: &State) -> El {
                 } else {
                     metric(
                         &icons::CPU,
-                        "Heap JS",
+                        crate::i18n::t("system.heap_js"),
                         format!("{} MB", stats.heap_used.round()),
                         th::blue(),
                         (stats.heap_used / (stats.heap_used + stats.external).max(1.0)) as f32,
-                        format!("External: {} MB", stats.external.round()),
+                        crate::i18n::tf("system.external_mb", &[("mb", &stats.external.round().to_string())]),
                     )
                 })
                 .child(metric(
@@ -672,9 +768,21 @@ pub fn dashboard(s: &State) -> El {
                     fmt_tokens(usage.tokens),
                     th::foreground(),
                 ))
-                .child(tile(crate::i18n::t("dashboard.input"), fmt_tokens(usage.input), th::foreground()))
-                .child(tile(crate::i18n::t("dashboard.output"), fmt_tokens(usage.output), th::foreground()))
-                .child(tile(crate::i18n::t("dashboard.estimated_cost"), money(usage.cost), th::amber()))
+                .child(tile(
+                    crate::i18n::t("dashboard.input"),
+                    fmt_tokens(usage.input),
+                    th::foreground(),
+                ))
+                .child(tile(
+                    crate::i18n::t("dashboard.output"),
+                    fmt_tokens(usage.output),
+                    th::foreground(),
+                ))
+                .child(tile(
+                    crate::i18n::t("dashboard.estimated_cost"),
+                    money(usage.cost),
+                    th::amber(),
+                ))
                 .child(tile(
                     crate::i18n::t("dashboard.toon_savings"),
                     fmt_tokens(usage.toon_saved_tokens),
@@ -724,7 +832,11 @@ pub fn dashboard(s: &State) -> El {
                         )
                         .child(
                             text(
-                                crate::i18n::tf("dashboard.last_12h", &[("count", &total_msgs.to_string())]).to_uppercase(),
+                                crate::i18n::tf(
+                                    "dashboard.last_12h",
+                                    &[("count", &total_msgs.to_string())],
+                                )
+                                .to_uppercase(),
                             )
                             .font(mono(9.5, 1.2))
                             .color(th::text_muted()),
@@ -746,13 +858,25 @@ pub fn dashboard(s: &State) -> El {
                 .font(mono(11.5, 2.0))
                 .color(th::blue()),
         )
-        .child(health_bar("Idle", idle, total, th::muted_foreground()))
-        .child(health_bar(crate::i18n::t("dashboard.working"), working, total, th::blue()))
-        .children((stuck > 0).then(|| health_bar(crate::i18n::t("dashboard.stuck"), stuck, total, th::red())))
+        .child(health_bar(crate::i18n::t("system.idle"), idle, total, th::muted_foreground()))
+        .child(health_bar(
+            crate::i18n::t("dashboard.working"),
+            working,
+            total,
+            th::blue(),
+        ))
         .children(
-            (disabled > 0)
-                .then(|| health_bar(crate::i18n::t("dashboard.disabled"), disabled, total, th::muted_foreground())),
+            (stuck > 0)
+                .then(|| health_bar(crate::i18n::t("dashboard.stuck"), stuck, total, th::red())),
         )
+        .children((disabled > 0).then(|| {
+            health_bar(
+                crate::i18n::t("dashboard.disabled"),
+                disabled,
+                total,
+                th::muted_foreground(),
+            )
+        }))
         .child(col().w_full().h(1.0).fill(th::border_subtle()))
         .child(
             row()
@@ -770,7 +894,7 @@ pub fn dashboard(s: &State) -> El {
                         ),
                 )
                 .child(
-                    col().grow(1.0).gap(4.0).child(label("Uptime")).child(
+                    col().grow(1.0).gap(4.0).child(label(crate::i18n::t("system.uptime"))).child(
                         text(if stats.uptime.is_empty() {
                             "—".to_string()
                         } else {
@@ -848,13 +972,17 @@ pub fn ethics(s: &State) -> El {
                             .gap(6.0)
                             .center_y()
                             .child(
-                                text(if e.active { crate::i18n::t("common.active_caps") } else { crate::i18n::t("common.inactive_caps") })
-                                    .font(mono(9.0, 1.0))
-                                    .color(if e.active {
-                                        th::blue()
-                                    } else {
-                                        th::text_muted()
-                                    }),
+                                text(if e.active {
+                                    crate::i18n::t("common.active_caps")
+                                } else {
+                                    crate::i18n::t("common.inactive_caps")
+                                })
+                                .font(mono(9.0, 1.0))
+                                .color(if e.active {
+                                    th::blue()
+                                } else {
+                                    th::text_muted()
+                                }),
                             )
                             .child(rune::el().size(6.0, 6.0).radius(3.0).fill(if e.active {
                                 th::blue()
@@ -900,9 +1028,13 @@ pub fn ethics(s: &State) -> El {
                                     .color(th::text_muted()),
                             )
                             .child(
-                                text(if e.active { crate::i18n::t("ethics.high_caps") } else { "—" })
-                                    .font(TextStyle::new(12.0, 600.0))
-                                    .color(th::foreground()),
+                                text(if e.active {
+                                    crate::i18n::t("ethics.high_caps")
+                                } else {
+                                    "—"
+                                })
+                                .font(TextStyle::new(12.0, 600.0))
+                                .color(th::foreground()),
                             ),
                     ),
             )
@@ -931,13 +1063,46 @@ pub fn ethics(s: &State) -> El {
         }
         g = g.child(c);
     }
-    page(col().w_full().gap(20.0)
-        .child(header(crate::i18n::t("ethics.eyebrow"), crate::i18n::t("ethics.title_pre"), crate::i18n::t("ethics.title_accent"), crate::i18n::t("ethics.sub"), Some(crate::settings::view::refresh_button(s, crate::i18n::t("common.refresh")))))
-        .child(banner(s))
-        .child(row().w_full().justify_between().center_y().child(row().gap(10.0).center_y().child(text(crate::i18n::t("ethics.title_caps")).font(TextStyle::new(15.0, 800.0).tracking(2.4)).color(th::blue())).child(chip(&format!("{} registros", list.len()), th::blue()))))
-        .child(text(crate::i18n::t("ethics.panel_sub")).font(type_::LABEL).color(th::muted_foreground()))
-        .children((list.is_empty() && s.sys.shown.ethics_loaded).then(|| text(crate::i18n::t("ethics.none")).font(type_::LABEL).color(th::muted_foreground())))
-        .child(g))
+    page(
+        col()
+            .w_full()
+            .gap(20.0)
+            .child(header(
+                crate::i18n::t("ethics.eyebrow"),
+                crate::i18n::t("ethics.title_pre"),
+                crate::i18n::t("ethics.title_accent"),
+                crate::i18n::t("ethics.sub"),
+                Some(crate::settings::view::refresh_button(
+                    s,
+                    crate::i18n::t("common.refresh"),
+                )),
+            ))
+            .child(banner(s))
+            .child(
+                row().w_full().justify_between().center_y().child(
+                    row()
+                        .gap(10.0)
+                        .center_y()
+                        .child(
+                            text(crate::i18n::t("ethics.title_caps"))
+                                .font(TextStyle::new(15.0, 800.0).tracking(2.4))
+                                .color(th::blue()),
+                        )
+                        .child(chip(&crate::i18n::tf("system.records", &[("count", &list.len().to_string())]), th::blue())),
+                ),
+            )
+            .child(
+                text(crate::i18n::t("ethics.panel_sub"))
+                    .font(type_::LABEL)
+                    .color(th::muted_foreground()),
+            )
+            .children((list.is_empty() && s.sys.shown.ethics_loaded).then(|| {
+                text(crate::i18n::t("ethics.none"))
+                    .font(type_::LABEL)
+                    .color(th::muted_foreground())
+            }))
+            .child(g),
+    )
 }
 
 // ─── Perfil ──────────────────────────────────────────────────────────────────
@@ -1093,37 +1258,40 @@ fn google_card(s: &State) -> El {
             .collect();
         body = body
             .child(line(
-                format!(
-                    "Conectada: {} · {}",
-                    status.and_then(|v| v["email"].as_str()).unwrap_or(crate::i18n::t("google.your_account")),
-                    if services.is_empty() { crate::i18n::t("google.no_services").to_string() } else { services.join(", ") }
-                ),
+                crate::i18n::tf("google.connected_as", &[("account", status.and_then(|v| v["email"].as_str()).unwrap_or(crate::i18n::t("google.your_account"))), ("services", &if services.is_empty() { crate::i18n::t("google.no_services").to_string() } else { services.join(", ") })]),
                 th::green(),
             ))
             .child(line(
                 crate::i18n::t("google.connected_help").into(),
                 th::muted_foreground(),
             ));
-        actions = actions.child(button("google/disconnect", crate::i18n::t("common.disconnect"), false).tap(
-            |s: &mut State| {
+        actions = actions.child(
+            button(
+                "google/disconnect",
+                crate::i18n::t("common.disconnect"),
+                false,
+            )
+            .tap(|s: &mut State| {
                 if let Some(conn) = s.settings.conn.clone() {
                     s.google.disconnect(&conn);
                 }
-            },
-        ));
+            }),
+        );
     } else {
         body = body.child(line(
             crate::i18n::t("google.not_connected_help").into(),
             th::muted_foreground(),
         ));
         if !g.working.is_some() {
-            actions = actions.child(button("google/connect", crate::i18n::t("google.connect"), true).tap(
-                |s: &mut State| {
-                    if let Some(conn) = s.settings.conn.clone() {
-                        s.google.connect(&conn);
-                    }
-                },
-            ));
+            actions = actions.child(
+                button("google/connect", crate::i18n::t("google.connect"), true).tap(
+                    |s: &mut State| {
+                        if let Some(conn) = s.settings.conn.clone() {
+                            s.google.connect(&conn);
+                        }
+                    },
+                ),
+            );
         }
     }
     if let Some(working) = &g.working {
@@ -1254,9 +1422,13 @@ pub fn profile(s: &State) -> El {
         .border(1.0, th::border_base())
         .child(rune::icon(&icons::PENCIL, 12.0).color(th::muted_foreground()))
         .child(
-            text(if ed { crate::i18n::t("profile.editing") } else { crate::i18n::t("common.edit") })
-                .font(TextStyle::new(12.0, 600.0))
-                .color(th::foreground()),
+            text(if ed {
+                crate::i18n::t("profile.editing")
+            } else {
+                crate::i18n::t("common.edit")
+            })
+            .font(TextStyle::new(12.0, 600.0))
+            .color(th::foreground()),
         )
         .tap(|s: &mut State| {
             s.profile.editing = !s.profile.editing;
@@ -1464,8 +1636,7 @@ pub fn save_profile(s: &mut State) {
         Ok(patch) => {
             let (Some(conn), Some(user)) = (s.settings.conn.clone(), s.sys.shown.user.clone())
             else {
-                s.sys.data.lock().unwrap().error =
-                    Some(crate::i18n::t("profile.not_read").into());
+                s.sys.data.lock().unwrap().error = Some(crate::i18n::t("profile.not_read").into());
                 return;
             };
             {
@@ -1608,50 +1779,251 @@ fn camera_picker(a: &AudioUi) -> El {
 pub fn set_language(s: &mut State, lang: crate::i18n::Lang) {
     crate::i18n::choose(lang);
     if let (Some(conn), Some(user)) = (s.settings.conn.clone(), s.sys.shown.user.clone()) {
-        s.sys.save_profile(&conn, &user.id, serde_json::json!({"language": lang.code()}));
+        s.sys.save_profile(
+            &conn,
+            &user.id,
+            serde_json::json!({"language": lang.code()}),
+        );
     }
 }
 
 pub fn display(s: &State) -> El {
     let a = &s.audio;
     let testing = a.mic_test.is_some();
-    let mic = cardx().key("audio/mic").w_full().padding(22.0).gap(14.0)
-        .child(row().gap(10.0).center_y().child(rune::icon(&icons::MIC, 16.0).color(th::muted_foreground())).child(text(crate::i18n::t("display.mic")).font(TextStyle::new(16.0, 600.0)).color(th::foreground())))
-        .child(text(crate::i18n::t("display.mic_help")).font(type_::BODY.lh(20.0)).color(th::muted_foreground()).wrap())
+    let mic = cardx()
+        .key("audio/mic")
+        .w_full()
+        .padding(22.0)
+        .gap(14.0)
+        .child(
+            row()
+                .gap(10.0)
+                .center_y()
+                .child(rune::icon(&icons::MIC, 16.0).color(th::muted_foreground()))
+                .child(
+                    text(crate::i18n::t("display.mic"))
+                        .font(TextStyle::new(16.0, 600.0))
+                        .color(th::foreground()),
+                ),
+        )
+        .child(
+            text(crate::i18n::t("display.mic_help"))
+                .font(type_::BODY.lh(20.0))
+                .color(th::muted_foreground())
+                .wrap(),
+        )
         .child(device_picker(a, true))
-        .child(meter(a.mic_peak.unwrap_or(0.0), if a.mic_peak.unwrap_or(0.0) > 0.05 { th::green() } else { th::muted_foreground() }))
-        .child(row().gap(12.0).center_y()
-            .child(row().key("audio/mic-test").gap(8.0).center_y().px(16.0).py(9.0).radius(9.0).border(1.0, th::border_base()).fill(th::glass())
-                .child(rune::icon(&icons::MIC, 13.0).color(th::foreground())).child(text(if testing { crate::i18n::t("display.listening") } else { crate::i18n::t("display.test_mic") }).font(TextStyle::new(13.0, 500.0)).color(th::foreground()))
-                .tap(|s: &mut State| if s.audio.mic_test.is_none() { s.audio.start_mic_test() }))
-            .children(a.mic_peak.filter(|p| !testing && *p <= 0.02).map(|_| text(crate::i18n::t("display.mic_no_signal")).font(TextStyle::new(11.5, 400.0)).color(th::red()).wrap().grow(1.0)))
-            .children(a.mic_peak.filter(|p| !testing && *p > 0.02).map(|_| text(crate::i18n::t("display.sounds_good")).font(TextStyle::new(11.5, 500.0)).color(th::green()))))
-        .children(a.message.clone().map(|m| text(m).font(type_::LABEL).color(th::red()).wrap()));
-    let out = cardx().key("audio/out").w_full().padding(22.0).gap(14.0)
-        .child(row().gap(10.0).center_y().child(rune::icon(&icons::VOLUME_X, 16.0).color(th::muted_foreground())).child(text(crate::i18n::t("display.output")).font(TextStyle::new(16.0, 600.0)).color(th::foreground())))
-        .child(text(crate::i18n::t("display.output_help")).font(type_::BODY.lh(20.0)).color(th::muted_foreground()).wrap())
+        .child(meter(
+            a.mic_peak.unwrap_or(0.0),
+            if a.mic_peak.unwrap_or(0.0) > 0.05 {
+                th::green()
+            } else {
+                th::muted_foreground()
+            },
+        ))
+        .child(
+            row()
+                .gap(12.0)
+                .center_y()
+                .child(
+                    row()
+                        .key("audio/mic-test")
+                        .gap(8.0)
+                        .center_y()
+                        .px(16.0)
+                        .py(9.0)
+                        .radius(9.0)
+                        .border(1.0, th::border_base())
+                        .fill(th::glass())
+                        .child(rune::icon(&icons::MIC, 13.0).color(th::foreground()))
+                        .child(
+                            text(if testing {
+                                crate::i18n::t("display.listening")
+                            } else {
+                                crate::i18n::t("display.test_mic")
+                            })
+                            .font(TextStyle::new(13.0, 500.0))
+                            .color(th::foreground()),
+                        )
+                        .tap(|s: &mut State| {
+                            if s.audio.mic_test.is_none() {
+                                s.audio.start_mic_test()
+                            }
+                        }),
+                )
+                .children(a.mic_peak.filter(|p| !testing && *p <= 0.02).map(|_| {
+                    text(crate::i18n::t("display.mic_no_signal"))
+                        .font(TextStyle::new(11.5, 400.0))
+                        .color(th::red())
+                        .wrap()
+                        .grow(1.0)
+                }))
+                .children(a.mic_peak.filter(|p| !testing && *p > 0.02).map(|_| {
+                    text(crate::i18n::t("display.sounds_good"))
+                        .font(TextStyle::new(11.5, 500.0))
+                        .color(th::green())
+                })),
+        )
+        .children(
+            a.message
+                .clone()
+                .map(|m| text(m).font(type_::LABEL).color(th::red()).wrap()),
+        );
+    let out = cardx()
+        .key("audio/out")
+        .w_full()
+        .padding(22.0)
+        .gap(14.0)
+        .child(
+            row()
+                .gap(10.0)
+                .center_y()
+                .child(rune::icon(&icons::VOLUME_X, 16.0).color(th::muted_foreground()))
+                .child(
+                    text(crate::i18n::t("display.output"))
+                        .font(TextStyle::new(16.0, 600.0))
+                        .color(th::foreground()),
+                ),
+        )
+        .child(
+            text(crate::i18n::t("display.output_help"))
+                .font(type_::BODY.lh(20.0))
+                .color(th::muted_foreground())
+                .wrap(),
+        )
         .child(device_picker(a, false))
-        .child(row().key("audio/test").gap(8.0).center_y().px(16.0).py(9.0).radius(9.0).border(1.0, th::border_base()).fill(th::glass())
-            .child(text("▷").font(TextStyle::new(13.0, 700.0)).color(th::foreground())).child(text(crate::i18n::t("display.test_sound")).font(TextStyle::new(13.0, 500.0)).color(th::foreground()))
-            .tap(|s: &mut State| s.audio.play_test()));
-    let cam = cardx().key("audio/camera").w_full().padding(22.0).gap(14.0)
-        .child(row().gap(10.0).center_y().child(rune::icon(&icons::VIDEO, 16.0).color(th::muted_foreground())).child(text(crate::i18n::t("display.camera")).font(TextStyle::new(16.0, 600.0)).color(th::foreground())))
-        .child(text(crate::i18n::t("display.camera_help")).font(type_::BODY.lh(20.0)).color(th::muted_foreground()).wrap())
+        .child(
+            row()
+                .key("audio/test")
+                .gap(8.0)
+                .center_y()
+                .px(16.0)
+                .py(9.0)
+                .radius(9.0)
+                .border(1.0, th::border_base())
+                .fill(th::glass())
+                .child(
+                    text("▷")
+                        .font(TextStyle::new(13.0, 700.0))
+                        .color(th::foreground()),
+                )
+                .child(
+                    text(crate::i18n::t("display.test_sound"))
+                        .font(TextStyle::new(13.0, 500.0))
+                        .color(th::foreground()),
+                )
+                .tap(|s: &mut State| s.audio.play_test()),
+        );
+    let cam = cardx()
+        .key("audio/camera")
+        .w_full()
+        .padding(22.0)
+        .gap(14.0)
+        .child(
+            row()
+                .gap(10.0)
+                .center_y()
+                .child(rune::icon(&icons::VIDEO, 16.0).color(th::muted_foreground()))
+                .child(
+                    text(crate::i18n::t("display.camera"))
+                        .font(TextStyle::new(16.0, 600.0))
+                        .color(th::foreground()),
+                ),
+        )
+        .child(
+            text(crate::i18n::t("display.camera_help"))
+                .font(type_::BODY.lh(20.0))
+                .color(th::muted_foreground())
+                .wrap(),
+        )
         .child(camera_picker(a));
     let dark = !th::is_light();
-    let theme = cardx().key("audio/theme").w_full().padding(22.0).gap(14.0)
-        .child(row().gap(10.0).center_y().child(rune::icon(if dark { &icons::MOON } else { &icons::SUN }, 16.0).color(th::muted_foreground())).child(text(crate::i18n::t("display.theme")).font(TextStyle::new(16.0, 600.0)).color(th::foreground())))
-        .child(text(crate::i18n::t("display.theme_help")).font(type_::BODY.lh(20.0)).color(th::muted_foreground()).wrap())
-        .child(row().gap(8.0)
-            .child(pill(crate::i18n::t("display.dark").into(), "theme/dark".into(), dark, |_: &mut State| { th::set_light(false); th::save(); }))
-            .child(pill(crate::i18n::t("display.cream").into(), "theme/light".into(), !dark, |_: &mut State| { th::set_light(true); th::save(); })));
+    let theme = cardx()
+        .key("audio/theme")
+        .w_full()
+        .padding(22.0)
+        .gap(14.0)
+        .child(
+            row()
+                .gap(10.0)
+                .center_y()
+                .child(
+                    rune::icon(if dark { &icons::MOON } else { &icons::SUN }, 16.0)
+                        .color(th::muted_foreground()),
+                )
+                .child(
+                    text(crate::i18n::t("display.theme"))
+                        .font(TextStyle::new(16.0, 600.0))
+                        .color(th::foreground()),
+                ),
+        )
+        .child(
+            text(crate::i18n::t("display.theme_help"))
+                .font(type_::BODY.lh(20.0))
+                .color(th::muted_foreground())
+                .wrap(),
+        )
+        .child(
+            row()
+                .gap(8.0)
+                .child(pill(
+                    crate::i18n::t("display.dark").into(),
+                    "theme/dark".into(),
+                    dark,
+                    |_: &mut State| {
+                        th::set_light(false);
+                        th::save();
+                    },
+                ))
+                .child(pill(
+                    crate::i18n::t("display.cream").into(),
+                    "theme/light".into(),
+                    !dark,
+                    |_: &mut State| {
+                        th::set_light(true);
+                        th::save();
+                    },
+                )),
+        );
     let lang = crate::i18n::current();
-    let language = cardx().key("audio/language").w_full().padding(22.0).gap(14.0)
-        .child(row().gap(10.0).center_y().child(rune::icon(&icons::GLOBE, 16.0).color(th::muted_foreground())).child(text(crate::i18n::t("display.language")).font(TextStyle::new(16.0, 600.0)).color(th::foreground())))
-        .child(text(crate::i18n::t("display.language_hint")).font(type_::BODY.lh(20.0)).color(th::muted_foreground()).wrap())
-        .child(row().gap(8.0)
-            .child(pill("Español".into(), "lang/es".into(), lang == crate::i18n::Lang::Es, |s: &mut State| set_language(s, crate::i18n::Lang::Es)))
-            .child(pill("English".into(), "lang/en".into(), lang == crate::i18n::Lang::En, |s: &mut State| set_language(s, crate::i18n::Lang::En))));
+    let language = cardx()
+        .key("audio/language")
+        .w_full()
+        .padding(22.0)
+        .gap(14.0)
+        .child(
+            row()
+                .gap(10.0)
+                .center_y()
+                .child(rune::icon(&icons::GLOBE, 16.0).color(th::muted_foreground()))
+                .child(
+                    text(crate::i18n::t("display.language"))
+                        .font(TextStyle::new(16.0, 600.0))
+                        .color(th::foreground()),
+                ),
+        )
+        .child(
+            text(crate::i18n::t("display.language_hint"))
+                .font(type_::BODY.lh(20.0))
+                .color(th::muted_foreground())
+                .wrap(),
+        )
+        .child(
+            row()
+                .gap(8.0)
+                .child(pill(
+                    "Español".into(),
+                    "lang/es".into(),
+                    lang == crate::i18n::Lang::Es,
+                    |s: &mut State| set_language(s, crate::i18n::Lang::Es),
+                ))
+                .child(pill(
+                    "English".into(),
+                    "lang/en".into(),
+                    lang == crate::i18n::Lang::En,
+                    |s: &mut State| set_language(s, crate::i18n::Lang::En),
+                )),
+        );
     page(
         col()
             .w_full()
@@ -1684,11 +2056,12 @@ pub fn updates(s: &State) -> El {
         Some(v) if v.up_to_date() => text(crate::i18n::t("updates.up_to_date"))
             .font(TextStyle::new(13.0, 600.0))
             .color(th::green()),
-        Some(v) if v.status == "update-available" && !v.latest.is_empty() => {
-            text(crate::i18n::tf("updates.new_version", &[("version", &v.latest)]))
-                .font(TextStyle::new(13.0, 600.0))
-                .color(th::amber())
-        }
+        Some(v) if v.status == "update-available" && !v.latest.is_empty() => text(crate::i18n::tf(
+            "updates.new_version",
+            &[("version", &v.latest)],
+        ))
+        .font(TextStyle::new(13.0, 600.0))
+        .color(th::amber()),
         Some(_) => text(crate::i18n::t("updates.unchecked"))
             .font(type_::BODY)
             .color(th::muted_foreground()),
@@ -1696,15 +2069,47 @@ pub fn updates(s: &State) -> El {
             .font(type_::BODY)
             .color(th::muted_foreground()),
     };
-    let server = cardx().key("update/server").w_full().padding(22.0).gap(10.0)
-        .child(text(crate::i18n::t("updates.server")).font(TextStyle::new(16.0, 600.0)).color(th::foreground()))
-        .child(mono_line(match &v { Some(v) => format!("Hive {} · {}", v.current, v.installation), None => "—".into() }))
+    let server = cardx()
+        .key("update/server")
+        .w_full()
+        .padding(22.0)
+        .gap(10.0)
+        .child(
+            text(crate::i18n::t("updates.server"))
+                .font(TextStyle::new(16.0, 600.0))
+                .color(th::foreground()),
+        )
+        .child(mono_line(match &v {
+            Some(v) => format!("Hive {} · {}", v.current, v.installation),
+            None => "—".into(),
+        }))
         .child(status)
-        .child(text(crate::i18n::t("updates.server_help")).font(type_::BODY.lh(20.0)).color(th::muted_foreground()).wrap());
-    let app = cardx().key("update/app").w_full().padding(22.0).gap(10.0)
-        .child(text(crate::i18n::t("updates.app")).font(TextStyle::new(16.0, 600.0)).color(th::foreground()))
-        .child(mono_line(format!("Hive Agents (Rune) {}", env!("CARGO_PKG_VERSION"))))
-        .child(text(crate::i18n::t("updates.app_help")).font(type_::BODY.lh(20.0)).color(th::muted_foreground()).wrap());
+        .child(
+            text(crate::i18n::t("updates.server_help"))
+                .font(type_::BODY.lh(20.0))
+                .color(th::muted_foreground())
+                .wrap(),
+        );
+    let app = cardx()
+        .key("update/app")
+        .w_full()
+        .padding(22.0)
+        .gap(10.0)
+        .child(
+            text(crate::i18n::t("updates.app"))
+                .font(TextStyle::new(16.0, 600.0))
+                .color(th::foreground()),
+        )
+        .child(mono_line(format!(
+            "Hive Agents (Rune) {}",
+            env!("CARGO_PKG_VERSION")
+        )))
+        .child(
+            text(crate::i18n::t("updates.app_help"))
+                .font(type_::BODY.lh(20.0))
+                .color(th::muted_foreground())
+                .wrap(),
+        );
     page(
         col()
             .w_full()

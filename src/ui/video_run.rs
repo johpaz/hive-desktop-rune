@@ -61,10 +61,7 @@ pub fn live_panel(s: &State, id: &str, p: &Value, producing: bool) -> Option<El>
                         .color(th::foreground())
                         .wrap(),
                 )
-                .child(hint(&format!(
-                    "Hace {elapsed} s · {done} de {} escenas listas. Puedes salir de esta pestaña: la producción sigue.",
-                    scenes.len()
-                ))),
+                .child(hint(&crate::i18n::tf("video.run.elapsed", &[("elapsed", &elapsed.to_string()), ("done", &done.to_string()), ("total", &scenes.len().to_string())]))),
         );
     }
     if !scenes.is_empty() {
@@ -74,7 +71,10 @@ pub fn live_panel(s: &State, id: &str, p: &Value, producing: bool) -> Option<El>
                 Some("done") => (crate::i18n::t("video.scene.done"), th::green()),
                 Some("generating") => (crate::i18n::t("video.scene.generating"), th::blue()),
                 Some("failed") => (crate::i18n::t("video.scene.failed"), th::red()),
-                _ => (crate::i18n::t("video.scene.pending"), th::muted_foreground()),
+                _ => (
+                    crate::i18n::t("video.scene.pending"),
+                    th::muted_foreground(),
+                ),
             };
             let line = scene_line(sc);
             tiles = tiles.child(
@@ -90,7 +90,7 @@ pub fn live_panel(s: &State, id: &str, p: &Value, producing: bool) -> Option<El>
                         row()
                             .w_full()
                             .justify_between()
-                            .child(caption(&format!("ESCENA {}", i + 1)))
+                            .child(caption(&crate::i18n::tf("video.run.scene_caps", &[("n", &(i + 1).to_string())])))
                             .child(
                                 text(name.to_string())
                                     .font(TextStyle::new(11.0, 600.0))
@@ -171,14 +171,8 @@ pub fn live_panel(s: &State, id: &str, p: &Value, producing: bool) -> Option<El>
         let idl = id.to_string();
         c = c.child(toggle(
             format!("video/{id}/log"),
-            &format!(
-                "Ocultar la bitácora de la última producción ({} pasos)",
-                events.len()
-            ),
-            &format!(
-                "Ver la bitácora de la última producción ({} pasos)",
-                events.len()
-            ),
+            &crate::i18n::tf("video.run.hide_log", &[("count", &events.len().to_string())]),
+            &crate::i18n::tf("video.run.show_log", &[("count", &events.len().to_string())]),
             s.video_ui.log_open,
             move |s: &mut State| {
                 let _ = &idl;
@@ -215,11 +209,19 @@ pub fn cost_panel(s: &State, id: &str, p: &Value, producing: bool, dirty: bool) 
                 &format!("{} s", secs.round()),
                 th::foreground(),
             ))
-            .child(stat(crate::i18n::t("dashboard.estimated_cost"), &usd(&cost["total_usd"]), th::blue()))
-            .child(stat(crate::i18n::t("video.run.spent"), &usd(&p["spent_usd"]), th::foreground()))
+            .child(stat(
+                crate::i18n::t("dashboard.estimated_cost"),
+                &usd(&cost["total_usd"]),
+                th::blue(),
+            ))
+            .child(stat(
+                crate::i18n::t("video.run.spent"),
+                &usd(&p["spent_usd"]),
+                th::foreground(),
+            ))
             .child(stat(
                 crate::i18n::t("video.run.eleven_voice"),
-                &format!("{} car.", cost["dialogue_chars"].as_u64().unwrap_or(0)),
+                &crate::i18n::tf("video.run.chars", &[("count", &cost["dialogue_chars"].as_u64().unwrap_or(0).to_string())]),
                 th::foreground(),
             )),
     );
@@ -229,30 +231,24 @@ pub fn cost_panel(s: &State, id: &str, p: &Value, producing: bool, dirty: bool) 
             .gap(8.0)
             .flex_wrap()
             .child(chip(
-                &format!("CLIPS {}", usd(&cost["estimated_usd"])),
+                &crate::i18n::tf("video.run.clips_cost", &[("cost", &usd(&cost["estimated_usd"]))]),
                 th::muted_foreground(),
             ))
             .child(chip(
-                &format!("IMÁGENES {}", usd(&cost["images_usd"])),
+                &crate::i18n::tf("video.run.images_cost", &[("cost", &usd(&cost["images_usd"]))]),
                 th::muted_foreground(),
             ))
             .child(chip(
-                &format!("MÚSICA {}", usd(&cost["music_usd"])),
+                &crate::i18n::tf("video.run.music_cost", &[("cost", &usd(&cost["music_usd"]))]),
                 th::muted_foreground(),
             )),
     );
     if dirty {
-        r = r.child(note(
-            crate::i18n::t("video.run.unsaved"),
-            th::amber(),
-        ));
+        r = r.child(note(crate::i18n::t("video.run.unsaved"), th::amber()));
     }
     let looks = cost["looks_pending"].as_u64().unwrap_or(0);
     if looks > 0 || cost["images_usd"].as_f64().unwrap_or(0.0) > 0.0 {
-        r = r.child(hint(&format!(
-            "Incluye {looks} imagen(es) de escena ({}): tu rostro con el vestuario y la escenografía de cada escena.",
-            usd(&cost["images_usd"])
-        )));
+        r = r.child(hint(&crate::i18n::tf("video.run.includes_looks", &[("looks", &looks.to_string()), ("cost", &usd(&cost["images_usd"]))])));
     }
     if scenes > 0 {
         let frac = done as f32 / scenes as f32;
@@ -270,28 +266,17 @@ pub fn cost_panel(s: &State, id: &str, p: &Value, producing: bool, dirty: bool) 
                         .fill(th::blue()),
                 ),
         );
-        r = r.child(hint(&format!(
-            "{done} de {scenes} clips listos ({}%){}",
-            (frac * 100.0).round(),
-            if producing {
-                crate::i18n::t("video.run.producing_note")
-            } else {
-                ""
-            }
-        )));
+        r = r.child(hint(&crate::i18n::tf("video.run.clips_ready", &[("done", &done.to_string()), ("scenes", &scenes.to_string()), ("pct", &(frac * 100.0).round().to_string()), ("note", if producing { crate::i18n::t("video.run.producing_note") } else { "" })])));
     }
     let mut actions = row().gap(10.0).flex_wrap();
     let (a_id, p_id, r_id) = (id.to_string(), id.to_string(), id.to_string());
     let finished = !p["final_path"].is_null() && pending == 0 && !dirty;
     if finished {
-        actions = actions.child(note(
-            crate::i18n::t("video.run.all_done"),
-            th::green(),
-        ));
+        actions = actions.child(note(crate::i18n::t("video.run.all_done"), th::green()));
     }
     if pending > 0 && !is_approved && !producing {
         actions = actions.child(button(
-            &format!("Aprobar costo ({})", usd(&cost["total_usd"])),
+            &crate::i18n::tf("video.run.approve_cost", &[("cost", &usd(&cost["total_usd"]))]),
             format!("video/{id}/approve"),
             th::blue(),
             move |s: &mut State| {
@@ -342,10 +327,7 @@ pub fn cost_panel(s: &State, id: &str, p: &Value, producing: bool, dirty: bool) 
         ));
     }
     if producing {
-        actions = actions.child(note(
-            crate::i18n::t("video.run.producing"),
-            th::amber(),
-        ));
+        actions = actions.child(note(crate::i18n::t("video.run.producing"), th::amber()));
     }
     if finished && !producing && p["style"]["music"]["enabled"] == true {
         let idm = id.to_string();
@@ -374,10 +356,7 @@ pub fn cost_panel(s: &State, id: &str, p: &Value, producing: bool, dirty: bool) 
         let rid = id.to_string();
         actions = actions.child(button(
             &if stale > 0 {
-                format!(
-                    "Rehacer la voz ({stale} desactualizada{})",
-                    if stale == 1 { "" } else { "s" }
-                )
+                crate::i18n::tn("video.run.redo_stale", stale as u64)
             } else {
                 crate::i18n::t("video.run.redo_voice").to_string()
             },
@@ -397,21 +376,9 @@ pub fn cost_panel(s: &State, id: &str, p: &Value, producing: bool, dirty: bool) 
     r = r.child(actions);
     if redub > 0 && !producing {
         let unavailable = cost["redub_unavailable"].as_u64().unwrap_or(0);
-        r = r.child(hint(&format!(
-            "Rehacer la voz usa el clip original guardado: sin costo de video.{}",
-            if unavailable > 0 {
-                format!(" {unavailable} escena(s) antiguas no se pueden rehacer sin volver a generarlas.")
-            } else {
-                String::new()
-            }
-        )));
+        r = r.child(hint(&crate::i18n::tf("video.run.redo_note", &[("extra", &if unavailable > 0 { crate::i18n::tn("video.run.redo_unavailable", unavailable) } else { String::new() })])));
     }
-    r.child(hint(&format!(
-        "Modelo {}. Los precios son aproximados; manda la factura de Google.",
-        s.video.shown.status["video_model"]
-            .as_str()
-            .unwrap_or("gemini-omni-1.2-flash")
-    )))
+    r.child(hint(&crate::i18n::tf("video.run.model_note", &[("model", s.video.shown.status["video_model"].as_str().unwrap_or("gemini-omni-1.2-flash"))])))
 }
 
 /// El reel terminado: avisos de la última producción, dónde quedó el archivo y cómo verlo.
@@ -501,7 +468,12 @@ fn open_with_system(target: &str) {
 /// La línea que describe una escena en la tira de producción: lo que se dice, si no lo que se ve (`prompt`) y, en una
 /// tarjeta, que puede ir sin `prompt`, su título o su texto.
 pub fn scene_line(sc: &Value) -> String {
-    let text = |v: &Value| v.as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
+    let text = |v: &Value| {
+        v.as_str()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_string)
+    };
     if let Some(d) = text(&sc["dialogue"]) {
         return format!("“{}”", without_tags(&d));
     }
@@ -512,7 +484,11 @@ pub fn scene_line(sc: &Value) -> String {
     text(&card["title"])
         .or_else(|| text(&card["value"]))
         .or_else(|| text(&card["sub"]))
-        .or_else(|| card["items"].as_array().and_then(|a| a.iter().find_map(text)))
+        .or_else(|| {
+            card["items"]
+                .as_array()
+                .and_then(|a| a.iter().find_map(text))
+        })
         .unwrap_or_default()
 }
 
@@ -525,10 +501,17 @@ mod scene_line_tests {
     fn a_card_without_prompt_describes_itself() {
         let card = json!({"source": "card", "card": {"kind": "list", "title": "Tres pasos", "items": ["a"]}});
         assert_eq!(scene_line(&card), "Tres pasos");
-        let items = json!({"source": "card", "card": {"kind": "list", "title": "", "items": ["Aprende"]}});
+        let items =
+            json!({"source": "card", "card": {"kind": "list", "title": "", "items": ["Aprende"]}});
         assert_eq!(scene_line(&items), "Aprende");
-        assert_eq!(scene_line(&json!({"prompt": "una mesa", "card": {"title": "x"}})), "una mesa");
-        assert_eq!(scene_line(&json!({"dialogue": "Hola [pausa]"})).starts_with('“'), true);
+        assert_eq!(
+            scene_line(&json!({"prompt": "una mesa", "card": {"title": "x"}})),
+            "una mesa"
+        );
+        assert_eq!(
+            scene_line(&json!({"dialogue": "Hola [pausa]"})).starts_with('“'),
+            true
+        );
         assert_eq!(scene_line(&json!({"source": "card"})), "");
     }
 }

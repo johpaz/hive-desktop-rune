@@ -8,8 +8,8 @@ mod connectors;
 mod conversations;
 mod files;
 mod gateway;
-mod i18n;
 mod google;
+mod i18n;
 mod live;
 mod meeting;
 mod meeting_ui;
@@ -17,8 +17,8 @@ mod ocr;
 mod office;
 mod oracle;
 mod realtime;
-mod runs;
 mod remote;
+mod runs;
 mod settings;
 mod system;
 #[cfg(test)]
@@ -1847,7 +1847,13 @@ fn demo_runs(s: &mut State) {
             run("r2", "a2", "worker", "failed", 65_000),
             run("r3", "a1", "cron", "running", 900),
         ],
-        stats: Some(runs::Stats { total: 3, completed: 1, failed: 1, tokens: 5400, avg_duration_ms: 25_966 }),
+        stats: Some(runs::Stats {
+            total: 3,
+            completed: 1,
+            failed: 1,
+            tokens: 5400,
+            avg_duration_ms: 25_966,
+        }),
         loaded: true,
         ..Default::default()
     });
@@ -1864,7 +1870,11 @@ fn demo_connectors(s: &mut State) {
         {"id": "stripe", "name": "Stripe", "description": "Pagos y facturación.", "category": "finanzas", "kind": "mcp-oauth", "status": "needs_auth", "toolsCount": 0, "tools": [], "confirmMode": "writes"},
         {"id": "google-gmail", "name": "Gmail", "description": "Correo de Google.", "category": "google", "kind": "nativo", "status": "disconnected", "toolsCount": 0, "tools": [], "confirmMode": "writes", "available": true}
     ]});
-    s.connectors.seed(connectors::Data { connectors: connectors::parse(&v), loaded: true, ..Default::default() });
+    s.connectors.seed(connectors::Data {
+        connectors: connectors::parse(&v),
+        loaded: true,
+        ..Default::default()
+    });
 }
 
 fn demo_cron(s: &mut State) {
@@ -3335,9 +3345,7 @@ fn office_view(s: &State) -> El {
                     let picked = office::hud::pick(o, (d.x, d.y), (d.w, d.h));
                     let boss = o.desks().0.map(|c| c.id);
                     office::hud::apply_pick(&mut o.selected, boss.as_deref(), &picked);
-                    if o.selected.is_some()
-                        && o.viewport.0 < office::hud_view::COMPACT_STAGE
-                    {
+                    if o.selected.is_some() && o.viewport.0 < office::hud_view::COMPACT_STAGE {
                         o.roster_open_narrow = false;
                     }
                 }
@@ -3362,10 +3370,9 @@ fn office_view(s: &State) -> El {
             }
         })
         .on_wheel(|s: &mut State, e: rune::WheelEvent, _| {
-            if !(e.mods.ctrl || e.mods.primary()) {
-                return false;
+            if e.mods.ctrl || e.mods.primary() {
+                s.office.zoom_by((e.dy / 40.0).clamp(-3.0, 3.0));
             }
-            s.office.zoom_by((e.dy / 40.0).clamp(-3.0, 3.0));
             true
         })
 }
@@ -5329,7 +5336,11 @@ mod ui_tests {
             "123"
         );
         rt.update_if(|s: &mut State, _| {
-            let fields = s.settings.channel_fields.entry("telegram".into()).or_default();
+            let fields = s
+                .settings
+                .channel_fields
+                .entry("telegram".into())
+                .or_default();
             fields.insert(
                 "bot_token",
                 rune::TextEdit::new(" 123456:ABC-secreto ").secure(),
@@ -5385,7 +5396,10 @@ mod ui_tests {
             move |m, p, _, _| {
                 if p == "/api/channels/whatsapp_qr/wa1/status" && m == "GET" {
                     return match p2.fetch_add(1, Ordering::SeqCst) {
-                        0 => (200, json!({"status": "qr", "qr": "2@abc123,def456,ghi789=="})),
+                        0 => (
+                            200,
+                            json!({"status": "qr", "qr": "2@abc123,def456,ghi789=="}),
+                        ),
                         _ => (200, json!({"status": "connected"})),
                     };
                 }
@@ -10476,7 +10490,7 @@ mod ui_tests {
 
     #[test]
     fn opening_the_office_reads_the_agents_once() {
-        let (port, server) = fake_http(|_, p, _, _| (200, lists(p)), 2);
+        let (port, server) = fake_http(|_, p, _, _| (200, lists(p)), 1);
         let mut st = State::offline();
         st.settings.conn = Some(Conn {
             base: format!("http://127.0.0.1:{port}"),
@@ -10501,7 +10515,7 @@ mod ui_tests {
         assert_eq!(rt.state.office.agents[0].name, "Hive");
         assert_eq!(rt.state.screen, Screen::Office);
         click(&mut rt, "nav/chat");
-        click(&mut rt, "nav/office"); // una segunda visita no vuelve a pedir nada: el servidor falso solo atiende dos peticiones
+        click(&mut rt, "nav/office"); // una segunda visita no vuelve a pedir nada: el servidor falso solo atiende una petición
         assert_eq!(
             server
                 .join()
@@ -10509,7 +10523,7 @@ mod ui_tests {
                 .iter()
                 .map(|r| r.1.as_str())
                 .collect::<Vec<_>>(),
-            ["/api/agents", "/api/providers"]
+            ["/api/agents"]
         );
     }
 
@@ -10634,7 +10648,7 @@ mod ui_tests {
     }
 
     #[test]
-    fn dragging_the_scene_orbits_the_camera_and_the_wheel_zooms() {
+    fn dragging_orbits_ctrl_wheel_and_buttons_zoom_and_plain_wheel_does_not() {
         let mut st = State::offline();
         st.screen = Screen::Office;
         for _ in 0..100 {
@@ -10663,13 +10677,22 @@ mod ui_tests {
             rt.state.office.camera.azimuth != az,
             "arrastrar gira la cámara"
         );
-        // La ventana real entrega la rueda con `wheel_event` (`Runtime::wheel` es solo el scroll vertical).
+        // La rueda normal no altera la escena, ni siquiera antes de un Ctrl + rueda inmediato.
         rt.wheel_event(rune::WheelEvent::new(0.0, 40.0).at(x, y));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.office.camera.distance, dist);
+        let mut zoom = rune::WheelEvent::new(0.0, 40.0).at(x, y);
+        zoom.mods.ctrl = true;
+        rt.wheel_event(zoom);
         rt.frame(1.0 / 60.0);
         assert!(
             rt.state.office.camera.distance < dist,
-            "la rueda hacia delante acerca"
+            "Ctrl + rueda hacia delante acerca"
         );
+        click(&mut rt, "office/zoom-out");
+        assert!(rt.state.office.camera.distance > dist * 0.9);
+        click(&mut rt, "office/reset-view");
+        assert_eq!(rt.state.office.camera, office::camera::Camera::default());
     }
 
     // ── oficina 3D: HUD e interacción ──
@@ -10841,7 +10864,7 @@ mod ui_tests {
     }
 
     #[test]
-    fn world_labels_follow_the_packets_and_the_delegations() {
+    fn world_labels_show_the_packet_without_duplicating_delegation_text() {
         let mut rt = office_rt(2);
         rt.update_if(|s: &mut State, _| {
             let g = &mut s.office.graph;
@@ -10854,13 +10877,9 @@ mod ui_tests {
             true
         });
         rt.frame(1.0 / 60.0);
-        for key in [
-            "office/transfer-label/f1",
-            "office/beam-label/e1",
-            "office/beam-label/e2",
-        ] {
-            assert!(rt.find(key).is_some(), "falta {key}");
-        }
+        assert!(rt.find("office/transfer-label/f1").is_some());
+        assert!(rt.find("office/beam-label/e1").is_none());
+        assert!(rt.find("office/beam-label/e2").is_none());
     }
 
     #[test]
@@ -11610,16 +11629,30 @@ mod ui_tests {
 
     #[test]
     fn the_runs_page_lists_filters_and_opens_the_detail() {
-        let run = |id: &str, status: &str| json!({"id": id, "threadId": "t", "agentId": "a1", "channel": null, "kind": "chat", "status": status, "iterationsUsed": 2, "maxIterations": 10,
-            "turnsUsed": 1, "tokensUsed": 50, "maxTokens": null, "goal": "Resumir", "error": null, "createdAt": 1790280173000i64, "updatedAt": 1, "finishedAt": null, "durationMs": 3000});
+        let run = |id: &str, status: &str| {
+            json!({"id": id, "threadId": "t", "agentId": "a1", "channel": null, "kind": "chat", "status": status, "iterationsUsed": 2, "maxIterations": 10,
+            "turnsUsed": 1, "tokensUsed": 50, "maxTokens": null, "goal": "Resumir", "error": null, "createdAt": 1790280173000i64, "updatedAt": 1, "finishedAt": null, "durationMs": 3000})
+        };
         let (port, server) = fake_http(
             move |m, p, _, _| match (m, p) {
-                ("GET", "/api/runs?limit=30") => (200, json!({"runs": [run("r1", "completed"), run("r2", "failed")], "nextCursor": null})),
-                ("GET", "/api/runs/stats") => (200, json!({"total": 2, "byStatus": {"completed": 1, "failed": 1}, "tokens": 100, "avgDurationMs": 3000})),
-                ("GET", "/api/runs?limit=30&status=failed") => (200, json!({"runs": [run("r2", "failed")], "nextCursor": null})),
-                ("GET", "/api/runs/r2") => (200, json!({"run": run("r2", "failed"), "acceptance": null,
+                ("GET", "/api/runs?limit=30") => (
+                    200,
+                    json!({"runs": [run("r1", "completed"), run("r2", "failed")], "nextCursor": null}),
+                ),
+                ("GET", "/api/runs/stats") => (
+                    200,
+                    json!({"total": 2, "byStatus": {"completed": 1, "failed": 1}, "tokens": 100, "avgDurationMs": 3000}),
+                ),
+                ("GET", "/api/runs?limit=30&status=failed") => (
+                    200,
+                    json!({"runs": [run("r2", "failed")], "nextCursor": null}),
+                ),
+                ("GET", "/api/runs/r2") => (
+                    200,
+                    json!({"run": run("r2", "failed"), "acceptance": null,
                     "traces": [{"id": "x1", "agentName": "Bee", "tool": "web_search", "input": "q", "output": "o", "success": true, "error": null, "durationMs": 10, "tokens": null, "createdAt": 1}],
-                    "tasks": [], "narration": []})),
+                    "tasks": [], "narration": []}),
+                ),
                 _ => (404, json!({})),
             },
             5,
@@ -11627,7 +11660,9 @@ mod ui_tests {
         let mut rt = work_rt(port, demo_agents);
         click(&mut rt, "nav/runs");
         assert_eq!(rt.state.screen, Screen::Runs);
-        settle_with(&mut rt, |s| s.runs.shown.loaded && s.runs.shown.stats.is_some());
+        settle_with(&mut rt, |s| {
+            s.runs.shown.loaded && s.runs.shown.stats.is_some()
+        });
         assert!(rt.find("runs/card/r1").is_some() && rt.find("runs/card/r2").is_some());
         assert!(rt.find("runs/stat/total").is_some());
         click(&mut rt, "runs/status/failed");
@@ -11635,7 +11670,10 @@ mod ui_tests {
         assert!(rt.find("runs/card/r1").is_none() && rt.find("runs/card/r2").is_some());
         click(&mut rt, "runs/card/r2");
         settle_with(&mut rt, |s| s.runs.shown.detail.is_some());
-        assert!(rt.find("runs/trace/x1").is_some(), "el detalle muestra la tool usada");
+        assert!(
+            rt.find("runs/trace/x1").is_some(),
+            "el detalle muestra la tool usada"
+        );
         let seen = server.join().unwrap();
         assert!(seen.iter().any(|r| r.1 == "/api/runs/r2"));
     }
@@ -11655,15 +11693,24 @@ mod ui_tests {
 
     #[test]
     fn the_connectors_page_connects_with_a_ticket_and_confirms_before_disconnecting() {
-        let catalog = |notion: &str| json!({"connectors": [
+        let catalog = |notion: &str| {
+            json!({"connectors": [
             {"id": "notion", "name": "Notion", "description": "d", "category": "productividad", "kind": "mcp-oauth", "status": notion, "toolsCount": 1,
              "tools": [{"name": "search", "description": "", "readOnly": true}], "confirmMode": "writes"},
-            {"id": "google-gmail", "name": "Gmail", "description": "d", "category": "google", "kind": "nativo", "status": "disconnected", "toolsCount": 0, "tools": [], "confirmMode": "writes", "available": true}]});
+            {"id": "google-gmail", "name": "Gmail", "description": "d", "category": "google", "kind": "nativo", "status": "disconnected", "toolsCount": 0, "tools": [], "confirmMode": "writes", "available": true}]})
+        };
         let connected = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let flag = connected.clone();
         let (port, server) = fake_http(
             move |m, p, _, _| match (m, p) {
-                ("GET", "/api/connectors") => (200, catalog(if flag.load(std::sync::atomic::Ordering::SeqCst) { "connected" } else { "disconnected" })),
+                ("GET", "/api/connectors") => (
+                    200,
+                    catalog(if flag.load(std::sync::atomic::Ordering::SeqCst) {
+                        "connected"
+                    } else {
+                        "disconnected"
+                    }),
+                ),
                 ("POST", "/api/connectors/notion/connect") => (200, json!({"ticket": "tk"})),
                 ("GET", "/api/connectors/ticket?id=tk") => {
                     flag.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -11680,21 +11727,41 @@ mod ui_tests {
         let mut rt = work_rt(port, demo_chat);
         click(&mut rt, "nav/connectors");
         assert_eq!(rt.state.screen, Screen::Connectors);
-        settle_with(&mut rt, |s| s.connectors.shown.loaded && !s.connectors.shown.connectors.is_empty());
-        assert!(rt.find("connector/notion").is_some() && rt.find("connector/google-gmail/profile").is_some());
+        settle_with(&mut rt, |s| {
+            s.connectors.shown.loaded && !s.connectors.shown.connectors.is_empty()
+        });
+        assert!(
+            rt.find("connector/notion").is_some()
+                && rt.find("connector/google-gmail/profile").is_some()
+        );
         click(&mut rt, "connector/notion/connect");
-        settle_with(&mut rt, |s| s.connectors.shown.connectors.iter().any(|c| c.connected()) && s.connectors.shown.busy_id.is_none());
-        assert!(rt.find("connector/notion/disconnect").is_some(), "ya conectado");
+        settle_with(&mut rt, |s| {
+            s.connectors.shown.connectors.iter().any(|c| c.connected())
+                && s.connectors.shown.busy_id.is_none()
+        });
+        assert!(
+            rt.find("connector/notion/disconnect").is_some(),
+            "ya conectado"
+        );
         click(&mut rt, "connector/notion/tools");
         click(&mut rt, "connector/notion/disconnect");
-        assert!(rt.find("connector/notion/disconnect-yes").is_some(), "pide confirmación antes de desconectar");
+        assert!(
+            rt.find("connector/notion/disconnect-yes").is_some(),
+            "pide confirmación antes de desconectar"
+        );
         click(&mut rt, "connector/notion/disconnect-no");
         assert!(rt.find("connector/notion/connect").is_none());
         click(&mut rt, "connector/notion/disconnect");
         click(&mut rt, "connector/notion/disconnect-yes");
-        settle_with(&mut rt, |s| s.connectors.shown.connectors.iter().all(|c| !c.connected()) && s.connectors.shown.busy_id.is_none());
+        settle_with(&mut rt, |s| {
+            s.connectors.shown.connectors.iter().all(|c| !c.connected())
+                && s.connectors.shown.busy_id.is_none()
+        });
         assert!(rt.find("connector/notion/connect").is_some());
         let seen = server.join().unwrap();
-        assert!(seen.iter().any(|r| r.1 == "/api/connectors/notion/disconnect"));
+        assert!(
+            seen.iter()
+                .any(|r| r.1 == "/api/connectors/notion/disconnect")
+        );
     }
 }

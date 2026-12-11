@@ -8,58 +8,58 @@ use rune::{El, col, row};
 use serde_json::{Value, json};
 
 use super::theme as th;
-use super::video_page::{FX, PRESETS, act, label, note, pills, toggle};
+use super::video_page::{FX, PRESETS, act, label, name_of, note, pills, toggle};
 use super::video_parts::{caption, color_of, hint, slider, swatches};
 use crate::State;
 use crate::settings::view::{button, pill};
 use crate::ui::text;
 
 const SUB_PRESETS: [(&str, &str); 5] = [
-    ("classic", "Clásico"),
-    ("karaoke", "Karaoke"),
-    ("box", "Caja"),
-    ("pop", "Pop"),
-    ("minimal", "Minimal"),
+    ("classic", "video.capstyle.classic"),
+    ("karaoke", "video.capstyle.karaoke"),
+    ("box", "video.capstyle.box"),
+    ("pop", "video.capstyle.pop"),
+    ("minimal", "video.capstyle.minimal"),
 ];
-const POSITIONS: [(&str, &str); 3] = [("top", "Arriba"), ("middle", "Centro"), ("bottom", "Abajo")];
-const SIZES: [(&str, &str); 3] = [("s", "Pequeño"), ("m", "Mediano"), ("l", "Grande")];
+const POSITIONS: [(&str, &str); 3] = [("top", "video.pos.top"), ("middle", "video.pos.middle"), ("bottom", "video.pos.bottom")];
+const SIZES: [(&str, &str); 3] = [("s", "video.size.s"), ("m", "video.size.m"), ("l", "video.size.l")];
 const FONTS: [(&str, &str); 3] = [
     ("montserrat", "Montserrat"),
     ("sans", "Sans"),
     ("serif", "Serif"),
 ];
 const ALL_TRANSITIONS: [(&str, &str); 15] = [
-    ("none", "Sin efecto (corte directo)"),
-    ("fade", "Fundido"),
-    ("fadeblack", "Fundido a negro"),
-    ("fadewhite", "Fundido a blanco"),
-    ("dissolve", "Disolver"),
-    ("wipeleft", "Cortina ←"),
-    ("wiperight", "Cortina →"),
-    ("slideleft", "Deslizar ←"),
-    ("slideright", "Deslizar →"),
-    ("circleopen", "Círculo que se abre"),
-    ("circleclose", "Círculo que se cierra"),
-    ("zoomin", "Zoom"),
-    ("pixelize", "Pixelar"),
-    ("radial", "Radial"),
-    ("smoothleft", "Suave ←"),
+    ("none", "video.trans.none"),
+    ("fade", "video.trans.fade"),
+    ("fadeblack", "video.trans.fadeblack"),
+    ("fadewhite", "video.trans.fadewhite"),
+    ("dissolve", "video.trans.dissolve"),
+    ("wipeleft", "video.trans.wipeleft"),
+    ("wiperight", "video.trans.wiperight"),
+    ("slideleft", "video.trans.slideleft"),
+    ("slideright", "video.trans.slideright"),
+    ("circleopen", "video.trans.circleopen"),
+    ("circleclose", "video.trans.circleclose"),
+    ("zoomin", "video.trans.zoomin"),
+    ("pixelize", "video.trans.pixelize"),
+    ("radial", "video.trans.radial"),
+    ("smoothleft", "video.trans.smoothleft"),
 ];
 const MODES: [(&str, &str, &str); 3] = [
     (
         "sync",
-        "Tu voz ajustada a los labios (recomendada)",
-        "Gemini habla la línea moviendo los labios y la voz de ElevenLabs de tu personaje se genera con texto a voz (v4, con etiquetas de audio) y se ajusta palabra por palabra a los labios. Suena a tu voz.",
+        "video.mode.sync.title",
+        "video.mode.sync.desc",
     ),
     (
         "convert",
-        "Cambio de voz",
-        "Gemini habla y ElevenLabs transforma esa voz en la de tu personaje conservando el ritmo. Mantiene más rasgos de la voz de Gemini.",
+        "video.mode.convert.title",
+        "video.mode.convert.desc",
     ),
     (
         "narration",
-        "Narración sobre el clip",
-        "ElevenLabs narra con el modelo elegido; el personaje no mueve los labios. Conserva el sonido ambiente del clip.",
+        "video.mode.narration.title",
+        "video.mode.narration.desc",
     ),
 ];
 
@@ -215,9 +215,9 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
     let mut r = col().w_full().gap(12.0);
 
     // Identidad visual.
-    r = r.child(label(crate::i18n::t("video.finish.identity_caps"))).child(hint(
-        crate::i18n::t("video.finish.identity_help"),
-    ));
+    r = r
+        .child(label(crate::i18n::t("video.finish.identity_caps")))
+        .child(hint(crate::i18n::t("video.finish.identity_help")));
     let current = identity["preset"].as_str().unwrap_or("swiss").to_string();
     let idp = id.to_string();
     r = r.child(pills(
@@ -226,7 +226,11 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
         &current,
         move |s, v| patch(s, &idp, json!({"identity": {"preset": v}})),
     ));
-    for (field, name) in [("bg", crate::i18n::t("video.finish.background")), ("fg", crate::i18n::t("video.finish.text")), ("accent", crate::i18n::t("video.finish.accent"))] {
+    for (field, name) in [
+        ("bg", crate::i18n::t("video.finish.background")),
+        ("fg", crate::i18n::t("video.finish.text")),
+        ("accent", crate::i18n::t("video.finish.accent")),
+    ] {
         let (idc, ident) = (id.to_string(), identity.clone());
         r = r.child(swatches(
             &format!("video/{id}/id/{field}"),
@@ -237,12 +241,14 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
         ));
     }
     let (idc, ident) = (id.to_string(), identity.clone());
-    r = r.child(caption(crate::i18n::t("video.finish.title_font_caps"))).child(pills(
-        &format!("video/{id}/id/font"),
-        &FONTS,
-        identity["heading_font"].as_str().unwrap_or("montserrat"),
-        move |s, v| patch(s, &idc, identity_patch(&ident, ("heading_font", v))),
-    ));
+    r = r
+        .child(caption(crate::i18n::t("video.finish.title_font_caps")))
+        .child(pills(
+            &format!("video/{id}/id/font"),
+            &FONTS,
+            identity["heading_font"].as_str().unwrap_or("montserrat"),
+            move |s, v| patch(s, &idc, identity_patch(&ident, ("heading_font", v))),
+        ));
 
     // Subtítulos.
     let ids = id.to_string();
@@ -281,7 +287,10 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
                 &SIZES,
                 st["size"].as_str().unwrap_or("m"),
             ));
-        for (field, name) in [("color", crate::i18n::t("video.finish.text")), ("highlight", crate::i18n::t("video.finish.highlight"))] {
+        for (field, name) in [
+            ("color", crate::i18n::t("video.finish.text")),
+            ("highlight", crate::i18n::t("video.finish.highlight")),
+        ] {
             let idc = id.to_string();
             r = r.child(swatches(
                 &format!("video/{id}/subtitles/{field}"),
@@ -297,7 +306,10 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
                 "subtitles",
                 "uppercase",
                 st["uppercase"] == true,
-                (crate::i18n::t("video.finish.caps_on"), crate::i18n::t("video.finish.caps_off")),
+                (
+                    crate::i18n::t("video.finish.caps_on"),
+                    crate::i18n::t("video.finish.caps_off"),
+                ),
             ))
             .child(caption(crate::i18n::t("video.finish.font_caps")))
             .child(choice(
@@ -312,13 +324,9 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
     // Transición.
     let tr = &style["transition"];
     let kind = tr["type"].as_str().unwrap_or("fade");
-    r = r.child(label(crate::i18n::t("video.finish.transition_caps"))).child(choice(
-        id,
-        "transition",
-        "type",
-        &ALL_TRANSITIONS,
-        kind,
-    ));
+    r = r
+        .child(label(crate::i18n::t("video.finish.transition_caps")))
+        .child(choice(id, "transition", "type", &ALL_TRANSITIONS, kind));
     if kind != "none" {
         let (idc, d) = (id.to_string(), tr["duration"].as_f64().unwrap_or(0.4));
         r = r.child(slider(
@@ -335,20 +343,22 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
     // Música.
     let music = &style["music"];
     let on = music["enabled"] == true;
-    r = r.child(label(crate::i18n::t("video.finish.music_caps"))).child(flag(
-        id,
-        "music",
-        "enabled",
-        on,
-        (crate::i18n::t("video.finish.bgm_on"), crate::i18n::t("video.finish.bgm_off")),
-    ));
+    r = r
+        .child(label(crate::i18n::t("video.finish.music_caps")))
+        .child(flag(
+            id,
+            "music",
+            "enabled",
+            on,
+            (
+                crate::i18n::t("video.finish.bgm_on"),
+                crate::i18n::t("video.finish.bgm_off"),
+            ),
+        ));
     if on {
         let (idc, v) = (id.to_string(), music["volume"].as_f64().unwrap_or(0.14));
         r = r
-            .child(hint(&format!(
-                "Gemini (Lyria) compone un instrumental según el tema; queda bajito y se agacha cuando alguien habla. Cuesta unos US$0,08 por reel{}.",
-                if p["music"].is_null() { "" } else { crate::i18n::t("video.finish.bgm_composed") }
-            )))
+            .child(hint(&crate::i18n::tf("video.finish.bgm_note", &[("composed", if p["music"].is_null() { "" } else { crate::i18n::t("video.finish.bgm_composed") })])))
             .child(slider(
                 &format!("video/{id}/music/volume"),
                 crate::i18n::t("video.finish.music_volume"),
@@ -367,7 +377,16 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
             ));
     }
     r = r
-        .child(flag(id, "trim", "enabled", style["trim"]["enabled"] == true, (crate::i18n::t("video.finish.trim_on"), crate::i18n::t("video.finish.trim_off"))))
+        .child(flag(
+            id,
+            "trim",
+            "enabled",
+            style["trim"]["enabled"] == true,
+            (
+                crate::i18n::t("video.finish.trim_on"),
+                crate::i18n::t("video.finish.trim_off"),
+            ),
+        ))
         .child(hint(crate::i18n::t("video.finish.trim_help")));
 
     // Gráficos.
@@ -378,7 +397,10 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
         "graphics",
         "enabled",
         gon,
-        (crate::i18n::t("video.finish.graphics_on"), crate::i18n::t("video.finish.graphics_off")),
+        (
+            crate::i18n::t("video.finish.graphics_on"),
+            crate::i18n::t("video.finish.graphics_off"),
+        ),
     ));
     if gon {
         let idc = id.to_string();
@@ -401,9 +423,7 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
                 ),
             ));
     }
-    r = r.child(hint(
-        crate::i18n::t("video.finish.graphics_help"),
-    ));
+    r = r.child(hint(crate::i18n::t("video.finish.graphics_help")));
 
     row()
         .w_full()
@@ -450,9 +470,9 @@ pub fn voice_controls(
         .unwrap_or(&model_id)
         .to_string();
     let summary = match mode.as_str() {
-        "sync" => format!("Tu voz ajustada a los labios · {short}"),
-        "convert" => "Cambio de voz".to_string(),
-        _ => format!("Narración · {short}"),
+        "sync" => crate::i18n::tf("video.finish.summary_sync", &[("model", &short)]),
+        "convert" => crate::i18n::t("video.finish.summary_convert").to_string(),
+        _ => crate::i18n::tf("video.finish.summary_narration", &[("model", &short)]),
     };
     let k = key.to_string();
     let mut c = col().w_full().gap(10.0).child(
@@ -496,12 +516,12 @@ pub fn voice_controls(
         let a = apply.clone();
         c = c
             .child(pill(
-                title.to_string(),
+                name_of(title).to_string(),
                 format!("{key}/mode/{m}"),
                 mode == m,
                 move |s: &mut State| a(s, json!({"mode": m})),
             ))
-            .child(hint(if mode == m { desc } else { "" }));
+            .child(hint(if mode == m { name_of(desc) } else { "" }));
     }
     if uses_tts {
         c = c.child(caption(crate::i18n::t("video.finish.model_caps")));
@@ -526,7 +546,11 @@ pub fn voice_controls(
     let stability = num("stability", 0.0);
     if expressive && uses_tts {
         let mut levels = row().gap(8.0).flex_wrap();
-        for (v, name) in [(0.0, crate::i18n::t("video.finish.stab_creative")), (0.5, crate::i18n::t("video.finish.stab_natural")), (1.0, crate::i18n::t("video.finish.stab_stable"))] {
+        for (v, name) in [
+            (0.0, crate::i18n::t("video.finish.stab_creative")),
+            (0.5, crate::i18n::t("video.finish.stab_natural")),
+            (1.0, crate::i18n::t("video.finish.stab_stable")),
+        ] {
             let a = apply.clone();
             levels = levels.child(pill(
                 name.to_string(),
@@ -623,7 +647,9 @@ pub fn voice_controls(
     let a = apply.clone();
     c = c
         .child(caption(crate::i18n::t("video.finish.voice_fx_caps")))
-        .child(pills(&format!("{key}/fx"), &FX, &fx, move |s, v| a(s, json!({"fx": v}))))
+        .child(pills(&format!("{key}/fx"), &FX, &fx, move |s, v| {
+            a(s, json!({"fx": v}))
+        }))
         .child(hint(crate::i18n::t("video.finish.voice_fx_help")));
     // Probar la voz.
     let max = d.status["voice_preview_max_chars"].as_u64().unwrap_or(300);
@@ -657,7 +683,7 @@ pub fn voice_controls(
             },
         ))
         .child(note(
-            &format!("La prueba gasta unos {} caracteres de tu plan de ElevenLabs (máx. {max}). El volumen se aplica en la mezcla final, no en la prueba.", s.video_ui.voice_test.text.chars().count()),
+            &crate::i18n::tf("video.finish.preview_cost", &[("count", &s.video_ui.voice_test.text.chars().count().to_string()), ("max", &max.to_string())]),
             th::muted_foreground(),
         ));
     c

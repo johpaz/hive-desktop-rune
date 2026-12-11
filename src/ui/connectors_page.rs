@@ -15,38 +15,122 @@ use crate::settings::view::{button, chip, header, pill};
 
 /// Logos de los servicios (ver `assets/connectors/ATTRIBUTION.md`), por id del catálogo. Sin logo, la tarjeta usa la inicial.
 const LOGOS: &[(&str, &[u8])] = &[
-    ("ahrefs", include_bytes!("../../assets/connectors/ahrefs.png")),
-    ("airtable", include_bytes!("../../assets/connectors/airtable.png")),
-    ("atlassian", include_bytes!("../../assets/connectors/atlassian.png")),
+    (
+        "ahrefs",
+        include_bytes!("../../assets/connectors/ahrefs.png"),
+    ),
+    (
+        "airtable",
+        include_bytes!("../../assets/connectors/airtable.png"),
+    ),
+    (
+        "atlassian",
+        include_bytes!("../../assets/connectors/atlassian.png"),
+    ),
     ("canva", include_bytes!("../../assets/connectors/canva.png")),
-    ("clickup", include_bytes!("../../assets/connectors/clickup.png")),
-    ("cloudflare", include_bytes!("../../assets/connectors/cloudflare.png")),
-    ("fireflies", include_bytes!("../../assets/connectors/fireflies.png")),
-    ("google-calendar", include_bytes!("../../assets/connectors/google-calendar.png")),
-    ("google-drive", include_bytes!("../../assets/connectors/google-drive.png")),
-    ("google-gmail", include_bytes!("../../assets/connectors/google-gmail.png")),
-    ("granola", include_bytes!("../../assets/connectors/granola.png")),
-    ("intercom", include_bytes!("../../assets/connectors/intercom.png")),
-    ("jotform", include_bytes!("../../assets/connectors/jotform.png")),
-    ("linear", include_bytes!("../../assets/connectors/linear.png")),
-    ("mercado-pago", include_bytes!("../../assets/connectors/mercado-pago.png")),
+    (
+        "clickup",
+        include_bytes!("../../assets/connectors/clickup.png"),
+    ),
+    (
+        "cloudflare",
+        include_bytes!("../../assets/connectors/cloudflare.png"),
+    ),
+    (
+        "fireflies",
+        include_bytes!("../../assets/connectors/fireflies.png"),
+    ),
+    (
+        "google-calendar",
+        include_bytes!("../../assets/connectors/google-calendar.png"),
+    ),
+    (
+        "google-drive",
+        include_bytes!("../../assets/connectors/google-drive.png"),
+    ),
+    (
+        "google-gmail",
+        include_bytes!("../../assets/connectors/google-gmail.png"),
+    ),
+    (
+        "granola",
+        include_bytes!("../../assets/connectors/granola.png"),
+    ),
+    (
+        "intercom",
+        include_bytes!("../../assets/connectors/intercom.png"),
+    ),
+    (
+        "jotform",
+        include_bytes!("../../assets/connectors/jotform.png"),
+    ),
+    (
+        "linear",
+        include_bytes!("../../assets/connectors/linear.png"),
+    ),
+    (
+        "mercado-pago",
+        include_bytes!("../../assets/connectors/mercado-pago.png"),
+    ),
     ("miro", include_bytes!("../../assets/connectors/miro.png")),
-    ("mixpanel", include_bytes!("../../assets/connectors/mixpanel.png")),
-    ("monday", include_bytes!("../../assets/connectors/monday.png")),
+    (
+        "mixpanel",
+        include_bytes!("../../assets/connectors/mixpanel.png"),
+    ),
+    (
+        "monday",
+        include_bytes!("../../assets/connectors/monday.png"),
+    ),
     ("neon", include_bytes!("../../assets/connectors/neon.png")),
-    ("netlify", include_bytes!("../../assets/connectors/netlify.png")),
-    ("notion", include_bytes!("../../assets/connectors/notion.png")),
-    ("paypal", include_bytes!("../../assets/connectors/paypal.png")),
-    ("posthog", include_bytes!("../../assets/connectors/posthog.png")),
-    ("semrush", include_bytes!("../../assets/connectors/semrush.png")),
-    ("sentry", include_bytes!("../../assets/connectors/sentry.png")),
-    ("stripe", include_bytes!("../../assets/connectors/stripe.png")),
-    ("supabase", include_bytes!("../../assets/connectors/supabase.png")),
-    ("todoist", include_bytes!("../../assets/connectors/todoist.png")),
-    ("vercel", include_bytes!("../../assets/connectors/vercel.png")),
-    ("webflow", include_bytes!("../../assets/connectors/webflow.png")),
+    (
+        "netlify",
+        include_bytes!("../../assets/connectors/netlify.png"),
+    ),
+    (
+        "notion",
+        include_bytes!("../../assets/connectors/notion.png"),
+    ),
+    (
+        "paypal",
+        include_bytes!("../../assets/connectors/paypal.png"),
+    ),
+    (
+        "posthog",
+        include_bytes!("../../assets/connectors/posthog.png"),
+    ),
+    (
+        "semrush",
+        include_bytes!("../../assets/connectors/semrush.png"),
+    ),
+    (
+        "sentry",
+        include_bytes!("../../assets/connectors/sentry.png"),
+    ),
+    (
+        "stripe",
+        include_bytes!("../../assets/connectors/stripe.png"),
+    ),
+    (
+        "supabase",
+        include_bytes!("../../assets/connectors/supabase.png"),
+    ),
+    (
+        "todoist",
+        include_bytes!("../../assets/connectors/todoist.png"),
+    ),
+    (
+        "vercel",
+        include_bytes!("../../assets/connectors/vercel.png"),
+    ),
+    (
+        "webflow",
+        include_bytes!("../../assets/connectors/webflow.png"),
+    ),
     ("wix", include_bytes!("../../assets/connectors/wix.png")),
-    ("zapier", include_bytes!("../../assets/connectors/zapier.png")),
+    (
+        "zapier",
+        include_bytes!("../../assets/connectors/zapier.png"),
+    ),
 ];
 
 /// Decodifica los logos a píxeles de Rune (una sola vez, al arrancar).
@@ -78,14 +162,23 @@ fn group_by_category(list: &[Connector]) -> Vec<(String, Vec<&Connector>)> {
             None => groups.push((c.category.clone(), vec![c])),
         }
     }
-    let rank = |c: &str| CATEGORY_ORDER.iter().position(|x| *x == c).unwrap_or(CATEGORY_ORDER.len());
+    let rank = |c: &str| {
+        CATEGORY_ORDER
+            .iter()
+            .position(|x| *x == c)
+            .unwrap_or(CATEGORY_ORDER.len())
+    };
     groups.sort_by_key(|(k, _)| rank(k));
     groups
 }
 
 fn category_label(category: &str) -> String {
     let key = format!("connectors.categories.{category}");
-    if crate::i18n::has(&key) { t(&key).to_string() } else { category.to_string() }
+    if crate::i18n::has(&key) {
+        t(&key).to_string()
+    } else {
+        category.to_string()
+    }
 }
 
 fn status_tone(status: &str) -> Color {
@@ -97,13 +190,28 @@ fn status_tone(status: &str) -> Color {
 }
 
 fn logo(s: &State, c: &Connector) -> El {
-    let frame = row().size(40.0, 40.0).radius(10.0).center().fill(Color::WHITE);
+    let frame = row()
+        .size(40.0, 40.0)
+        .radius(10.0)
+        .center()
+        .fill(Color::WHITE);
     match s.connector_logos.get(c.id.as_str()) {
-        Some(px) => frame.child(rune::el().size(28.0, 28.0).pixels_fit(px, rune::SurfaceFit::Fit)),
+        Some(px) => frame.child(
+            rune::el()
+                .size(28.0, 28.0)
+                .pixels_fit(px, rune::SurfaceFit::Fit),
+        ),
         None => frame.child(
-            text(c.name.chars().next().unwrap_or('?').to_uppercase().to_string())
-                .font(TextStyle::new(18.0, 900.0))
-                .color(Color::BLACK),
+            text(
+                c.name
+                    .chars()
+                    .next()
+                    .unwrap_or('?')
+                    .to_uppercase()
+                    .to_string(),
+            )
+            .font(TextStyle::new(18.0, 900.0))
+            .color(Color::BLACK),
         ),
     }
 }
@@ -131,10 +239,22 @@ fn card(s: &State, c: &Connector) -> El {
             .gap(8.0)
             .center_y()
             .flex_wrap()
-            .child(text(c.name.clone()).font(TextStyle::new(14.0, 700.0)).color(th::foreground()))
-            .child(chip(&t(&format!("connectors.status.{}", c.status)).to_uppercase(), tone)),
+            .child(
+                text(c.name.clone())
+                    .font(TextStyle::new(14.0, 700.0))
+                    .color(th::foreground()),
+            )
+            .child(chip(
+                &t(&format!("connectors.status.{}", c.status)).to_uppercase(),
+                tone,
+            )),
     );
-    head = head.child(text(c.description.clone()).font(type_::LABEL).color(th::muted_foreground()).wrap());
+    head = head.child(
+        text(c.description.clone())
+            .font(type_::LABEL)
+            .color(th::muted_foreground())
+            .wrap(),
+    );
     if c.status == "error"
         && let Some(e) = &c.error
     {
@@ -151,10 +271,21 @@ fn card(s: &State, c: &Connector) -> El {
                 .gap(6.0)
                 .center_y()
                 .child(
-                    rune::icon(if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, 13.0)
+                    rune::icon(
+                        if open {
+                            &icons::CHEVRON_DOWN
+                        } else {
+                            &icons::CHEVRON_RIGHT
+                        },
+                        13.0,
+                    )
+                    .color(th::muted_foreground()),
+                )
+                .child(
+                    text(tn("connectors.tools.count", c.tools_count))
+                        .font(type_::LABEL)
                         .color(th::muted_foreground()),
                 )
-                .child(text(tn("connectors.tools.count", c.tools_count)).font(type_::LABEL).color(th::muted_foreground()))
                 .tap(move |s: &mut State| {
                     if !s.connectors.expanded.remove(&toggle_id) {
                         s.connectors.expanded.insert(toggle_id.clone());
@@ -162,17 +293,31 @@ fn card(s: &State, c: &Connector) -> El {
                 }),
         );
         if open {
-            let mut list = col().w_full().gap(4.0).padding(8.0).radius(8.0).fill(th::glass());
+            let mut list = col()
+                .w_full()
+                .gap(4.0)
+                .padding(8.0)
+                .radius(8.0)
+                .fill(th::glass());
             for tool in &c.tools {
                 list = list.child(
                     row()
                         .w_full()
                         .gap(8.0)
-                        .child(text(tool.name.clone()).font(TextStyle::new(11.5, 500.0).mono()).color(th::foreground()).grow(1.0))
                         .child(
-                            text(t(if tool.read_only { "connectors.tools.readOnly" } else { "connectors.tools.modifies" }))
-                                .font(TextStyle::new(10.0, 400.0))
-                                .color(th::muted_foreground()),
+                            text(tool.name.clone())
+                                .font(TextStyle::new(11.5, 500.0).mono())
+                                .color(th::foreground())
+                                .grow(1.0),
+                        )
+                        .child(
+                            text(t(if tool.read_only {
+                                "connectors.tools.readOnly"
+                            } else {
+                                "connectors.tools.modifies"
+                            }))
+                            .font(TextStyle::new(10.0, 400.0))
+                            .color(th::muted_foreground()),
                         ),
                 );
             }
@@ -183,7 +328,11 @@ fn card(s: &State, c: &Connector) -> El {
                 .gap(6.0)
                 .center_y()
                 .child(rune::icon(&icons::SHIELD, 13.0).color(th::muted_foreground()))
-                .child(text(t("connectors.confirm.label")).font(type_::LABEL).color(th::muted_foreground())),
+                .child(
+                    text(t("connectors.confirm.label"))
+                        .font(type_::LABEL)
+                        .color(th::muted_foreground()),
+                ),
         );
         let mut modes_row = row().w_full().gap(6.0).flex_wrap();
         for m in CONFIRM_MODES {
@@ -202,44 +351,94 @@ fn card(s: &State, c: &Connector) -> El {
     let mut actions = row().w_full().gap(8.0).center_y().flex_wrap();
     if c.native {
         if !c.available {
-            actions = actions.child(text(t("connectors.native.notConfigured")).font(type_::LABEL).color(th::muted_foreground()));
+            actions = actions.child(
+                text(t("connectors.native.notConfigured"))
+                    .font(type_::LABEL)
+                    .color(th::muted_foreground()),
+            );
         } else {
             // Google se conecta desde el perfil, como en la web.
-            let label = t(if c.connected() { "connectors.native.manage" } else { "connectors.native.connect" });
-            actions = actions.child(small_button(label, format!("connector/{}/profile", c.id), th::blue_dark(), |s: &mut State| {
-                crate::open_screen(s, crate::Screen::Settings);
-                crate::settings::view::select_tab(s, crate::settings::Tab::Profile);
-            }));
+            let label = t(if c.connected() {
+                "connectors.native.manage"
+            } else {
+                "connectors.native.connect"
+            });
+            actions = actions.child(small_button(
+                label,
+                format!("connector/{}/profile", c.id),
+                th::blue_dark(),
+                |s: &mut State| {
+                    crate::open_screen(s, crate::Screen::Settings);
+                    crate::settings::view::select_tab(s, crate::settings::Tab::Profile);
+                },
+            ));
         }
     } else if busy {
         actions = actions.child(
-            text(t(if c.connected() || !d.waiting { "connectors.busy.processing" } else { "connectors.busy.waiting" }))
-                .font(type_::LABEL)
-                .color(th::muted_foreground()),
+            text(t(if c.connected() || !d.waiting {
+                "connectors.busy.processing"
+            } else {
+                "connectors.busy.waiting"
+            }))
+            .font(type_::LABEL)
+            .color(th::muted_foreground()),
         );
         if !c.connected() && d.waiting {
-            actions = actions.child(small_button(t("connectors.disconnect.cancel"), format!("connector/{}/cancel", c.id), th::glass_strong(), |s: &mut State| s.connectors.cancel()));
+            actions = actions.child(small_button(
+                t("connectors.disconnect.cancel"),
+                format!("connector/{}/cancel", c.id),
+                th::glass_strong(),
+                |s: &mut State| s.connectors.cancel(),
+            ));
         }
     } else if c.connected() {
         if s.connectors.confirm_disconnect.as_deref() == Some(c.id.as_str()) {
             let yes = id.clone();
             actions = actions
-                .child(text(t("connectors.disconnect.body")).font(type_::LABEL).color(th::muted_foreground()).wrap())
-                .child(small_button(t("connectors.disconnect.confirm"), format!("connector/{}/disconnect-yes", c.id), th::red(), move |s: &mut State| {
-                    s.connectors.confirm_disconnect = None;
-                    if let Some(conn) = s.settings.conn.clone() {
-                        s.connectors.disconnect(&conn, &yes);
-                    }
-                }))
-                .child(small_button(t("connectors.disconnect.cancel"), format!("connector/{}/disconnect-no", c.id), th::glass_strong(), |s: &mut State| s.connectors.confirm_disconnect = None));
+                .child(
+                    text(t("connectors.disconnect.body"))
+                        .font(type_::LABEL)
+                        .color(th::muted_foreground())
+                        .wrap(),
+                )
+                .child(small_button(
+                    t("connectors.disconnect.confirm"),
+                    format!("connector/{}/disconnect-yes", c.id),
+                    th::red(),
+                    move |s: &mut State| {
+                        s.connectors.confirm_disconnect = None;
+                        if let Some(conn) = s.settings.conn.clone() {
+                            s.connectors.disconnect(&conn, &yes);
+                        }
+                    },
+                ))
+                .child(small_button(
+                    t("connectors.disconnect.cancel"),
+                    format!("connector/{}/disconnect-no", c.id),
+                    th::glass_strong(),
+                    |s: &mut State| s.connectors.confirm_disconnect = None,
+                ));
         } else {
-            actions = actions.child(small_button(t("connectors.disconnect.confirm"), format!("connector/{}/disconnect", c.id), th::glass_strong(), move |s: &mut State| s.connectors.confirm_disconnect = Some(id.clone())));
+            actions = actions.child(small_button(
+                t("connectors.disconnect.confirm"),
+                format!("connector/{}/disconnect", c.id),
+                th::glass_strong(),
+                move |s: &mut State| s.connectors.confirm_disconnect = Some(id.clone()),
+            ));
         }
     } else {
         let id = id.clone();
-        let fill = if locked { th::glass_strong() } else { th::blue_dark() };
+        let fill = if locked {
+            th::glass_strong()
+        } else {
+            th::blue_dark()
+        };
         actions = actions.child(small_button(
-            t(if c.status == "needs_auth" { "connectors.actions.reconnect" } else { "connectors.actions.connect" }),
+            t(if c.status == "needs_auth" {
+                "connectors.actions.reconnect"
+            } else {
+                "connectors.actions.connect"
+            }),
             format!("connector/{}/connect", c.id),
             fill,
             move |s: &mut State| {
@@ -255,7 +454,11 @@ fn card(s: &State, c: &Connector) -> El {
         actions = actions.child(
             row()
                 .key(format!("connector/{}/more", c.id))
-                .child(text(t("connectors.moreInfo")).font(type_::LABEL).color(th::muted_foreground()))
+                .child(
+                    text(t("connectors.moreInfo"))
+                        .font(type_::LABEL)
+                        .color(th::muted_foreground()),
+                )
                 .tap(move |_: &mut State| {
                     let _ = crate::a2ui::images::open_in_browser(&url);
                 }),
@@ -277,23 +480,44 @@ pub fn view(s: &State) -> El {
         &t("connectors.title"),
         "",
         &t("connectors.subtitle"),
-        Some(super::work_pages::refresh_row("connectors/refresh", &t("connectors.refresh"), s.connectors.is_busy(), |s: &mut State| {
-            if let Some(c) = s.settings.conn.clone() {
-                s.connectors.refresh(&c);
-            }
-        })),
+        Some(super::work_pages::refresh_row(
+            "connectors/refresh",
+            &t("connectors.refresh"),
+            s.connectors.is_busy(),
+            |s: &mut State| {
+                if let Some(c) = s.settings.conn.clone() {
+                    s.connectors.refresh(&c);
+                }
+            },
+        )),
     ));
     if let Some(e) = &d.error {
         content = content.child(text(e.clone()).font(type_::LABEL).color(th::amber()).wrap());
     }
     if let Some(k) = &d.flow_error {
-        content = content.child(text(t(k)).font(type_::LABEL).color(th::red()).wrap().key("connectors/flow-error"));
+        content = content.child(
+            text(t(k))
+                .font(type_::LABEL)
+                .color(th::red())
+                .wrap()
+                .key("connectors/flow-error"),
+        );
     }
     if let Some(k) = &d.notice {
-        content = content.child(text(t(k)).font(type_::LABEL).color(th::green()).wrap().key("connectors/notice"));
+        content = content.child(
+            text(t(k))
+                .font(type_::LABEL)
+                .color(th::green())
+                .wrap()
+                .key("connectors/notice"),
+        );
     }
     if !d.loaded || d.connectors.is_empty() {
-        content = content.child(super::work_pages::empty(&t(if d.loaded { "connectors.empty" } else { "connectors.loading" })));
+        content = content.child(super::work_pages::empty(&t(if d.loaded {
+            "connectors.empty"
+        } else {
+            "connectors.loading"
+        })));
     }
     for (category, items) in group_by_category(&d.connectors) {
         let mut grid = row().w_full().gap(16.0).flex_wrap();
@@ -301,7 +525,11 @@ pub fn view(s: &State) -> El {
             grid = grid.child(card(s, c));
         }
         content = content
-            .child(text(category_label(&category).to_uppercase()).font(type_::LABEL).color(th::muted_foreground()))
+            .child(
+                text(category_label(&category).to_uppercase())
+                    .font(type_::LABEL)
+                    .color(th::muted_foreground()),
+            )
             .child(grid);
     }
     super::work_pages::page(content)

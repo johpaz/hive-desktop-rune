@@ -119,7 +119,7 @@ pub enum BootError {
 impl std::fmt::Display for BootError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            BootError::NeedsLogin => write!(f, "Inicia sesión para continuar"),
+            BootError::NeedsLogin => write!(f, "{}", crate::i18n::t("chat.needs_login")),
             BootError::Msg(m) => write!(f, "{m}"),
         }
     }
@@ -155,10 +155,10 @@ pub fn login(base: &str, email: &str, password: &str) -> Result<String, String> 
             v["authToken"]
                 .as_str()
                 .map(str::to_string)
-                .ok_or_else(|| "El gateway no devolvió un token".into())
+                .ok_or_else(|| crate::i18n::t("chat.no_token").into())
         }
-        Err(ureq::Error::Status(401, _)) => Err("Correo o contraseña incorrectos".into()),
-        Err(e) => Err(format!("No se pudo iniciar sesión: {e}")),
+        Err(ureq::Error::Status(401, _)) => Err(crate::i18n::t("chat.bad_credentials").into()),
+        Err(e) => Err(crate::i18n::tf("chat.login_failed", &[("err", &e.to_string())])),
     }
 }
 
@@ -182,7 +182,7 @@ fn prepare_mode(base: &str, token: Option<&str>, reuse: bool) -> Result<Prepared
             .as_str()
             .map(str::to_owned)
             .unwrap_or_else(|| {
-                format!("Hive no está configurado: completa el asistente en {base}/setup")
+                crate::i18n::tf("chat.not_configured", &[("base", &base.to_string())])
             })
             .into());
     }
@@ -196,7 +196,7 @@ fn prepare_mode(base: &str, token: Option<&str>, reuse: bool) -> Result<Prepared
         .or_else(|| users["users"].as_array())
         .and_then(|u| u.first())
         .and_then(|u| u["id"].as_str())
-        .ok_or("El gateway no tiene usuarios")?
+        .ok_or(crate::i18n::t("chat.no_users"))?
         .to_string();
     let conversations: Value = if reuse {
         match ureq::get(&format!("{base}/api/conversations?channel=webchat"))
@@ -207,7 +207,7 @@ fn prepare_mode(base: &str, token: Option<&str>, reuse: bool) -> Result<Prepared
             Err(ureq::Error::Status(404 | 501, _)) => json!({"conversations":[]}),
             Err(ureq::Error::Status(401, _)) => return Err(BootError::NeedsLogin),
             Err(error) => {
-                return Err(format!("No se pudieron cargar las conversaciones: {error}").into());
+                return Err(crate::i18n::tf("chat.conversations_failed", &[("err", &error.to_string())]).into());
             }
         }
     } else {
@@ -230,11 +230,11 @@ fn prepare_mode(base: &str, token: Option<&str>, reuse: bool) -> Result<Prepared
     {
         Ok(r) => r.into_json().map_err(|e| e.to_string())?,
         Err(ureq::Error::Status(401, _)) => return Err(BootError::NeedsLogin),
-        Err(e) => return Err(format!("No se pudo crear la conversación: {e}").into()),
+        Err(e) => return Err(crate::i18n::tf("chat.conversation_create_failed", &[("err", &e.to_string())]).into()),
     };
     let thread_id = conv["conversation"]["id"]
         .as_str()
-        .ok_or("Respuesta sin id de conversación")?
+        .ok_or(crate::i18n::t("chat.no_conversation_id"))?
         .to_string();
     Ok(Prepared {
         user_id,
@@ -282,7 +282,7 @@ impl Chat {
             url.push_str(&format!("&token={}", urlenc(t)));
         }
         let (mut socket, _) =
-            tungstenite::connect(url).map_err(|e| format!("No se pudo abrir el WebSocket: {e}"))?;
+            tungstenite::connect(url).map_err(|e| crate::i18n::tf("chat.ws_failed", &[("err", &e.to_string())]))?;
         if let MaybeTlsStream::Plain(stream) = socket.get_mut() {
             // Lectura con tope para poder atender también los mensajes salientes en el mismo hilo.
             let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
@@ -608,7 +608,7 @@ pub fn parse(v: &Value) -> Option<Event> {
                 .clamp(1_000, 3_600_000),
         }),
         "error" => Some(Event::Error(
-            s("error").unwrap_or_else(|| "error desconocido".into()),
+            s("error").unwrap_or_else(|| crate::i18n::t("chat.unknown_error").into()),
         )),
         t if t.starts_with("a2ui:") => Some(Event::A2ui {
             kind: t.to_string(),

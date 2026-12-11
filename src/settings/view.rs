@@ -364,7 +364,14 @@ fn providers(s: &State) -> El {
     let active = list.iter().filter(|p| p.enabled && p.active).count();
     let count = |c: u8| all.iter().filter(|p| provider_in_cat(p, c)).count();
     let mut tabs = row().w_full().gap(8.0).flex_wrap();
-    for (i, name) in ["Providers", crate::i18n::t("settings.tab.image"), crate::i18n::t("settings.tab.voice")].iter().enumerate() {
+    for (i, name) in [
+        "Providers",
+        crate::i18n::t("settings.tab.image"),
+        crate::i18n::t("settings.tab.voice"),
+    ]
+    .iter()
+    .enumerate()
+    {
         let i = i as u8;
         tabs = tabs.child(pill(
             format!("{name} ({})", count(i)),
@@ -378,14 +385,53 @@ fn providers(s: &State) -> El {
         g = g.child(provider_card(s, p));
     }
     let empty = list.is_empty() && s.settings.shown.loaded;
-    col().w_full().gap(20.0)
-        .child(header(crate::i18n::t("settings.providers.eyebrow"), "Providers", "de IA", crate::i18n::t("settings.providers.sub"), Some(refresh_button(s, crate::i18n::t("settings.providers.sync")))))
+    col()
+        .w_full()
+        .gap(20.0)
+        .child(header(
+            crate::i18n::t("settings.providers.eyebrow"),
+            "Providers",
+            "de IA",
+            crate::i18n::t("settings.providers.sub"),
+            Some(refresh_button(s, crate::i18n::t("settings.providers.sync"))),
+        ))
         .child(tabs)
-        .children((cat>0).then(||text(if cat==1 {crate::i18n::t("settings.providers.image_sub")}else{crate::i18n::t("settings.providers.voice_sub")}).font(type_::LABEL).color(th::muted_foreground()).wrap()))
-        .child(row().w_full().justify_between().center_y()
-            .child(text(crate::i18n::t("settings.providers.title_caps")).font(mono(11.5, 2.2)).color(th::blue()))
-            .child(chip(&crate::i18n::tf("settings.providers.active_total", &[("active", &active.to_string()), ("total", &list.len().to_string())]), th::blue())))
-        .children(empty.then(|| text(crate::i18n::t("settings.providers.none")).font(type_::LABEL).color(th::muted_foreground())))
+        .children((cat > 0).then(|| {
+            text(if cat == 1 {
+                crate::i18n::t("settings.providers.image_sub")
+            } else {
+                crate::i18n::t("settings.providers.voice_sub")
+            })
+            .font(type_::LABEL)
+            .color(th::muted_foreground())
+            .wrap()
+        }))
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .center_y()
+                .child(
+                    text(crate::i18n::t("settings.providers.title_caps"))
+                        .font(mono(11.5, 2.2))
+                        .color(th::blue()),
+                )
+                .child(chip(
+                    &crate::i18n::tf(
+                        "settings.providers.active_total",
+                        &[
+                            ("active", &active.to_string()),
+                            ("total", &list.len().to_string()),
+                        ],
+                    ),
+                    th::blue(),
+                )),
+        )
+        .children(empty.then(|| {
+            text(crate::i18n::t("settings.providers.none"))
+                .font(type_::LABEL)
+                .color(th::muted_foreground())
+        }))
         .child(g)
 }
 
@@ -404,12 +450,21 @@ fn provider_card(s: &State, p: &Provider) -> El {
     };
     let toggle_id = id.clone();
     let key_line = if p.id == "kitten" {
-        (crate::i18n::t("settings.providers.local_tts").to_string(), true)
+        (
+            crate::i18n::t("settings.providers.local_tts").to_string(),
+            true,
+        )
     } else {
         match (&p.masked_api_key, p.has_api_key) {
             (Some(m), true) => (m.clone(), true),
-            (None, true) => (crate::i18n::t("settings.providers.key_saved").to_string(), true),
-            _ => (crate::i18n::t("settings.providers.no_key").to_string(), false),
+            (None, true) => (
+                crate::i18n::t("settings.providers.key_saved").to_string(),
+                true,
+            ),
+            _ => (
+                crate::i18n::t("settings.providers.no_key").to_string(),
+                false,
+            ),
         }
     };
     let models: Vec<_> = p
@@ -565,7 +620,11 @@ fn provider_card(s: &State, p: &Provider) -> El {
                         },
                     )
                     .child(rune::icon(&icons::SETTINGS, 13.0).color(th::muted_foreground()))
-                    .child(text(crate::i18n::t("settings.providers.config_caps")).font(mono(10.0, 1.4)).color(th::foreground()))
+                    .child(
+                        text(crate::i18n::t("settings.providers.config_caps"))
+                            .font(mono(10.0, 1.4))
+                            .color(th::foreground()),
+                    )
                     .tap(move |s: &mut State| {
                         s.settings.config_open =
                             if s.settings.config_open.as_deref() == Some(cfg_id.as_str()) {
@@ -746,7 +805,15 @@ fn kitten_config(s: &State) -> El {
         "ready" => crate::i18n::t("settings.kitten.ready").to_owned(),
         "installing" => crate::i18n::t("settings.kitten.installing").to_owned(),
         "starting" => crate::i18n::t("settings.kitten.loading_model").to_owned(),
-        "error" => crate::i18n::tf("settings.kitten.needs_attention", &[("error", status["error"].as_str().unwrap_or(crate::i18n::t("settings.kitten.unknown_error")))]),
+        "error" => crate::i18n::tf(
+            "settings.kitten.needs_attention",
+            &[(
+                "error",
+                status["error"]
+                    .as_str()
+                    .unwrap_or(crate::i18n::t("settings.kitten.unknown_error")),
+            )],
+        ),
         _ if installed => crate::i18n::t("settings.kitten.stopped").to_owned(),
         _ => crate::i18n::t("settings.kitten.pending").to_owned(),
     };
@@ -761,7 +828,12 @@ fn kitten_config(s: &State) -> El {
             .wrap(),
     );
     if running {
-        c = c.child(voice_action(crate::i18n::t("settings.kitten.stop"), "service", "stop", json!({})));
+        c = c.child(voice_action(
+            crate::i18n::t("settings.kitten.stop"),
+            "service",
+            "stop",
+            json!({}),
+        ));
     } else if !working {
         c = c.child(voice_action(
             if installed {
@@ -807,7 +879,12 @@ fn kitten_config(s: &State) -> El {
                 crate::i18n::t("settings.kitten.test_text"),
                 |s: &mut State| &mut s.settings.voice_text,
             ))
-            .child(voice_action(crate::i18n::t("settings.kitten.test_voice"), "speak", "speak", json!({})));
+            .child(voice_action(
+                crate::i18n::t("settings.kitten.test_voice"),
+                "speak",
+                "speak",
+                json!({}),
+            ));
     }
     c
 }
@@ -879,7 +956,11 @@ fn provider_models(s: &State, p: &Provider) -> El {
                 _ => crate::i18n::t("settings.providers.use_tts"),
             };
             item = item.child(button(
-                if chosen { crate::i18n::t("common.default") } else { &name },
+                if chosen {
+                    crate::i18n::t("common.default")
+                } else {
+                    &name
+                },
                 format!("model/{}/{purpose}/default", m.id),
                 if chosen {
                     th::blue().alpha(0.3)
@@ -898,7 +979,13 @@ fn provider_models(s: &State, p: &Provider) -> El {
     }
     if models.len() > MAX_ROWS {
         c = c.child(
-            text(crate::i18n::tf("settings.providers.models_shown", &[("max", &MAX_ROWS.to_string()), ("total", &models.len().to_string())]))
+            text(crate::i18n::tf(
+                "settings.providers.models_shown",
+                &[
+                    ("max", &MAX_ROWS.to_string()),
+                    ("total", &models.len().to_string()),
+                ],
+            ))
             .font(type_::LABEL)
             .color(th::muted_foreground()),
         );
@@ -954,11 +1041,41 @@ fn channels(s: &State) -> El {
                 .color(Color::WHITE),
         )
         .tap(|s: &mut State| s.settings.add_open = !s.settings.add_open);
-    let top = row().w_full().gap(16.0).flex_wrap().justify_between().items_end()
-        .child(row().shrink().grow(1.0).gap(14.0).items_end()
-            .child(icon_box(&icons::LAYERS, th::blue(), 44.0))
-            .child(col().shrink().gap(6.0).child(text(crate::i18n::t("settings.channels.title_caps")).font(TextStyle::new(32.0, 800.0)).color(th::foreground())).child(text(crate::i18n::t("settings.channels.sub")).font(type_::BODY.lh(20.0)).color(th::muted_foreground()))))
-        .child(row().gap(12.0).child(refresh_button(s, crate::i18n::t("settings.providers.sync"))).child(new_btn));
+    let top = row()
+        .w_full()
+        .gap(16.0)
+        .flex_wrap()
+        .justify_between()
+        .items_end()
+        .child(
+            row()
+                .shrink()
+                .grow(1.0)
+                .gap(14.0)
+                .items_end()
+                .child(icon_box(&icons::LAYERS, th::blue(), 44.0))
+                .child(
+                    col()
+                        .shrink()
+                        .gap(6.0)
+                        .child(
+                            text(crate::i18n::t("settings.channels.title_caps"))
+                                .font(TextStyle::new(32.0, 800.0))
+                                .color(th::foreground()),
+                        )
+                        .child(
+                            text(crate::i18n::t("settings.channels.sub"))
+                                .font(type_::BODY.lh(20.0))
+                                .color(th::muted_foreground()),
+                        ),
+                ),
+        )
+        .child(
+            row()
+                .gap(12.0)
+                .child(refresh_button(s, crate::i18n::t("settings.providers.sync")))
+                .child(new_btn),
+        );
     let status = cardx().w_full().px(20.0).py(14.0).child(
         row()
             .w_full()
@@ -1039,7 +1156,11 @@ fn channel_card(s: &State, ch: &super::api::Channel) -> El {
     let open_id = id.clone();
     let mut tags = row().gap(10.0);
     if connected {
-        tags = tags.child(text(crate::i18n::t("common.connected_caps")).font(mono(8.5, 1.4)).color(th::green()));
+        tags = tags.child(
+            text(crate::i18n::t("common.connected_caps"))
+                .font(mono(8.5, 1.4))
+                .color(th::green()),
+        );
     }
     tags = tags.child(
         text(if configured {
@@ -1087,7 +1208,11 @@ fn channel_card(s: &State, ch: &super::api::Channel) -> El {
                 )
                 .child(
                     text(if configured {
-                        if active { "ACTIVO" } else { crate::i18n::t("common.disabled_caps") }
+                        if active {
+                            "ACTIVO"
+                        } else {
+                            crate::i18n::t("common.disabled_caps")
+                        }
                     } else {
                         crate::i18n::t("settings.channels.click_configure")
                     })
@@ -1200,7 +1325,10 @@ fn channel_config(s: &State, ch: &super::api::Channel) -> El {
     }
     if ch.kind == "whatsapp" {
         c = c.child(
-            text(crate::i18n::tf("settings.channels.webhook_help", &[("id", &id.to_string())]))
+            text(crate::i18n::tf(
+                "settings.channels.webhook_help",
+                &[("id", &id.to_string())],
+            ))
             .font(type_::LABEL)
             .color(th::muted_foreground())
             .wrap(),
@@ -1232,20 +1360,46 @@ fn channel_config(s: &State, ch: &super::api::Channel) -> El {
             let dim = th::muted_foreground();
             c = match (w.status.as_str(), &w.qr) {
                 ("qr", Some(_)) => c
-                    .child(rune::el().key(format!("chan/{}/qr", ch.id)).size(240.0, 240.0).radius(6.0).pixels_fit(&s.settings.qr_pixels, rune::SurfaceFit::Fit))
-                    .child(text(crate::i18n::t("settings.channels.qr_help")).font(type_::LABEL).color(dim).wrap()),
-                ("starting", _) => c.child(text(crate::i18n::t("settings.channels.qr_generating")).font(type_::LABEL).color(dim)),
-                ("connected", _) => c.child(text(crate::i18n::t("settings.channels.wa_linked")).font(type_::LABEL).color(th::green())),
+                    .child(
+                        rune::el()
+                            .key(format!("chan/{}/qr", ch.id))
+                            .size(240.0, 240.0)
+                            .radius(6.0)
+                            .pixels_fit(&s.settings.qr_pixels, rune::SurfaceFit::Fit),
+                    )
+                    .child(
+                        text(crate::i18n::t("settings.channels.qr_help"))
+                            .font(type_::LABEL)
+                            .color(dim)
+                            .wrap(),
+                    ),
+                ("starting", _) => c.child(
+                    text(crate::i18n::t("settings.channels.qr_generating"))
+                        .font(type_::LABEL)
+                        .color(dim),
+                ),
+                ("connected", _) => c.child(
+                    text(crate::i18n::t("settings.channels.wa_linked"))
+                        .font(type_::LABEL)
+                        .color(th::green()),
+                ),
                 ("error", _) => c.child(
                     text(match &w.reason {
-                        Some(reason) => crate::i18n::tf("settings.channels.link_failed_reason", &[("reason", reason)]),
+                        Some(reason) => crate::i18n::tf(
+                            "settings.channels.link_failed_reason",
+                            &[("reason", reason)],
+                        ),
                         None => crate::i18n::t("settings.channels.link_failed").to_string(),
                     })
                     .font(type_::LABEL)
                     .color(dim)
                     .wrap(),
                 ),
-                ("timeout", _) => c.child(text(crate::i18n::t("settings.channels.qr_expired")).font(type_::LABEL).color(dim)),
+                ("timeout", _) => c.child(
+                    text(crate::i18n::t("settings.channels.qr_expired"))
+                        .font(type_::LABEL)
+                        .color(dim),
+                ),
                 _ => c,
             };
         }
@@ -1278,7 +1432,11 @@ fn add_channel(s: &State) -> El {
         .w_full()
         .padding(18.0)
         .gap(10.0)
-        .child(text(crate::i18n::t("settings.channels.new_caps")).font(mono(10.5, 2.0)).color(th::blue()))
+        .child(
+            text(crate::i18n::t("settings.channels.new_caps"))
+                .font(mono(10.5, 2.0))
+                .color(th::blue()),
+        )
         .child(kinds);
     if let Some(kind) = chosen {
         for f in super::channel_fields(kind) {
@@ -1381,109 +1539,114 @@ fn tools(s: &State) -> El {
         let id = x.id.clone();
         let active = x.active && x.enabled;
         let title = if x.name.is_empty() { &x.id } else { &x.name };
-        g = g.child(
-            cardx()
-                .key(format!("tool/{}", x.id))
-                .w(CARD_W.min(s.content_width() - 56.0))
-                .min_w(CARD_W.min(s.content_width() - 56.0))
-                .grow(1.0)
-                .padding(18.0)
-                .gap(12.0)
-                .border(
-                    1.0,
-                    if active {
-                        th::blue().alpha(0.22)
-                    } else {
-                        th::border_subtle()
-                    },
-                )
-                .child(
-                    row()
-                        .w_full()
-                        .justify_between()
-                        .center_y()
-                        .child(
-                            row()
-                                .size(34.0, 34.0)
-                                .radius(17.0)
-                                .center()
-                                .fill(th::blue().alpha(if active { 0.15 } else { 0.05 }))
-                                .border(1.0, th::blue().alpha(0.25))
-                                .child(rune::icon(&icons::WRENCH, 15.0).color(if active {
-                                    th::blue()
-                                } else {
-                                    th::muted_foreground()
-                                })),
-                        )
-                        .child(switch(
-                            format!("tool/{}/toggle", x.id),
-                            active,
-                            move |s: &mut State| {
-                                s.settings.dispatch(Action::ToggleTool {
-                                    id: id.clone(),
-                                    active: !active,
-                                })
-                            },
-                        )),
-                )
-                .child(
-                    text(title.to_uppercase())
-                        .font(TextStyle::new(15.0, 800.0))
-                        .color(if active {
-                            th::foreground()
+        g =
+            g.child(
+                cardx()
+                    .key(format!("tool/{}", x.id))
+                    .w(CARD_W.min(s.content_width() - 56.0))
+                    .min_w(CARD_W.min(s.content_width() - 56.0))
+                    .grow(1.0)
+                    .padding(18.0)
+                    .gap(12.0)
+                    .border(
+                        1.0,
+                        if active {
+                            th::blue().alpha(0.22)
                         } else {
-                            th::muted_foreground()
-                        })
-                        .wrap(),
-                )
-                .child(
-                    text(short(&x.description, 96))
-                        .font(TextStyle::new(11.5, 400.0).lh(17.0))
-                        .color(th::muted_foreground())
-                        .wrap(),
-                )
-                .child(col().w_full().h(1.0).fill(th::border_subtle()))
-                .child(
-                    row()
-                        .gap(22.0)
-                        .child(
-                            row()
-                                .gap(6.0)
-                                .items_end()
-                                .child(text(crate::i18n::t("common.type_caps")).font(mono(8.5, 1.2)).color(th::text_muted()))
-                                .child(
-                                    text(if x.category.is_empty() {
-                                        "—".to_string()
-                                    } else {
-                                        x.category.clone()
-                                    })
-                                    .font(TextStyle::new(12.0, 600.0).mono())
-                                    .color(th::foreground()),
-                                ),
-                        )
-                        .child(
-                            row()
-                                .gap(6.0)
-                                .items_end()
-                                .child(text(crate::i18n::t("common.status_caps")).font(mono(8.5, 1.2)).color(th::text_muted()))
-                                .child(
-                                    text(if !active {
-                                        "INACTIVE"
-                                    } else if x.runtime_available == Some(false) {
-                                        crate::i18n::t("common.configured_f_caps")
-                                    } else {
-                                        "ACTIVE"
-                                    })
-                                    .font(mono(10.0, 0.8))
-                                    .color(if active {
+                            th::border_subtle()
+                        },
+                    )
+                    .child(
+                        row()
+                            .w_full()
+                            .justify_between()
+                            .center_y()
+                            .child(
+                                row()
+                                    .size(34.0, 34.0)
+                                    .radius(17.0)
+                                    .center()
+                                    .fill(th::blue().alpha(if active { 0.15 } else { 0.05 }))
+                                    .border(1.0, th::blue().alpha(0.25))
+                                    .child(rune::icon(&icons::WRENCH, 15.0).color(if active {
                                         th::blue()
                                     } else {
-                                        th::text_muted()
-                                    }),
-                                ),
-                        ),
-                ),
-        );
+                                        th::muted_foreground()
+                                    })),
+                            )
+                            .child(switch(
+                                format!("tool/{}/toggle", x.id),
+                                active,
+                                move |s: &mut State| {
+                                    s.settings.dispatch(Action::ToggleTool {
+                                        id: id.clone(),
+                                        active: !active,
+                                    })
+                                },
+                            )),
+                    )
+                    .child(
+                        text(title.to_uppercase())
+                            .font(TextStyle::new(15.0, 800.0))
+                            .color(if active {
+                                th::foreground()
+                            } else {
+                                th::muted_foreground()
+                            })
+                            .wrap(),
+                    )
+                    .child(
+                        text(short(&x.description, 96))
+                            .font(TextStyle::new(11.5, 400.0).lh(17.0))
+                            .color(th::muted_foreground())
+                            .wrap(),
+                    )
+                    .child(col().w_full().h(1.0).fill(th::border_subtle()))
+                    .child(
+                        row()
+                            .gap(22.0)
+                            .child(
+                                row()
+                                    .gap(6.0)
+                                    .items_end()
+                                    .child(
+                                        text(crate::i18n::t("common.type_caps"))
+                                            .font(mono(8.5, 1.2))
+                                            .color(th::text_muted()),
+                                    )
+                                    .child(
+                                        text(if x.category.is_empty() {
+                                            "—".to_string()
+                                        } else {
+                                            x.category.clone()
+                                        })
+                                        .font(TextStyle::new(12.0, 600.0).mono())
+                                        .color(th::foreground()),
+                                    ),
+                            )
+                            .child(
+                                row()
+                                    .gap(6.0)
+                                    .items_end()
+                                    .child(
+                                        text(crate::i18n::t("common.status_caps"))
+                                            .font(mono(8.5, 1.2))
+                                            .color(th::text_muted()),
+                                    )
+                                    .child(
+                                        text(if !active {
+                                            "INACTIVE"
+                                        } else if x.runtime_available == Some(false) {
+                                            crate::i18n::t("common.configured_f_caps")
+                                        } else {
+                                            "ACTIVE"
+                                        })
+                                        .font(mono(10.0, 0.8))
+                                        .color(if active { th::blue() } else { th::text_muted() }),
+                                    ),
+                            ),
+                    ),
+            );
     }
     col()
         .w_full()
@@ -1510,7 +1673,10 @@ fn tools(s: &State) -> El {
                                 .color(th::foreground()),
                         )
                         .child(chip(
-                            &crate::i18n::tf("settings.tools.in_catalog", &[("count", &all.len().to_string())]),
+                            &crate::i18n::tf(
+                                "settings.tools.in_catalog",
+                                &[("count", &all.len().to_string())],
+                            ),
                             th::muted_foreground(),
                         )),
                 )
@@ -1520,11 +1686,21 @@ fn tools(s: &State) -> El {
             s.settings.tool_cat = c
         }))
         .child(
-            text(crate::i18n::tf("settings.tools.shown", &[("shown", &hits.len().min(MAX_ROWS).to_string()), ("total", &hits.len().to_string()), ("more", if hits.len() > MAX_ROWS {
-                    crate::i18n::t("settings.tools.refine")
-                } else {
-                    ""
-                })]))
+            text(crate::i18n::tf(
+                "settings.tools.shown",
+                &[
+                    ("shown", &hits.len().min(MAX_ROWS).to_string()),
+                    ("total", &hits.len().to_string()),
+                    (
+                        "more",
+                        if hits.len() > MAX_ROWS {
+                            crate::i18n::t("settings.tools.refine")
+                        } else {
+                            ""
+                        },
+                    ),
+                ],
+            ))
             .font(type_::LABEL)
             .color(th::muted_foreground()),
         )
@@ -1669,9 +1845,18 @@ fn skills(s: &State) -> El {
                                 .font(TextStyle::new(15.0, 800.0).tracking(2.4))
                                 .color(th::blue()),
                         )
-                        .child(chip(&crate::i18n::tf("settings.skills.active_count", &[("count", &on.to_string())]), th::blue()))
                         .child(chip(
-                            &crate::i18n::tf("settings.skills.total", &[("count", &all.len().to_string())]),
+                            &crate::i18n::tf(
+                                "settings.skills.active_count",
+                                &[("count", &on.to_string())],
+                            ),
+                            th::blue(),
+                        ))
+                        .child(chip(
+                            &crate::i18n::tf(
+                                "settings.skills.total",
+                                &[("count", &all.len().to_string())],
+                            ),
                             th::muted_foreground(),
                         )),
                 )
@@ -1681,11 +1866,21 @@ fn skills(s: &State) -> El {
             s.settings.skill_cat = c
         }))
         .child(
-            text(crate::i18n::tf("settings.skills.shown", &[("shown", &hits.len().min(MAX_ROWS).to_string()), ("total", &hits.len().to_string()), ("more", if hits.len() > MAX_ROWS {
-                    crate::i18n::t("settings.tools.refine")
-                } else {
-                    ""
-                })]))
+            text(crate::i18n::tf(
+                "settings.skills.shown",
+                &[
+                    ("shown", &hits.len().min(MAX_ROWS).to_string()),
+                    ("total", &hits.len().to_string()),
+                    (
+                        "more",
+                        if hits.len() > MAX_ROWS {
+                            crate::i18n::t("settings.tools.refine")
+                        } else {
+                            ""
+                        },
+                    ),
+                ],
+            ))
             .font(type_::LABEL)
             .color(th::muted_foreground()),
         )
@@ -1709,7 +1904,10 @@ fn mcp(s: &State) -> El {
         let (tone, label) = match m.status.as_str() {
             "connected" => (th::cyan(), "LIVE"),
             "error" | "failed" => (th::red(), "ERROR"),
-            "" => (th::muted_foreground(), crate::i18n::t("common.no_status_caps")),
+            "" => (
+                th::muted_foreground(),
+                crate::i18n::t("common.no_status_caps"),
+            ),
             _ => (th::amber(), crate::i18n::t("common.connecting_caps")),
         };
         let tools = m.tool_count().map_or("—".to_string(), |n| {

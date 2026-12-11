@@ -40,15 +40,15 @@ pub struct Google {
 /// El motivo de un fallo del flujo, en palabras de la persona.
 pub fn flow_error_text(code: &str) -> String {
     match code {
-        "denied" => "Cancelaste la autorización en Google.",
-        "invalid_state" | "expired" => "La solicitud caducó. Vuelve a intentarlo.",
-        "exchange_failed" => "Google rechazó la autorización. Vuelve a intentarlo.",
-        "unverified_email" => "La cuenta de Google no tiene el correo verificado.",
-        "other_account" => "Ya hay otra cuenta de Google vinculada a este Hive.",
-        "not_linked" => "Esa cuenta de Google no está vinculada a este Hive.",
-        "no_user" => "Primero completa tu perfil en Hive.",
-        "not_configured" => "Google no está configurado en este equipo.",
-        other => return format!("No se pudo completar con Google ({other})."),
+        "denied" => crate::i18n::t("google.err.denied"),
+        "invalid_state" | "expired" => crate::i18n::t("google.err.expired"),
+        "exchange_failed" => crate::i18n::t("google.err.exchange"),
+        "unverified_email" => crate::i18n::t("google.err.unverified"),
+        "other_account" => crate::i18n::t("google.err.other_account"),
+        "not_linked" => crate::i18n::t("google.err.not_linked"),
+        "no_user" => crate::i18n::t("google.err.no_user"),
+        "not_configured" => crate::i18n::t("google.err.not_configured"),
+        other => return crate::i18n::tf("google.err.generic", &[("code", other)]),
     }
     .to_owned()
 }
@@ -56,7 +56,7 @@ pub fn flow_error_text(code: &str) -> String {
 /// Abre `url` en el navegador del sistema, solo si es de Google.
 fn open_google(url: &str) -> Result<(), String> {
     if !url.starts_with(GOOGLE_AUTH_ORIGIN) {
-        return Err("El gateway devolvió una dirección que no es de Google; no se abrió.".into());
+        return Err(crate::i18n::t("google.err.not_google_url").into());
     }
     crate::a2ui::images::open_in_browser(url)
 }
@@ -82,13 +82,13 @@ fn wait_for_ticket(
                 _ => {}
             },
             Err(ApiError::Unauthorized) => {
-                return Err("Tu sesión caducó. Vuelve a iniciar sesión.".into());
+                return Err(crate::i18n::t("google.err.session_expired").into());
             }
             Err(error) => return Err(error.to_string()),
         }
         std::thread::sleep(pause);
     }
-    Err("Se acabó el tiempo esperando a Google. Vuelve a intentarlo.".into())
+    Err(crate::i18n::t("google.err.timeout").into())
 }
 
 /// «Continuar con Google» desde la pantalla de acceso (sin sesión): devuelve el token del gateway.
@@ -116,10 +116,10 @@ fn sign_in_with(
     let (url, ticket) = (
         started["url"]
             .as_str()
-            .ok_or("El gateway no devolvió la dirección de Google")?,
+            .ok_or(crate::i18n::t("google.err.no_url"))?,
         started["ticket"]
             .as_str()
-            .ok_or("El gateway no devolvió un ticket")?,
+            .ok_or(crate::i18n::t("google.err.no_ticket"))?,
     );
     open(url)?;
     let done = wait_for_ticket(&conn, ticket, pause, limit)?;
@@ -175,13 +175,13 @@ impl Google {
             else {
                 return fail(
                     data,
-                    ApiError::Net("El gateway no devolvió el flujo de Google".into()),
+                    ApiError::Net(crate::i18n::t("google.err.no_flow").into()),
                 );
             };
             if let Err(error) = open_google(url) {
                 return set_error(data, error);
             }
-            data.lock().unwrap().working = Some("Esperando a Google en tu navegador…".into());
+            data.lock().unwrap().working = Some(crate::i18n::t("google.waiting").into());
             match wait_for_ticket(conn, ticket, TICKET_POLL, TICKET_LIMIT) {
                 Ok(_) => {
                     let status = request(conn, "GET", "/api/google/status", None).ok();
@@ -191,7 +191,7 @@ impl Google {
                     }
                     d.working = None;
                     d.error = None;
-                    d.notice = Some("Cuenta de Google conectada".into());
+                    d.notice = Some(crate::i18n::t("google.connected_notice").into());
                 }
                 Err(error) => set_error(data, error),
             }
@@ -209,7 +209,7 @@ impl Google {
                         d.status = status;
                     }
                     d.error = None;
-                    d.notice = Some("Cuenta de Google desconectada".into());
+                    d.notice = Some(crate::i18n::t("google.disconnected_notice").into());
                 }
                 Err(error) => fail(data, error),
             }

@@ -233,7 +233,12 @@ fn panel_head(
 }
 
 /// El botón «Actualizar» de las páginas de lectura.
-pub(crate) fn refresh_row(key: &str, label: &str, busy: bool, on: impl Fn(&mut State) + 'static) -> El {
+pub(crate) fn refresh_row(
+    key: &str,
+    label: &str,
+    busy: bool,
+    on: impl Fn(&mut State) + 'static,
+) -> El {
     row()
         .key(key.to_string())
         .gap(8.0)
@@ -244,7 +249,15 @@ pub(crate) fn refresh_row(key: &str, label: &str, busy: bool, on: impl Fn(&mut S
         .fill(th::glass_strong())
         .border(1.0, th::border_base())
         .child(rune::icon(&icons::REFRESH, 13.0).color(th::muted_foreground()))
-        .child(text(if busy { format!("{label}…") } else { label.to_string() }).font(mono(10.5, 1.2)).color(th::foreground()))
+        .child(
+            text(if busy {
+                format!("{label}…")
+            } else {
+                label.to_string()
+            })
+            .font(mono(10.5, 1.2))
+            .color(th::foreground()),
+        )
         .tap(on)
 }
 
@@ -525,16 +538,22 @@ fn task_card(s: &State, t: &Task) -> El {
     let mut when = row().gap(14.0).flex_wrap();
     if !t.last_run.is_empty() {
         when = when.child(
-            text(crate::i18n::tf("cron.last", &[("when", &when_label(&t.last_run))]))
-                .font(TextStyle::new(11.0, 400.0))
-                .color(th::muted_foreground()),
+            text(crate::i18n::tf(
+                "cron.last",
+                &[("when", &when_label(&t.last_run))],
+            ))
+            .font(TextStyle::new(11.0, 400.0))
+            .color(th::muted_foreground()),
         );
     }
     if !t.next_run.is_empty() && !paused {
         when = when.child(
-            text(crate::i18n::tf("cron.next", &[("when", &when_label(&t.next_run))]))
-                .font(TextStyle::new(11.0, 400.0))
-                .color(th::amber()),
+            text(crate::i18n::tf(
+                "cron.next",
+                &[("when", &when_label(&t.next_run))],
+            ))
+            .font(TextStyle::new(11.0, 400.0))
+            .color(th::amber()),
         );
     }
     c = c.child(when);
@@ -922,9 +941,13 @@ pub fn api_client(s: &State) -> El {
         .border(1.0, th::blue().alpha(0.6))
         .child(rune::icon(&icons::SEND, 13.0).color(Color::WHITE))
         .child(
-            text(if a.sending { crate::i18n::t("api.sending_caps") } else { crate::i18n::t("api.send_caps") })
-                .font(mono(10.5, 1.2))
-                .color(Color::WHITE),
+            text(if a.sending {
+                crate::i18n::t("api.sending_caps")
+            } else {
+                crate::i18n::t("api.send_caps")
+            })
+            .font(mono(10.5, 1.2))
+            .color(Color::WHITE),
         )
         .tap(|s: &mut State| {
             let conn = s.settings.conn.clone();
@@ -1073,7 +1096,10 @@ fn response_view(a: &ApiUi, r: &HttpReply, ms: u128) -> El {
             |s: &mut State| s.work.api.res_tab = ResTab::Body,
         ))
         .child(pill(
-            crate::i18n::tf("api.headers_count", &[("count", &r.headers.len().to_string())]),
+            crate::i18n::tf(
+                "api.headers_count",
+                &[("count", &r.headers.len().to_string())],
+            ),
             "api/res/headers".into(),
             rt == ResTab::Headers,
             |s: &mut State| s.work.api.res_tab = ResTab::Headers,

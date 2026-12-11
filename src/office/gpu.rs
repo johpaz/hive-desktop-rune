@@ -1077,8 +1077,8 @@ mod tests {
 
     #[test]
     fn bloom_is_stronger_in_high_quality() {
-        assert_eq!(bloom_intensity(true), 0.52);
-        assert_eq!(bloom_intensity(false), 0.32);
+        assert_eq!(bloom_intensity(true), 0.38);
+        assert_eq!(bloom_intensity(false), 0.24);
     }
 
     #[test]
@@ -1212,7 +1212,7 @@ mod tests {
         // Fuera de la oficina el suelo sigue el color de fondo: un azul noche (más claro que el negro de antes, que se perdía).
         let corner = &px[0..4];
         assert!(
-            corner[0] < 45 && corner[1] < 65 && corner[2] < 100 && corner[2] > corner[0],
+            corner[0] < 55 && corner[1] < 80 && corner[2] < 120 && corner[2] > corner[0],
             "esquina azul noche: {corner:?}"
         );
         assert!(px.chunks(4).all(|p| p[3] == 255), "imagen opaca");

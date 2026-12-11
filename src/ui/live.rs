@@ -63,9 +63,11 @@ pub fn view(s: &State) -> El {
         );
     }
     if s.live.scene_loading || s.live.scene_error.is_some() {
-        let message = s.live.scene_error.as_deref().unwrap_or(
-            crate::i18n::t("live.preparing_stage"),
-        );
+        let message = s
+            .live
+            .scene_error
+            .as_deref()
+            .unwrap_or(crate::i18n::t("live.preparing_stage"));
         let mut loading = glass()
             .key("live/scene-loading")
             .absolute(76.0, head_height(w) + 76.0)
@@ -395,7 +397,11 @@ fn telemetry(s: &State, w: f32, h: f32) -> El {
                     }
                 }),
         )
-        .child(text(crate::i18n::t("live.telemetry_caps")).font(mono(9.5, 2.4)).color(vx::dim()));
+        .child(
+            text(crate::i18n::t("live.telemetry_caps"))
+                .font(mono(9.5, 2.4))
+                .color(vx::dim()),
+        );
     let mut c = glass()
         .key("live/telemetry")
         .absolute(w - 16.0 - pw, 16.0 + head_height(w))
@@ -456,7 +462,7 @@ fn telemetry(s: &State, w: f32, h: f32) -> El {
             cell("Tokens", tokens),
             cell(
                 if l.has_pricing() {
-                    "Costo estimado"
+                    crate::i18n::t("live.estimated_cost")
                 } else {
                     crate::i18n::t("live.cost_no_rate")
                 },
@@ -583,7 +589,12 @@ fn telemetry(s: &State, w: f32, h: f32) -> El {
         .gap(6.0)
         .child(label(crate::i18n::t("live.hive_activity")));
     if l.milestones.is_empty() {
-        hive = hive.child(text(crate::i18n::t("live.hive_activity_hint")).font(TextStyle::new(11.5, 400.0).mono()).color(vx::dim()).wrap());
+        hive = hive.child(
+            text(crate::i18n::t("live.hive_activity_hint"))
+                .font(TextStyle::new(11.5, 400.0).mono())
+                .color(vx::dim())
+                .wrap(),
+        );
     }
     for (i, m) in l.milestones.iter().rev().take(6).enumerate() {
         let (glyph, tone) = match m.kind.as_str() {
@@ -806,8 +817,20 @@ fn hint(w: f32, h: f32) -> El {
         return col();
     }
     let pill_w = 260.0;
-    glass().key("live/hint").absolute((w - pill_w) / 2.0, h - 16.0 - 62.0).w(pill_w).h(62.0).radius(24.0).px(16.0).center()
-        .child(text(crate::i18n::t("live.coordinates_hint")).font(TextStyle::new(10.5, 400.0).mono()).color(vx::dim()).wrap())
+    glass()
+        .key("live/hint")
+        .absolute((w - pill_w) / 2.0, h - 16.0 - 62.0)
+        .w(pill_w)
+        .h(62.0)
+        .radius(24.0)
+        .px(16.0)
+        .center()
+        .child(
+            text(crate::i18n::t("live.coordinates_hint"))
+                .font(TextStyle::new(10.5, 400.0).mono())
+                .color(vx::dim())
+                .wrap(),
+        )
 }
 
 #[allow(dead_code)]

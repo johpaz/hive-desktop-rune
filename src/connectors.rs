@@ -106,7 +106,10 @@ pub fn parse(v: &Value) -> Vec<Connector> {
                         category: text(c, "category"),
                         native: c["kind"] == "nativo",
                         status: c["status"].as_str().unwrap_or("disconnected").to_string(),
-                        error: c["error"].as_str().filter(|e| !e.is_empty()).map(str::to_string),
+                        error: c["error"]
+                            .as_str()
+                            .filter(|e| !e.is_empty())
+                            .map(str::to_string),
                         tools_count: c["toolsCount"].as_u64().unwrap_or(tools.len() as u64),
                         tools,
                         confirm: Confirm::parse(c["confirmMode"].as_str().unwrap_or("")),
@@ -433,7 +436,10 @@ mod tests {
         let mut c = Connectors::default();
         c.connect(&conn(port), "linear");
         settle(&mut c);
-        assert_eq!(c.shown.notice.as_deref(), Some("connectors.connected.title"));
+        assert_eq!(
+            c.shown.notice.as_deref(),
+            Some("connectors.connected.title")
+        );
         assert!(c.shown.loaded && c.shown.busy_id.is_none() && !c.shown.waiting);
         assert_eq!(server.join().unwrap().len(), 4);
     }
@@ -454,7 +460,10 @@ mod tests {
         let mut c = Connectors::default();
         c.connect(&conn(port), "linear");
         settle(&mut c);
-        assert_eq!(c.shown.flow_error.as_deref(), Some("connectors.errors.denied"));
+        assert_eq!(
+            c.shown.flow_error.as_deref(),
+            Some("connectors.errors.denied")
+        );
     }
 
     #[test]
@@ -478,7 +487,11 @@ mod tests {
             ..Default::default()
         });
         c.set_confirm(&conn(port), "notion", Confirm::Never);
-        assert_eq!(c.data.lock().unwrap().connectors[0].confirm, Confirm::Never, "optimista");
+        assert_eq!(
+            c.data.lock().unwrap().connectors[0].confirm,
+            Confirm::Never,
+            "optimista"
+        );
         std::thread::sleep(Duration::from_millis(100));
         c.disconnect(&conn(port), "notion");
         settle(&mut c);

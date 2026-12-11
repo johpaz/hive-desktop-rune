@@ -26,10 +26,10 @@ impl fmt::Display for ApiError {
         match self {
             ApiError::Unauthorized => write!(f, "{}", crate::i18n::t("api.session_expired")),
             ApiError::Status(code, msg) if msg.is_empty() => {
-                write!(f, "El gateway respondió {code}")
+                write!(f, "{}", crate::i18n::tf("api.gateway_status", &[("code", &code.to_string())]))
             }
             ApiError::Status(_, msg) => write!(f, "{msg}"),
-            ApiError::Net(e) => write!(f, "No se pudo contactar al gateway: {e}"),
+            ApiError::Net(e) => write!(f, "{}", crate::i18n::tf("api.gateway_unreachable", &[("err", &e.to_string())])),
         }
     }
 }
@@ -387,7 +387,7 @@ fn list<T: for<'de> Deserialize<'de>>(
 ) -> Result<Vec<T>, ApiError> {
     let v = request(conn, "GET", path, None)?;
     serde_json::from_value(v.get(key).cloned().unwrap_or(Value::Null))
-        .map_err(|e| ApiError::Net(format!("respuesta inesperada de {path}: {e}")))
+        .map_err(|e| ApiError::Net(crate::i18n::tf("api.unexpected_response", &[("path", path), ("err", &e.to_string())])))
 }
 
 pub fn providers(conn: &Conn) -> Result<Vec<Provider>, ApiError> {
@@ -415,7 +415,7 @@ pub fn mcp_servers(conn: &Conn) -> Result<Vec<McpServer>, ApiError> {
         v.get("servers").cloned().unwrap_or(Value::Null)
     };
     serde_json::from_value(items)
-        .map_err(|e| ApiError::Net(format!("respuesta inesperada de /api/mcp/servers: {e}")))
+        .map_err(|e| ApiError::Net(crate::i18n::tf("api.unexpected_response", &[("path", "/api/mcp/servers"), ("err", &e.to_string())])))
 }
 
 pub fn skills(conn: &Conn) -> Result<Vec<Skill>, ApiError> {
@@ -527,7 +527,7 @@ pub fn create_agent(conn: &Conn, body: Value) -> Result<String, ApiError> {
     v["agent"]["id"]
         .as_str()
         .map(str::to_string)
-        .ok_or_else(|| ApiError::Net("respuesta sin id de agente".into()))
+        .ok_or_else(|| ApiError::Net(crate::i18n::t("api.no_agent_id").into()))
 }
 
 pub fn update_agent(conn: &Conn, id: &str, patch: Value) -> Result<(), ApiError> {
