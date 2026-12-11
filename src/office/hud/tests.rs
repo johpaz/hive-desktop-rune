@@ -66,27 +66,6 @@ fn token_counts_use_the_spanish_decimal_comma() {
 }
 
 #[test]
-fn the_saving_chip_shows_the_sign_and_hides_small_changes() {
-    assert_eq!(jev_saving_chip(6100.0), Some("−6,1k tok".into()));
-    assert_eq!(
-        jev_saving_chip(-300.0),
-        Some("+300 tok".into()),
-        "añadir tokens se marca con +"
-    );
-    assert_eq!(jev_saving_chip(49.0), None);
-    assert_eq!(jev_saving_chip(-49.9), None);
-    assert_eq!(jev_saving_chip(50.0), Some("−50 tok".into()));
-}
-
-#[test]
-fn costs_get_more_decimals_when_they_are_tiny() {
-    assert_eq!(format_jev_cost(0.0), "$0");
-    assert_eq!(format_jev_cost(0.0012), "$0.0012");
-    assert_eq!(format_jev_cost(0.5), "$0.500");
-    assert_eq!(format_jev_cost(0.01), "$0.010");
-}
-
-#[test]
 fn long_descriptions_are_cut_at_sixty_two_characters() {
     let s62 = "x".repeat(62);
     assert_eq!(short_description(&s62), s62);
@@ -401,31 +380,6 @@ fn new_work_events_are_lines_colored_by_their_tone() {
     );
     f.update(&g, &desks, Some(&coord()), 6.0);
     assert_eq!(f.items.len(), 3, "no se repiten");
-}
-
-#[test]
-fn only_context_decisions_reach_the_feed() {
-    let mut f = Feed::default();
-    let mut g = Graph::default();
-    let desks = [
-        desk("w", DeskState::Idle, None),
-        desk("r", DeskState::Idle, None),
-    ];
-    f.update(&g, &desks, None, 0.0);
-    g.apply("canvas:jev_decision", &json!({"eventId": "d1", "agentId": "w", "kind": "context", "summary": "recorta el contexto", "savedTokens": 6100, "recommendedAgentId": "r"}), None, 0.0);
-    g.apply(
-        "canvas:jev_decision",
-        &json!({"eventId": "d2", "agentId": "w", "kind": "iteration", "summary": "no"}),
-        None,
-        0.0,
-    );
-    f.update(&g, &desks, None, 1.0);
-    assert_eq!(f.items.len(), 1);
-    assert_eq!(
-        f.items[0].text,
-        "Jev → W: recorta el contexto (−6,1k tok) · sugiere R"
-    );
-    assert_eq!(f.items[0].color, VIOLET);
 }
 
 #[test]

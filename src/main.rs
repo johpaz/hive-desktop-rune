@@ -4,9 +4,11 @@ mod a2ui;
 mod audio_prefs;
 mod chat;
 mod computer;
+mod connectors;
 mod conversations;
 mod files;
 mod gateway;
+mod i18n;
 mod google;
 mod live;
 mod meeting;
@@ -15,6 +17,7 @@ mod ocr;
 mod office;
 mod oracle;
 mod realtime;
+mod runs;
 mod remote;
 mod settings;
 mod system;
@@ -70,10 +73,9 @@ struct Shared {
     capabilities: Option<Vec<String>>,
 }
 
-/// Lo que se lee del gateway al abrir la oficina: los agentes y el estado de Jev de `openrouter`.
+/// Lo que se lee del gateway al abrir la oficina: los agentes.
 struct OfficeLoad {
     agents: Vec<settings::api::Agent>,
-    jev: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -91,6 +93,8 @@ enum Screen {
     Cron,
     ApiClient,
     Video,
+    Runs,
+    Connectors,
 }
 
 /// Lo que va del guardado de un archivo que el agente envió.
@@ -222,6 +226,9 @@ struct State {
     /// Datos del Dashboard, la ética, el perfil y las versiones.
     sys: system::Sys,
     video: video::Video,
+    runs: runs::Runs,
+    connectors: connectors::Connectors,
+    connector_logos: std::collections::HashMap<&'static str, rune::Pixels>,
     video_ui: ui::video_page::VideoUi,
     work: ui::work_pages::Work,
     profile: ui::system_pages::ProfileForm,
@@ -315,6 +322,9 @@ impl State {
             live: Default::default(),
             sys: Default::default(),
             video: Default::default(),
+            runs: Default::default(),
+            connectors: Default::default(),
+            connector_logos: ui::connectors_page::load_logos(),
             video_ui: Default::default(),
             work: Default::default(),
             profile: Default::default(),
@@ -1814,6 +1824,49 @@ fn demo_video(s: &mut State) {
     s.video_ui.sync_with(Some(&producing));
 }
 
+/// Escena `--snap --scene runs`: la lista de ejecuciones con estadísticas.
+fn demo_runs(s: &mut State) {
+    demo_agents(s);
+    s.screen = Screen::Runs;
+    let run = |id: &str, agent: &str, kind: &str, status: &str, ms: u64| runs::Run {
+        id: id.into(),
+        agent_id: agent.into(),
+        kind: kind.into(),
+        status: status.into(),
+        iterations_used: 4,
+        max_iterations: 20,
+        tokens_used: 1800,
+        goal: Some("Resumir los correos de hoy".into()),
+        error: None,
+        created_at: 1790280173000,
+        duration_ms: ms,
+    };
+    s.runs.seed(runs::Data {
+        runs: vec![
+            run("r1", "a1", "chat", "completed", 12_000),
+            run("r2", "a2", "worker", "failed", 65_000),
+            run("r3", "a1", "cron", "running", 900),
+        ],
+        stats: Some(runs::Stats { total: 3, completed: 1, failed: 1, tokens: 5400, avg_duration_ms: 25_966 }),
+        loaded: true,
+        ..Default::default()
+    });
+}
+
+/// Escena `--snap --scene connectors`: el catálogo de conectores.
+fn demo_connectors(s: &mut State) {
+    demo_chat(s);
+    s.screen = Screen::Connectors;
+    let v = serde_json::json!({"connectors": [
+        {"id": "notion", "name": "Notion", "description": "Lee y escribe páginas y bases de datos.", "category": "productividad", "kind": "mcp-oauth", "status": "connected", "toolsCount": 2,
+         "tools": [{"name": "search", "description": "", "readOnly": true}, {"name": "create_page", "description": "", "readOnly": false}], "confirmMode": "writes", "homepage": "https://notion.so"},
+        {"id": "linear", "name": "Linear", "description": "Incidencias y proyectos.", "category": "desarrollo", "kind": "mcp-oauth", "status": "disconnected", "toolsCount": 0, "tools": [], "confirmMode": "writes"},
+        {"id": "stripe", "name": "Stripe", "description": "Pagos y facturación.", "category": "finanzas", "kind": "mcp-oauth", "status": "needs_auth", "toolsCount": 0, "tools": [], "confirmMode": "writes"},
+        {"id": "google-gmail", "name": "Gmail", "description": "Correo de Google.", "category": "google", "kind": "nativo", "status": "disconnected", "toolsCount": 0, "tools": [], "confirmMode": "writes", "available": true}
+    ]});
+    s.connectors.seed(connectors::Data { connectors: connectors::parse(&v), loaded: true, ..Default::default() });
+}
+
 fn demo_cron(s: &mut State) {
     demo_work_data(s);
     s.screen = Screen::Cron;
@@ -2032,13 +2085,12 @@ fn demo_office(s: &mut State) {
     for _ in 0..600 {
         s.office.step(1.0 / 60.0);
     }
-    // Ya con la historia absorbida: llegan eventos nuevos y una decisión de Jev.
+    // Ya con la historia absorbida: llegan eventos nuevos.
     let g = &mut s.office.graph;
     g.apply("canvas:work_event", &json!({"eventId": "w1", "phase": "delegated", "taskRef": "t1", "taskName": "Buscar proveedores", "actorId": "boss", "targetId": "a1"}), None, 0.0);
     g.apply("canvas:work_event", &json!({"eventId": "w2", "phase": "failed", "taskRef": "t3", "taskName": "Enviar informe", "actorId": "a3", "targetId": null, "detail": "El servidor de correo no responde"}), None, 0.0);
-    g.apply("canvas:jev_decision", &json!({"eventId": "j1", "agentId": "a1", "kind": "context", "summary": "recorta el contexto", "savedTokens": 6100, "costUsd": 0.0012, "latencyMs": 310, "totals": {"decisions": 12, "savedTokens": 41800, "costUsd": 0.0123}}), None, 0.0);
     s.office.step(1.0 / 60.0);
-    s.office.step(0.45); // el paquete ya vuela y el rayo de Jev está a medias
+    s.office.step(0.45); // el paquete ya vuela
     s.office.selected = Some("a1".into());
 }
 
@@ -2093,7 +2145,7 @@ fn load_logo() -> rune::Pixels {
 }
 
 /// Decodifica un PNG incrustado a píxeles de Rune (vacío si no se puede).
-fn load_png(bytes: &[u8]) -> rune::Pixels {
+pub(crate) fn load_png(bytes: &[u8]) -> rune::Pixels {
     let pixels = rune::Pixels::new();
     if let Ok(img) = image::load_from_memory(bytes) {
         let rgba = img.to_rgba8();
@@ -2296,6 +2348,8 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         Screen::Cron => ui::work_pages::cron(s),
         Screen::ApiClient => ui::work_pages::api_client(s),
         Screen::Video => ui::video_page::view(s),
+        Screen::Runs => ui::runs_page::view(s),
+        Screen::Connectors => ui::connectors_page::view(s),
         Screen::Chat => webchat_view(s, list, field, notices),
     };
     // Cada pantalla entra con un leve deslizamiento y fundido, como las páginas de la web; la oficina y HiveLive llevan un
@@ -3255,7 +3309,7 @@ fn office_chat(s: &State, field: El) -> El {
     )
 }
 
-/// La oficina 3D: un hueco que la GPU rellena, con órbita al arrastrar y zoom con la rueda.
+/// La oficina 3D: órbita al arrastrar y zoom con Ctrl + rueda o con los botones del HUD.
 fn office_view(s: &State) -> El {
     office::hud_view::overlay(s)
         .into_iter()
@@ -3281,6 +3335,11 @@ fn office_view(s: &State) -> El {
                     let picked = office::hud::pick(o, (d.x, d.y), (d.w, d.h));
                     let boss = o.desks().0.map(|c| c.id);
                     office::hud::apply_pick(&mut o.selected, boss.as_deref(), &picked);
+                    if o.selected.is_some()
+                        && o.viewport.0 < office::hud_view::COMPACT_STAGE
+                    {
+                        o.roster_open_narrow = false;
+                    }
                 }
                 phase => {
                     // Durante la intro los controles no responden.
@@ -3303,9 +3362,10 @@ fn office_view(s: &State) -> El {
             }
         })
         .on_wheel(|s: &mut State, e: rune::WheelEvent, _| {
-            if s.office.rig.controls_enabled() {
-                s.office.camera.zoom((e.dy / 40.0).clamp(-3.0, 3.0));
+            if !(e.mods.ctrl || e.mods.primary()) {
+                return false;
             }
+            s.office.zoom_by((e.dy / 40.0).clamp(-3.0, 3.0));
             true
         })
 }
@@ -3317,19 +3377,9 @@ fn request_office_agents(s: &mut State) {
     };
     s.office_requested = true;
     let slot = s.office_agents.clone();
-    let allow_jev = !chat_only(s);
     std::thread::spawn(move || {
         if let Ok(agents) = settings::api::agents(&conn) {
-            // Como la web: si Jev no ha avisado por el WebSocket, su estado sale del proveedor `openrouter`.
-            let jev = (!conn.base.is_empty() && allow_jev)
-                .then(|| settings::api::providers(&conn).ok())
-                .flatten()
-                .and_then(|ps| {
-                    ps.into_iter()
-                        .find(|p| p.id == "openrouter")
-                        .and_then(|p| p.jev)
-                });
-            *slot.lock().unwrap() = Some(OfficeLoad { agents, jev });
+            *slot.lock().unwrap() = Some(OfficeLoad { agents });
         }
     });
 }
@@ -3339,9 +3389,6 @@ fn pull_office(s: &mut State) -> bool {
     match s.office_agents.lock().unwrap().take() {
         Some(load) => {
             s.office.agents = load.agents;
-            if let (None, Some(jev)) = (&s.office.graph.jev_status, &load.jev) {
-                s.office.graph.apply("canvas:jev_status", jev, None, 0.0);
-            }
             true
         }
         None => false,
@@ -3413,6 +3460,20 @@ fn open_screen(s: &mut State, target: Screen) {
     {
         s.video.refresh(&c);
     }
+    if target == Screen::Runs {
+        s.runs.fixed_agent = None;
+        if let Some(c) = s.settings.conn.clone() {
+            s.runs.refresh(&c);
+            if !s.settings.shown.loaded && s.settings.shown.busy == 0 {
+                s.settings.dispatch(settings::Action::Refresh);
+            }
+        }
+    }
+    if target == Screen::Connectors
+        && let Some(c) = s.settings.conn.clone()
+    {
+        s.connectors.refresh(&c);
+    }
     if target == Screen::Agents && !s.settings.shown.loaded && s.settings.shown.busy == 0 {
         s.settings.dispatch(settings::Action::Refresh);
     }
@@ -3436,6 +3497,12 @@ fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
     let mut changed = office;
     changed |= s.google.sync();
     changed |= s.video.sync();
+    changed |= s.runs.sync();
+    changed |= s.connectors.sync();
+    if matches!(s.screen, Screen::Runs) || s.runs.fixed_agent.is_some() {
+        let conn = s.settings.conn.clone();
+        s.runs.tick(conn.as_ref());
+    }
     if s.screen == Screen::Video {
         let conn = s.settings.conn.clone();
         s.video.tick(conn.as_ref());
@@ -3634,6 +3701,9 @@ fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
         if synced {
             let user = s.sys.shown.user.clone();
             s.profile.follow(user.as_ref());
+            if let Some(u) = &user {
+                i18n::adopt_profile(&u.language);
+            }
         }
         changed |= synced;
         changed |= s.audio.tick();
@@ -3780,22 +3850,11 @@ fn office_check() -> i32 {
                 .map_or(String::new(), |t| format!(" «{t}»"))
         );
     }
-    if let Ok(ps) = settings::api::providers(&conn) {
-        for p in ps.iter().filter(|p| p.jev.is_some()) {
-            println!(
-                "jev de {}: {}",
-                p.id,
-                p.jev.as_ref().map(|v| v.to_string()).unwrap_or_default()
-            );
-        }
-    }
     println!(
-        "grafo: {} nodos, {} aristas, {} eventos de trabajo, {} decisiones de Jev, Jev={:?}",
+        "grafo: {} nodos, {} aristas, {} eventos de trabajo",
         o.graph.nodes.len(),
         o.graph.edges.len(),
-        o.graph.work_events.len(),
-        o.graph.jev_decisions.len(),
-        o.graph.jev_status.as_ref().map(|j| j.state.as_str())
+        o.graph.work_events.len()
     );
     let frame = office::scene::build(&o);
     println!("la escena tendría {} dibujos", frame.draws.len());
@@ -4461,6 +4520,7 @@ fn cli(args: &[String]) -> i32 {
 }
 
 fn main() {
+    i18n::init();
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--office-check") {
         std::process::exit(office_check());
@@ -4498,6 +4558,8 @@ fn main() {
             ("notes", demo_notes),
             ("video", demo_video),
             ("cron", demo_cron),
+            ("runs", demo_runs),
+            ("connectors", demo_connectors),
             ("apiclient", demo_apiclient),
             ("dashboard", demo_dashboard),
             ("ethics", demo_ethics),
@@ -6631,7 +6693,7 @@ mod ui_tests {
             s.sidebar_open_narrow = true;
         }
         type Scene = (&'static str, fn(&mut State));
-        let scenes: [Scene; 33] = [
+        let scenes: [Scene; 35] = [
             ("dashboard", demo_dashboard),
             ("chat", demo_chat_msgs),
             ("live", demo_live_call),
@@ -6645,6 +6707,8 @@ mod ui_tests {
             ("notes", demo_notes),
             ("video", demo_video),
             ("cron", demo_cron),
+            ("runs", demo_runs),
+            ("connectors", demo_connectors),
             ("api", demo_apiclient),
             ("tools", demo_tools),
             ("skills", demo_skills),
@@ -7072,7 +7136,8 @@ mod ui_tests {
 
     #[test]
     fn the_environment_pages_hang_from_settings_in_the_sidebar_like_the_web() {
-        let mut rt = scene_rt(demo_tools);
+        // Con Ejecuciones y Conectores la barra lateral es más alta: la ventana también.
+        let mut rt = scene_rt_sized(demo_tools, (1440.0, 1100.0));
         for key in ["nav/tools", "nav/mcp", "nav/skills"] {
             assert!(rt.find(key).is_some(), "falta {key} bajo Ajustes");
         }
@@ -10776,131 +10841,21 @@ mod ui_tests {
     }
 
     #[test]
-    fn the_jev_panel_only_appears_when_jev_is_active_and_collapses() {
-        let mut rt = office_rt(1);
-        assert!(rt.find("office/jev-toggle").is_none());
-        rt.update_if(|s: &mut State, _| {
-            s.office.graph.apply("canvas:jev_status", &json!({"state": "ready", "backend": "jev", "totals": {"decisions": 3, "savedTokens": 900, "costUsd": 0.002}}), None, 0.0);
-            true
-        });
-        rt.frame(1.0 / 60.0);
-        assert!(rt.find("office/jev-toggle").is_some());
-        click(&mut rt, "office/jev-toggle");
-        assert!(rt.state.office.jev_collapsed);
-        rt.update_if(|s: &mut State, _| {
-            s.office
-                .graph
-                .apply("canvas:jev_status", &json!({"state": "off"}), None, 0.0);
-            true
-        });
-        rt.frame(1.0 / 60.0);
-        assert!(
-            rt.find("office/jev-toggle").is_none(),
-            "apagado, el panel desaparece"
-        );
-    }
-
-    fn providers_with_jev(state: &str) -> Value {
-        json!({"providers": [{"id": "openrouter", "name": "OpenRouter", "category": "llm", "enabled": true, "active": true, "has_api_key": 1,
-            "models": [], "jev": {"state": state, "backend": "jev", "lastError": null, "totals": {"decisions": 4, "savedTokens": 1200, "costUsd": 0.003}}}]})
-    }
-
-    fn load_office(provider_jev: &str, websocket_jev: Option<&str>) -> State {
-        let provider_jev = provider_jev.to_string();
-        let (port, server) = fake_http(
-            move |_, p, _, _| {
-                (
-                    200,
-                    if p == "/api/providers" {
-                        providers_with_jev(&provider_jev)
-                    } else {
-                        lists(p)
-                    },
-                )
-            },
-            2,
-        );
-        let mut st = State::offline();
-        st.settings.conn = Some(Conn {
-            base: format!("http://127.0.0.1:{port}"),
-            token: None,
-        });
-        if let Some(state) = websocket_jev {
-            st.office.graph.apply(
-                "canvas:jev_status",
-                &json!({"state": state, "backend": "kev"}),
-                None,
-                0.0,
-            );
-        }
-        request_office_agents(&mut st);
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !pull_office(&mut st) && std::time::Instant::now() < end {
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        server.join().unwrap();
-        st
-    }
-
-    #[test]
-    fn jev_status_comes_from_the_openrouter_provider_when_the_socket_has_not_said_anything() {
-        let st = load_office("ready", None);
-        let j = st.office.graph.jev_status.as_ref().expect("estado de Jev");
-        assert_eq!(
-            (j.state.as_str(), j.backend.as_deref()),
-            ("ready", Some("jev"))
-        );
-        assert_eq!(j.totals.as_ref().map(|t| t.decisions), Some(4.0));
-    }
-
-    #[test]
-    fn a_jev_status_that_arrived_by_websocket_is_not_overwritten() {
-        let st = load_office("ready", Some("fallback"));
-        let j = st.office.graph.jev_status.as_ref().unwrap();
-        assert_eq!(
-            (j.state.as_str(), j.backend.as_deref()),
-            ("fallback", Some("kev")),
-            "manda lo que ya llegó en vivo"
-        );
-    }
-
-    #[test]
-    fn an_off_jev_provider_keeps_the_panel_hidden() {
-        let st = load_office("off", None);
-        assert_eq!(
-            st.office
-                .graph
-                .jev_status
-                .as_ref()
-                .map(|j| j.state.as_str()),
-            Some("off")
-        );
-    }
-
-    #[test]
-    fn world_labels_follow_the_packets_the_oracle_the_jev_beams_and_the_delegations() {
+    fn world_labels_follow_the_packets_and_the_delegations() {
         let mut rt = office_rt(2);
-        assert!(
-            rt.find("office/jev-tag").is_none(),
-            "sin Jev no hay insignia"
-        );
         rt.update_if(|s: &mut State, _| {
             let g = &mut s.office.graph;
-            g.apply("canvas:jev_status", &json!({"state": "ready", "backend": "kev"}), None, 0.0);
             g.apply("canvas:edge_add", &json!({"id": "e1", "source": "boss", "target": "w0", "edgeType": "delegates", "data": {"taskName": "Buscar"}}), None, 0.0);
             g.apply("canvas:edge_add", &json!({"id": "e2", "source": "w0", "target": "w1", "edgeType": "reviews"}), None, 0.0);
             s.office.step(1.0 / 60.0);
             let g = &mut s.office.graph;
             g.apply("canvas:work_event", &json!({"eventId": "f1", "phase": "delegated", "taskName": "Buscar", "actorId": "boss", "targetId": "w0"}), None, 0.0);
-            g.apply("canvas:jev_decision", &json!({"eventId": "d1", "agentId": "w0", "kind": "context", "savedTokens": 6100, "latencyMs": 310}), None, 0.0);
             s.office.step(1.0 / 60.0);
             true
         });
         rt.frame(1.0 / 60.0);
         for key in [
-            "office/jev-tag",
             "office/transfer-label/f1",
-            "office/jev-beam-label/d1",
             "office/beam-label/e1",
             "office/beam-label/e2",
         ] {
@@ -11551,6 +11506,8 @@ mod ui_tests {
             ("nav/api", Screen::ApiClient),
             ("nav/notes", Screen::Notes),
             ("nav/cron", Screen::Cron),
+            ("nav/runs", Screen::Runs),
+            ("nav/connectors", Screen::Connectors),
         ] {
             assert!(screen_available(&rt.state, screen));
             click(&mut rt, key);
@@ -11649,5 +11606,95 @@ mod ui_tests {
         assert!(!state.chat_ready);
         assert_eq!(state.office.graph.nodes[0].status, "error");
         assert!(state.shown.chat_error.is_some());
+    }
+
+    #[test]
+    fn the_runs_page_lists_filters_and_opens_the_detail() {
+        let run = |id: &str, status: &str| json!({"id": id, "threadId": "t", "agentId": "a1", "channel": null, "kind": "chat", "status": status, "iterationsUsed": 2, "maxIterations": 10,
+            "turnsUsed": 1, "tokensUsed": 50, "maxTokens": null, "goal": "Resumir", "error": null, "createdAt": 1790280173000i64, "updatedAt": 1, "finishedAt": null, "durationMs": 3000});
+        let (port, server) = fake_http(
+            move |m, p, _, _| match (m, p) {
+                ("GET", "/api/runs?limit=30") => (200, json!({"runs": [run("r1", "completed"), run("r2", "failed")], "nextCursor": null})),
+                ("GET", "/api/runs/stats") => (200, json!({"total": 2, "byStatus": {"completed": 1, "failed": 1}, "tokens": 100, "avgDurationMs": 3000})),
+                ("GET", "/api/runs?limit=30&status=failed") => (200, json!({"runs": [run("r2", "failed")], "nextCursor": null})),
+                ("GET", "/api/runs/r2") => (200, json!({"run": run("r2", "failed"), "acceptance": null,
+                    "traces": [{"id": "x1", "agentName": "Bee", "tool": "web_search", "input": "q", "output": "o", "success": true, "error": null, "durationMs": 10, "tokens": null, "createdAt": 1}],
+                    "tasks": [], "narration": []})),
+                _ => (404, json!({})),
+            },
+            5,
+        );
+        let mut rt = work_rt(port, demo_agents);
+        click(&mut rt, "nav/runs");
+        assert_eq!(rt.state.screen, Screen::Runs);
+        settle_with(&mut rt, |s| s.runs.shown.loaded && s.runs.shown.stats.is_some());
+        assert!(rt.find("runs/card/r1").is_some() && rt.find("runs/card/r2").is_some());
+        assert!(rt.find("runs/stat/total").is_some());
+        click(&mut rt, "runs/status/failed");
+        settle_with(&mut rt, |s| s.runs.shown.runs.len() == 1);
+        assert!(rt.find("runs/card/r1").is_none() && rt.find("runs/card/r2").is_some());
+        click(&mut rt, "runs/card/r2");
+        settle_with(&mut rt, |s| s.runs.shown.detail.is_some());
+        assert!(rt.find("runs/trace/x1").is_some(), "el detalle muestra la tool usada");
+        let seen = server.join().unwrap();
+        assert!(seen.iter().any(|r| r.1 == "/api/runs/r2"));
+    }
+
+    fn settle_with(rt: &mut Runtime<State>, done: impl Fn(&State) -> bool) {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !done(&rt.state) && std::time::Instant::now() < end {
+            rt.update_if(|s: &mut State, _| s.runs.sync() | s.connectors.sync());
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        rt.update_if(|s: &mut State, _| s.runs.sync() | s.connectors.sync());
+        for _ in 0..10 {
+            rt.frame(1.0 / 60.0);
+        }
+    }
+
+    #[test]
+    fn the_connectors_page_connects_with_a_ticket_and_confirms_before_disconnecting() {
+        let catalog = |notion: &str| json!({"connectors": [
+            {"id": "notion", "name": "Notion", "description": "d", "category": "productividad", "kind": "mcp-oauth", "status": notion, "toolsCount": 1,
+             "tools": [{"name": "search", "description": "", "readOnly": true}], "confirmMode": "writes"},
+            {"id": "google-gmail", "name": "Gmail", "description": "d", "category": "google", "kind": "nativo", "status": "disconnected", "toolsCount": 0, "tools": [], "confirmMode": "writes", "available": true}]});
+        let connected = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = connected.clone();
+        let (port, server) = fake_http(
+            move |m, p, _, _| match (m, p) {
+                ("GET", "/api/connectors") => (200, catalog(if flag.load(std::sync::atomic::Ordering::SeqCst) { "connected" } else { "disconnected" })),
+                ("POST", "/api/connectors/notion/connect") => (200, json!({"ticket": "tk"})),
+                ("GET", "/api/connectors/ticket?id=tk") => {
+                    flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                    (200, json!({"status": "done", "purpose": "connect"}))
+                }
+                ("POST", "/api/connectors/notion/disconnect") => {
+                    flag.store(false, std::sync::atomic::Ordering::SeqCst);
+                    (200, json!({"ok": true}))
+                }
+                _ => (404, json!({})),
+            },
+            6,
+        );
+        let mut rt = work_rt(port, demo_chat);
+        click(&mut rt, "nav/connectors");
+        assert_eq!(rt.state.screen, Screen::Connectors);
+        settle_with(&mut rt, |s| s.connectors.shown.loaded && !s.connectors.shown.connectors.is_empty());
+        assert!(rt.find("connector/notion").is_some() && rt.find("connector/google-gmail/profile").is_some());
+        click(&mut rt, "connector/notion/connect");
+        settle_with(&mut rt, |s| s.connectors.shown.connectors.iter().any(|c| c.connected()) && s.connectors.shown.busy_id.is_none());
+        assert!(rt.find("connector/notion/disconnect").is_some(), "ya conectado");
+        click(&mut rt, "connector/notion/tools");
+        click(&mut rt, "connector/notion/disconnect");
+        assert!(rt.find("connector/notion/disconnect-yes").is_some(), "pide confirmación antes de desconectar");
+        click(&mut rt, "connector/notion/disconnect-no");
+        assert!(rt.find("connector/notion/connect").is_none());
+        click(&mut rt, "connector/notion/disconnect");
+        click(&mut rt, "connector/notion/disconnect-yes");
+        settle_with(&mut rt, |s| s.connectors.shown.connectors.iter().all(|c| !c.connected()) && s.connectors.shown.busy_id.is_none());
+        assert!(rt.find("connector/notion/connect").is_some());
+        let seen = server.join().unwrap();
+        assert!(seen.iter().any(|r| r.1 == "/api/connectors/notion/disconnect"));
     }
 }

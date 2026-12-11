@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use super::camera::{Camera, Vec3};
-use super::effects::{self, Bursts, FieldParticle, JevFx, Trail, Transfers, make_field};
+use super::effects::{self, Bursts, FieldParticle, Trail, Transfers, make_field};
 use super::graph::Graph;
 use super::hud::{Director, Feed};
 use super::model::{self, Coordinator, Desk, DeskState};
@@ -110,7 +110,6 @@ pub struct OfficeState {
     pub director: Director,
     pub feed: Feed,
     pub transfers: Transfers,
-    pub jev_fx: JevFx,
     pub rig: Rig,
     /// Partículas ambientales (semilla fija), ráfagas y estelas.
     pub field: Vec<FieldParticle>,
@@ -129,8 +128,6 @@ pub struct OfficeState {
     pub roster_collapsed: bool,
     /// En una ventana estrecha el Centro de operaciones arranca plegado; esto lo abre.
     pub roster_open_narrow: bool,
-    /// El panel de Jev, plegado.
-    pub jev_collapsed: bool,
 }
 
 impl Default for OfficeState {
@@ -150,7 +147,6 @@ impl Default for OfficeState {
             director: Director::default(),
             feed: Feed::default(),
             transfers: Transfers::default(),
-            jev_fx: JevFx::default(),
             rig: Rig::default(),
             field: make_field(),
             bursts: Bursts::default(),
@@ -163,7 +159,6 @@ impl Default for OfficeState {
             fx: std::sync::Arc::new(crate::a2ui::audio::Speaker::default()),
             roster_collapsed: false,
             roster_open_narrow: false,
-            jev_collapsed: false,
         }
     }
 }
@@ -209,7 +204,6 @@ impl OfficeState {
         self.feed
             .update(&self.graph, &desks, coordinator.as_ref(), self.t);
         self.transfers.update(&self.graph, self.t, self.calm);
-        self.jev_fx.update(&self.graph, dt, self.t, self.calm);
 
         // Ráfagas (al terminar una herramienta) y estelas: solo hace falta la posición de cada abeja.
         let bees = &self.bees;
@@ -401,6 +395,27 @@ impl OfficeState {
         if self.sound_on && self.calm {
             self.pending_sounds.extend(heard);
         }
+    }
+
+    /// Zoom manual: cancela el director para que no pise el ajuste en el siguiente fotograma.
+    pub fn zoom_by(&mut self, delta: f32) {
+        if !self.rig.controls_enabled() {
+            return;
+        }
+        self.rig.drag_start();
+        self.inertia.stop();
+        self.camera.zoom(delta);
+        self.rig.drag_end(&self.camera);
+    }
+
+    /// Recupera la vista general y suelta cualquier selección o seguimiento.
+    pub fn reset_view(&mut self) {
+        if !self.rig.controls_enabled() {
+            return;
+        }
+        self.selected = None;
+        self.inertia.stop();
+        self.rig.reset(&mut self.camera);
     }
 
     /// Posición actual de la abeja de un agente.

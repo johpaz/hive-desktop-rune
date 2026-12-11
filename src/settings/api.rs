@@ -24,7 +24,7 @@ pub enum ApiError {
 impl fmt::Display for ApiError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ApiError::Unauthorized => write!(f, "Sesión vencida: vuelve a iniciar sesión"),
+            ApiError::Unauthorized => write!(f, "{}", crate::i18n::t("api.session_expired")),
             ApiError::Status(code, msg) if msg.is_empty() => {
                 write!(f, "El gateway respondió {code}")
             }
@@ -163,15 +163,15 @@ impl Model {
     }
     pub fn kind_label(&self) -> &str {
         if self.has("image_generation") {
-            "Generación de imágenes"
+            crate::i18n::t("settings.cap.image_gen")
         } else if self.has("vision") {
-            "Visión"
+            crate::i18n::t("live.vision")
         } else {
             match self.model_type.as_str() {
-                "stt" => "Transcripción",
-                "tts" => "Síntesis de voz",
-                "realtime" => "Conversación en vivo",
-                "unknown" => "Capacidades sin publicar",
+                "stt" => crate::i18n::t("settings.cap.stt"),
+                "tts" => crate::i18n::t("settings.cap.tts"),
+                "realtime" => crate::i18n::t("settings.cap.realtime"),
+                "unknown" => crate::i18n::t("settings.cap.unknown"),
                 _ => &self.model_type,
             }
         }
@@ -198,9 +198,6 @@ pub struct Provider {
     pub masked_api_key: Option<String>,
     #[serde(default)]
     pub models: Vec<Model>,
-    /// Estado de Jev que el servidor adjunta a `openrouter` y `hiveagents` (forma sin documentar: se guarda en bruto).
-    #[serde(default)]
-    pub jev: Option<Value>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -516,7 +513,7 @@ pub fn verify_key(conn: &Conn, provider: &str, key: &str) -> Result<(), ApiError
             200,
             v["error"]
                 .as_str()
-                .unwrap_or("La clave no es válida")
+                .unwrap_or(crate::i18n::t("settings.err.key_invalid"))
                 .to_string(),
         ))
     }

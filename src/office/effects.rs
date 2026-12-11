@@ -1,20 +1,15 @@
-//! Efectos temporales de la oficina: paquetes de trabajo que vuelan entre agentes, y el oráculo de Jev con sus
-//! rayos. Lógica pura (tiempos, curvas, colores); `scene` los convierte en dibujos.
-//! Fórmulas de `scene/WorkTransfers.tsx` y `scene/JevOracle.tsx` de la UI web.
+//! Efectos temporales de la oficina: paquetes de trabajo que vuelan entre agentes, partículas y estelas. Lógica pura (tiempos, curvas, colores); `scene` los convierte en dibujos.
+//! Fórmulas de `scene/WorkTransfers.tsx` de la UI web.
 
 use std::collections::HashSet;
 use std::f32::consts::PI;
 
 use super::camera::Vec3;
-use super::graph::{Graph, JevDecision, Tone, WorkEvent, phase_label, phase_tone};
+use super::graph::{Graph, Tone, WorkEvent, phase_label, phase_tone};
 use super::model::{Desk, DeskState};
 
 pub const TRANSFER_SECONDS: f32 = 2.25;
 pub const MAX_TRANSFERS: usize = 8;
-pub const JEV_BEAM_SECONDS: f32 = 1.7;
-pub const MAX_JEV_BEAMS: usize = 6;
-/// Posición del oráculo de Jev sobre la reina.
-pub const ORACLE_POSITION: Vec3 = [0.0, 7.6, 0.0];
 
 // ───────────────────────── paquetes de trabajo ─────────────────────────
 
@@ -114,130 +109,6 @@ pub fn transfer_label(phase: &str, src: &str, tgt: &str) -> (String, String) {
     )
 }
 
-// ─────────────────────────── oráculo de Jev ───────────────────────────
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct JevBeam {
-    pub decision: JevDecision,
-    pub started: f32,
-}
-
-/// Animación del oráculo: el pulso que dispara cada decisión nueva y las rotaciones que de él dependen.
-#[derive(Debug, Default)]
-pub struct JevFx {
-    seen: HashSet<String>,
-    primed: bool,
-    /// De 1 (decisión recién llegada) a 0, bajando 1,4 por segundo.
-    pub pulse: f32,
-    /// Giro de la cubierta (x, y), del aro (z) y del núcleo (y).
-    pub shell: (f32, f32),
-    pub ring: f32,
-    pub core: f32,
-    pub beams: Vec<JevBeam>,
-}
-
-/// Velocidad de giro de la cubierta según el estado y el pulso. Parada con el movimiento apagado.
-pub fn oracle_spin(calm: bool, fallback: bool, pulse: f32) -> f32 {
-    if !calm {
-        return 0.0;
-    }
-    (if fallback { 0.12 } else { 0.35 }) + pulse * 2.2
-}
-
-/// Brillo del núcleo: latido rápido y pobre en fallback, lento y fuerte en normal, más el pulso.
-pub fn core_emissive(fallback: bool, t: f32, pulse: f32) -> f32 {
-    let base = if fallback {
-        0.25 + (9.0 * t).sin().max(0.0) * 0.15
-    } else {
-        0.7 + (1.6 * t).sin() * 0.12
-    };
-    base + pulse * 1.6
-}
-
-/// Intensidad de la luz del oráculo.
-pub fn oracle_light(fallback: bool, pulse: f32) -> f32 {
-    (if fallback { 1.2 } else { 3.0 }) + pulse * 9.0
-}
-
-impl JevFx {
-    /// Un fotograma. Las decisiones que ya existían al abrir no pulsan ni disparan rayos.
-    pub fn update(&mut self, graph: &Graph, dt: f32, now: f32, calm: bool) {
-        let fallback = graph
-            .jev_status
-            .as_ref()
-            .is_some_and(|j| j.state == "fallback");
-        if !self.primed {
-            self.seen
-                .extend(graph.jev_decisions.iter().map(|d| d.event_id.clone()));
-            self.primed = true;
-        } else {
-            for d in &graph.jev_decisions {
-                if self.seen.insert(d.event_id.clone()) {
-                    self.pulse = 1.0;
-                    // Con el movimiento apagado el oráculo pulsa, pero no hay rayos.
-                    if calm {
-                        self.beams.push(JevBeam {
-                            decision: d.clone(),
-                            started: now,
-                        });
-                    }
-                }
-            }
-            let extra = self.beams.len().saturating_sub(MAX_JEV_BEAMS);
-            self.beams.drain(..extra);
-        }
-        self.beams.retain(|b| now - b.started < JEV_BEAM_SECONDS);
-
-        let spin = oracle_spin(calm, fallback, self.pulse);
-        self.shell.1 += dt * spin;
-        self.shell.0 += dt * spin * 0.4;
-        self.core -= dt * spin * 0.6;
-        self.ring += dt * if calm { 0.5 + self.pulse * 3.0 } else { 0.0 };
-        self.pulse = (self.pulse - 1.4 * dt).max(0.0);
-    }
-}
-
-/// Punto de la curva cuadrática del rayo de Jev, con el control a mitad de camino y 2,4 más arriba.
-pub fn bezier(start: Vec3, end: Vec3, s: f32) -> Vec3 {
-    let mid = [
-        (start[0] + end[0]) / 2.0,
-        (start[1] + end[1]) / 2.0 + 2.4,
-        (start[2] + end[2]) / 2.0,
-    ];
-    let (a, b, c) = ((1.0 - s) * (1.0 - s), 2.0 * (1.0 - s) * s, s * s);
-    [
-        a * start[0] + b * mid[0] + c * end[0],
-        a * start[1] + b * mid[1] + c * end[1],
-        a * start[2] + b * mid[2] + c * end[2],
-    ]
-}
-
-/// Opacidad del rayo: aparece en el primer 20 %, se mantiene y se apaga desde el 55 %.
-pub fn beam_opacity(progress: f32) -> f32 {
-    if progress < 0.2 {
-        progress / 0.2
-    } else {
-        1.0 - ((progress - 0.55) / 0.45).max(0.0)
-    }
-}
-
-/// La chispa recorre la curva en el primer 45 % del rayo.
-pub fn spark_param(progress: f32) -> f32 {
-    (progress / 0.45).min(1.0)
-}
-
-/// Texto del rayo: «Kev · Contexto» según el tipo de decisión.
-pub fn jev_beam_label(backend: Option<&str>, kind: &str) -> String {
-    let who = if backend == Some("kev") { "Kev" } else { "Jev" };
-    let what = match kind {
-        "context" => "Contexto",
-        "iteration" => "Iteración",
-        "parallel" => "Paralelismo",
-        other => other,
-    };
-    format!("{who} · {what}")
-}
-
 // ─────────────── partículas, ráfagas y estelas ───────────────
 
 /// Generador pseudoaleatorio mínimo (xorshift32) con semilla fija: la escena es reproducible.
@@ -268,7 +139,7 @@ pub struct Sprite {
 
 pub const FIELD_COUNT: usize = 780;
 pub const FIELD_HEIGHT: f32 = 22.0;
-pub const FIELD_OPACITY: f32 = 0.16;
+pub const FIELD_OPACITY: f32 = 0.1;
 
 /// Una partícula del campo ambiental: posición de origen y semilla.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -475,15 +346,6 @@ mod tests {
         );
     }
 
-    fn decision(g: &mut Graph, id: &str) {
-        g.apply(
-            "canvas:jev_decision",
-            &json!({"eventId": id, "agentId": "w", "kind": "context"}),
-            None,
-            0.0,
-        );
-    }
-
     // ── paquetes ──
 
     #[test]
@@ -638,137 +500,6 @@ mod tests {
             transfer_label("failed", "A", "B"),
             ("A informa a B".into(), "FALLÓ".into())
         );
-    }
-
-    // ── oráculo ──
-
-    #[test]
-    fn a_new_decision_pulses_the_oracle_and_fires_a_beam_but_history_does_not() {
-        let mut j = JevFx::default();
-        let mut g = Graph::default();
-        decision(&mut g, "old");
-        j.update(&g, 0.016, 0.0, true);
-        assert_eq!((j.pulse, j.beams.len()), (0.0, 0), "la historia no pulsa");
-        decision(&mut g, "new");
-        j.update(&g, 0.016, 1.0, true);
-        assert_eq!(j.beams.len(), 1);
-        assert!(j.pulse > 0.97, "{}", j.pulse);
-        j.update(&g, 0.016, 1.016, true);
-        assert_eq!(j.beams.len(), 1, "una decisión dispara un solo rayo");
-    }
-
-    #[test]
-    fn the_pulse_decays_at_one_point_four_per_second() {
-        let mut j = JevFx::default();
-        let mut g = Graph::default();
-        j.update(&g, 0.0, 0.0, true);
-        decision(&mut g, "d");
-        j.update(&g, 0.0, 1.0, true);
-        assert_eq!(j.pulse, 1.0);
-        j.update(&g, 0.5, 1.5, true);
-        assert!(close(j.pulse, 1.0 - 0.7), "{}", j.pulse);
-        j.update(&g, 5.0, 6.5, true);
-        assert_eq!(j.pulse, 0.0);
-    }
-
-    #[test]
-    fn beams_expire_after_one_point_seven_seconds_and_at_most_six_are_kept() {
-        let mut j = JevFx::default();
-        let mut g = Graph::default();
-        j.update(&g, 0.0, 0.0, true);
-        for i in 0..10 {
-            decision(&mut g, &format!("d{i}"));
-        }
-        j.update(&g, 0.016, 1.0, true);
-        assert_eq!(j.beams.len(), MAX_JEV_BEAMS);
-        j.update(&g, 0.016, 2.8, true);
-        assert!(j.beams.is_empty());
-    }
-
-    #[test]
-    fn motion_off_pulses_without_beams_and_stops_the_spin() {
-        let mut j = JevFx::default();
-        let mut g = Graph::default();
-        j.update(&g, 0.0, 0.0, false);
-        decision(&mut g, "d");
-        j.update(&g, 0.1, 1.0, false);
-        assert_eq!(j.beams.len(), 0);
-        assert!(j.pulse > 0.8, "sigue pulsando");
-        assert_eq!(
-            (j.shell, j.ring, j.core),
-            ((0.0, 0.0), 0.0, 0.0),
-            "pero no gira"
-        );
-    }
-
-    #[test]
-    fn spin_core_and_light_follow_the_state() {
-        assert_eq!(oracle_spin(false, false, 1.0), 0.0);
-        assert!(close(oracle_spin(true, false, 0.0), 0.35));
-        assert!(close(oracle_spin(true, true, 0.0), 0.12));
-        assert!(close(oracle_spin(true, false, 1.0), 2.55));
-        assert!(
-            core_emissive(false, 0.0, 0.0) > core_emissive(true, 0.0, 0.0),
-            "normal más brillante que fallback"
-        );
-        assert!(close(core_emissive(false, 0.0, 1.0), 0.7 + 1.6));
-        assert!(
-            core_emissive(true, 0.17, 0.0) > 0.25,
-            "el fallback late rápido"
-        );
-        assert!(close(oracle_light(false, 0.0), 3.0) && close(oracle_light(true, 1.0), 1.2 + 9.0));
-    }
-
-    #[test]
-    fn the_shell_spins_faster_than_the_core_turns_back() {
-        let mut j = JevFx::default();
-        let g = Graph::default();
-        for _ in 0..60 {
-            j.update(&g, 1.0 / 60.0, 0.0, true);
-        }
-        assert!(
-            j.shell.1 > 0.3 && close(j.shell.0, j.shell.1 * 0.4),
-            "{:?}",
-            j.shell
-        );
-        assert!(
-            j.core < 0.0 && close(j.core, -j.shell.1 * 0.6),
-            "el núcleo gira al revés, a un 60 %"
-        );
-        assert!(j.ring > 0.4);
-    }
-
-    #[test]
-    fn the_bezier_starts_ends_and_arches_over_the_midpoint() {
-        let (a, b) = ([0.0, 7.6, 0.0], [8.0, 3.0, 0.0]);
-        assert_eq!(bezier(a, b, 0.0), a);
-        assert!(close(bezier(a, b, 1.0)[0], 8.0) && close(bezier(a, b, 1.0)[1], 3.0));
-        let m = bezier(a, b, 0.5);
-        assert!(close(m[0], 4.0), "{m:?}");
-        assert!(m[1] > (7.6 + 3.0) / 2.0, "se arquea hacia arriba: {}", m[1]);
-        assert!(close(
-            m[1],
-            0.25 * 7.6 + 0.5 * ((7.6 + 3.0) / 2.0 + 2.4) + 0.25 * 3.0
-        ));
-    }
-
-    #[test]
-    fn the_beam_fades_in_holds_and_fades_out() {
-        assert_eq!(beam_opacity(0.0), 0.0);
-        assert!(close(beam_opacity(0.1), 0.5));
-        assert_eq!(beam_opacity(0.2), 1.0);
-        assert_eq!(beam_opacity(0.55), 1.0);
-        assert!(close(beam_opacity(0.775), 0.5));
-        assert!(close(beam_opacity(1.0), 0.0));
-        assert!(close(spark_param(0.225), 0.5) && spark_param(0.9) == 1.0);
-    }
-
-    #[test]
-    fn beam_labels_name_the_backend_and_the_kind() {
-        assert_eq!(jev_beam_label(Some("jev"), "context"), "Jev · Contexto");
-        assert_eq!(jev_beam_label(Some("kev"), "iteration"), "Kev · Iteración");
-        assert_eq!(jev_beam_label(None, "parallel"), "Jev · Paralelismo");
-        assert_eq!(jev_beam_label(None, "raro"), "Jev · raro");
     }
 
     // ── partículas, ráfagas y estelas ──

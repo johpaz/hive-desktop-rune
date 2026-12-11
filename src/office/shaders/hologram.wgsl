@@ -34,14 +34,14 @@ struct VOut {
   let v = normalize(g.eye.xyz - i.world);
   // Fresnel con la normal en el mundo (la UI web la mezcla con una vista en otro espacio: aquí es la correcta).
   let fresnel = pow(1.0 - abs(dot(n, v)), 2.2);
-  let scan = 0.82 + 0.18 * sin(i.world.y * 90.0 - t * 6.0);
-  var flicker = 0.93 + 0.07 * sin(t * 37.0 + i.world.x * 10.0);
+  let scan = 0.94 + 0.06 * sin(i.world.y * 36.0 - t * 3.0);
+  var flicker = 0.98 + 0.02 * sin(t * 12.0 + i.world.x * 4.0);
   var col = i.color.rgb;
   if (glitch > 0.01) {
     col = mix(col, vec3<f32>(1.0, 0.28, 0.2), glitch * 0.65);
     flicker = flicker * (0.75 + 0.25 * step(0.5, fract(t * 24.0)));
   }
-  let alpha = (0.16 + fresnel * 0.95) * scan * flicker * i.color.a;
-  let rgb = col * (intensity * (0.45 + fresnel * 1.7));
+  let alpha = (0.34 + fresnel * 0.8) * scan * flicker * i.color.a;
+  let rgb = col * (intensity * (0.65 + fresnel * 1.35));
   return vec4<f32>(rgb, alpha);
 }

@@ -6,6 +6,8 @@
 //! - `live`: la pantalla HiveLive (BIA, la voz de Hive).
 
 pub mod agents;
+pub mod connectors_page;
+pub mod runs_page;
 pub mod icons;
 pub mod live;
 pub mod panel;

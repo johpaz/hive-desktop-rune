@@ -1,4 +1,4 @@
-//! Bandeja del sistema: icono con "Mostrar Hive" y "Salir", como la app de Tauri.
+//! Bandeja del sistema: icono con «Mostrar Hive» y «Salir» (según el idioma), como la app de Tauri.
 //!
 //! En Linux es un StatusNotifierItem por D-Bus: el icono solo se ve si hay un anfitrión de bandeja
 //! (KDE, waybar…; GNOME necesita una extensión). Sin anfitrión, cerrar la ventana a la bandeja dejaría la
@@ -33,9 +33,9 @@ pub fn command(ev: &TrayEvent) -> Cmd {
 
 pub fn menu() -> Vec<TrayItem> {
     vec![
-        TrayItem::action(ID_SHOW, "Mostrar Hive"),
+        TrayItem::action(ID_SHOW, crate::i18n::t("tray.show")),
         TrayItem::Separator,
-        TrayItem::action(ID_QUIT, "Salir"),
+        TrayItem::action(ID_QUIT, crate::i18n::t("tray.quit")),
     ]
 }
 
@@ -49,7 +49,7 @@ pub fn icon() -> Option<TrayIcon> {
 
 /// Crea el icono. El objeto debe vivir mientras la app corra: al soltarlo, el icono desaparece.
 pub fn spawn(handle: AppHandle<State>) -> Result<Tray, String> {
-    let icon = icon().ok_or("no se pudo leer el icono de la bandeja")?;
+    let icon = icon().ok_or_else(|| crate::i18n::t("tray.icon_error"))?;
     let spec = TraySpec::new("io.hiveagents.desktop", "Hive", icon)
         .tooltip("Hive")
         .menu(menu());
@@ -115,7 +115,7 @@ mod tests {
     fn the_menu_has_show_a_separator_and_quit_in_that_order() {
         let m = menu();
         assert_eq!(m.len(), 3);
-        assert_eq!(m[0], TrayItem::action("show", "Mostrar Hive"));
+        assert_eq!(m[0], TrayItem::action("show", crate::i18n::t("tray.show")));
         assert_eq!(m[1], TrayItem::Separator);
         assert_eq!(m[2], TrayItem::action("quit", "Salir"));
     }

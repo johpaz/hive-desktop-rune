@@ -69,7 +69,7 @@ fn patch(s: &mut State, id: &str, body: Value) {
         "PATCH",
         format!("/api/video/projects/{id}"),
         Some(body),
-        "Acabado guardado.",
+        crate::i18n::t("video.finish.saved"),
     );
 }
 
@@ -148,7 +148,7 @@ pub fn style_preview(style: &Value, subtitles: bool) -> El {
                     .fill(accent)
                     .absolute(18.0, 20.0)
                     .child(
-                        text("El gancho del reel")
+                        text(crate::i18n::t("video.finish.preview_hook"))
                             .font(TextStyle::new(9.0, 800.0))
                             .color(rune::Color::WHITE),
                     ),
@@ -215,8 +215,8 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
     let mut r = col().w_full().gap(12.0);
 
     // Identidad visual.
-    r = r.child(label("IDENTIDAD VISUAL")).child(hint(
-        "La paleta y las tipografías de las tarjetas, los gráficos y las imágenes de apoyo. Cambiarla redibuja las tarjetas (gratis).",
+    r = r.child(label(crate::i18n::t("video.finish.identity_caps"))).child(hint(
+        crate::i18n::t("video.finish.identity_help"),
     ));
     let current = identity["preset"].as_str().unwrap_or("swiss").to_string();
     let idp = id.to_string();
@@ -226,7 +226,7 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
         &current,
         move |s, v| patch(s, &idp, json!({"identity": {"preset": v}})),
     ));
-    for (field, name) in [("bg", "Fondo"), ("fg", "Texto"), ("accent", "Acento")] {
+    for (field, name) in [("bg", crate::i18n::t("video.finish.background")), ("fg", crate::i18n::t("video.finish.text")), ("accent", crate::i18n::t("video.finish.accent"))] {
         let (idc, ident) = (id.to_string(), identity.clone());
         r = r.child(swatches(
             &format!("video/{id}/id/{field}"),
@@ -237,7 +237,7 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
         ));
     }
     let (idc, ident) = (id.to_string(), identity.clone());
-    r = r.child(caption("TIPOGRAFÍA DE LOS TÍTULOS")).child(pills(
+    r = r.child(caption(crate::i18n::t("video.finish.title_font_caps"))).child(pills(
         &format!("video/{id}/id/font"),
         &FONTS,
         identity["heading_font"].as_str().unwrap_or("montserrat"),
@@ -248,24 +248,24 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
     let ids = id.to_string();
     r = r.child(row().gap(8.0).child(toggle(
         format!("video/{id}/subs"),
-        "Subtítulos: sí",
-        "Subtítulos: no",
+        crate::i18n::t("video.finish.subs_on"),
+        crate::i18n::t("video.finish.subs_off"),
         subs,
         move |s: &mut State| patch(s, &ids, json!({"subtitles": !subs})),
     )));
     if subs {
         let preset = st["preset"].as_str().unwrap_or("classic");
         r = r
-            .child(caption("ESTILO"))
+            .child(caption(crate::i18n::t("video.finish.style_caps")))
             .child(choice(id, "subtitles", "preset", &SUB_PRESETS, preset))
             .child(hint(match preset {
-                "karaoke" => "La palabra que se dice se resalta con el color de resalte.",
-                "box" => "Texto sobre una caja oscura: se lee sobre cualquier fondo.",
-                "pop" => "Mayúsculas grandes con el color de resalte y una entrada con rebote.",
-                "minimal" => "Pequeño y discreto.",
-                _ => "Blanco con borde negro: el más legible.",
+                "karaoke" => crate::i18n::t("video.finish.style_karaoke"),
+                "box" => crate::i18n::t("video.finish.style_box"),
+                "pop" => crate::i18n::t("video.finish.style_pop"),
+                "minimal" => crate::i18n::t("video.finish.style_minimal"),
+                _ => crate::i18n::t("video.finish.style_classic"),
             }))
-            .child(caption("POSICIÓN"))
+            .child(caption(crate::i18n::t("video.finish.position_caps")))
             .child(choice(
                 id,
                 "subtitles",
@@ -273,7 +273,7 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
                 &POSITIONS,
                 st["position"].as_str().unwrap_or("bottom"),
             ))
-            .child(caption("TAMAÑO"))
+            .child(caption(crate::i18n::t("video.finish.size_caps")))
             .child(choice(
                 id,
                 "subtitles",
@@ -281,7 +281,7 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
                 &SIZES,
                 st["size"].as_str().unwrap_or("m"),
             ));
-        for (field, name) in [("color", "Texto"), ("highlight", "Resalte")] {
+        for (field, name) in [("color", crate::i18n::t("video.finish.text")), ("highlight", crate::i18n::t("video.finish.highlight"))] {
             let idc = id.to_string();
             r = r.child(swatches(
                 &format!("video/{id}/subtitles/{field}"),
@@ -297,9 +297,9 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
                 "subtitles",
                 "uppercase",
                 st["uppercase"] == true,
-                ("MAYÚSCULAS: sí", "MAYÚSCULAS: no"),
+                (crate::i18n::t("video.finish.caps_on"), crate::i18n::t("video.finish.caps_off")),
             ))
-            .child(caption("TIPOGRAFÍA"))
+            .child(caption(crate::i18n::t("video.finish.font_caps")))
             .child(choice(
                 id,
                 "subtitles",
@@ -312,7 +312,7 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
     // Transición.
     let tr = &style["transition"];
     let kind = tr["type"].as_str().unwrap_or("fade");
-    r = r.child(label("EFECTO ENTRE ESCENAS")).child(choice(
+    r = r.child(label(crate::i18n::t("video.finish.transition_caps"))).child(choice(
         id,
         "transition",
         "type",
@@ -323,11 +323,11 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
         let (idc, d) = (id.to_string(), tr["duration"].as_f64().unwrap_or(0.4));
         r = r.child(slider(
             &format!("video/{id}/transition/duration"),
-            "Duración",
+            crate::i18n::t("video.finish.duration"),
             d,
             (0.2, 1.0, 0.1),
             format!("{d:.1} s"),
-            "Las escenas se solapan durante ese tiempo, así que el reel dura un poco menos que la suma de las escenas.",
+            crate::i18n::t("video.finish.overlap_help"),
             move |s, v| patch(s, &idc, json!({"style": {"transition": {"duration": v}}})),
         ));
     }
@@ -335,40 +335,40 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
     // Música.
     let music = &style["music"];
     let on = music["enabled"] == true;
-    r = r.child(label("MÚSICA Y RITMO")).child(flag(
+    r = r.child(label(crate::i18n::t("video.finish.music_caps"))).child(flag(
         id,
         "music",
         "enabled",
         on,
-        ("Música de fondo suave: sí", "Música de fondo suave: no"),
+        (crate::i18n::t("video.finish.bgm_on"), crate::i18n::t("video.finish.bgm_off")),
     ));
     if on {
         let (idc, v) = (id.to_string(), music["volume"].as_f64().unwrap_or(0.14));
         r = r
             .child(hint(&format!(
                 "Gemini (Lyria) compone un instrumental según el tema; queda bajito y se agacha cuando alguien habla. Cuesta unos US$0,08 por reel{}.",
-                if p["music"].is_null() { "" } else { " (ya está compuesta: no se vuelve a cobrar)" }
+                if p["music"].is_null() { "" } else { crate::i18n::t("video.finish.bgm_composed") }
             )))
             .child(slider(
                 &format!("video/{id}/music/volume"),
-                "Volumen de la música",
+                crate::i18n::t("video.finish.music_volume"),
                 v,
                 (0.04, 0.4, 0.02),
                 format!("{} %", (v * 100.0).round()),
                 "",
                 move |s, v| patch(s, &idc, json!({"style": {"music": {"volume": v}}})),
             ))
-            .child(label("ESTILO DE LA MÚSICA (OPCIONAL)"))
+            .child(label(crate::i18n::t("video.finish.music_style_caps")))
             .child(crate::settings::view::field(
                 &s.video_ui.mood,
                 format!("video/{id}/mood"),
-                "Piano cálido, electrónica suave, cuerdas esperanzadoras…",
+                crate::i18n::t("video.finish.music_style_hint"),
                 |s| &mut s.video_ui.mood,
             ));
     }
     r = r
-        .child(flag(id, "trim", "enabled", style["trim"]["enabled"] == true, ("Recortar silencios: sí", "Recortar silencios: no")))
-        .child(hint("Gemini empieza a hablar con retraso y deja aire al final de cada clip. Al unir las escenas se corta cada una a su tramo hablado. Es gratis."));
+        .child(flag(id, "trim", "enabled", style["trim"]["enabled"] == true, (crate::i18n::t("video.finish.trim_on"), crate::i18n::t("video.finish.trim_off"))))
+        .child(hint(crate::i18n::t("video.finish.trim_help")));
 
     // Gráficos.
     let g = &style["graphics"];
@@ -378,14 +378,14 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
         "graphics",
         "enabled",
         gon,
-        ("Gráficos animados: sí", "Gráficos animados: no"),
+        (crate::i18n::t("video.finish.graphics_on"), crate::i18n::t("video.finish.graphics_off")),
     ));
     if gon {
         let idc = id.to_string();
         r = r
             .child(swatches(
                 &format!("video/{id}/graphics/accent"),
-                "Color de acento",
+                crate::i18n::t("video.finish.accent_color"),
                 g["accent"].as_str().unwrap_or("#2563EB"),
                 &s.video_ui.hex,
                 move |s, hex| patch(s, &idc, json!({"style": {"graphics": {"accent": hex}}})),
@@ -396,13 +396,13 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
                 "progress_bar",
                 g["progress_bar"] == true,
                 (
-                    "Barra de progreso arriba: sí",
-                    "Barra de progreso arriba: no",
+                    crate::i18n::t("video.finish.progress_on"),
+                    crate::i18n::t("video.finish.progress_off"),
                 ),
             ));
     }
     r = r.child(hint(
-        "El Director de video decide qué gráfico lleva cada escena (título, tercio inferior, dato destacado, llamada a la acción); puedes cambiarlos en cada escena.",
+        crate::i18n::t("video.finish.graphics_help"),
     ));
 
     row()
@@ -414,7 +414,7 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
             col()
                 .gap(6.0)
                 .items_center()
-                .child(caption("VISTA PREVIA"))
+                .child(caption(crate::i18n::t("video.finish.preview_caps")))
                 .child(style_preview(style, subs)),
         )
 }
@@ -461,9 +461,9 @@ pub fn voice_controls(
             .center_y()
             .child(button(
                 if open {
-                    "Ocultar controles de ElevenLabs"
+                    crate::i18n::t("video.finish.hide_eleven")
                 } else {
-                    "Controles de ElevenLabs"
+                    crate::i18n::t("video.finish.eleven")
                 },
                 format!("{key}/open"),
                 th::glass_strong(),
@@ -490,7 +490,7 @@ pub fn voice_controls(
 
     // Cómo se pone la voz.
     if !hide_mode {
-        c = c.child(caption("CÓMO SE PONE LA VOZ"));
+        c = c.child(caption(crate::i18n::t("video.finish.voice_mode_caps")));
     }
     for (m, title, desc) in MODES.iter().filter(|_| !hide_mode).copied() {
         let a = apply.clone();
@@ -504,7 +504,7 @@ pub fn voice_controls(
             .child(hint(if mode == m { desc } else { "" }));
     }
     if uses_tts {
-        c = c.child(caption("MODELO"));
+        c = c.child(caption(crate::i18n::t("video.finish.model_caps")));
         let mut row_models = row().gap(8.0).flex_wrap();
         for m in &models {
             let (mid, name) = (
@@ -526,7 +526,7 @@ pub fn voice_controls(
     let stability = num("stability", 0.0);
     if expressive && uses_tts {
         let mut levels = row().gap(8.0).flex_wrap();
-        for (v, name) in [(0.0, "Creativa"), (0.5, "Natural"), (1.0, "Estable")] {
+        for (v, name) in [(0.0, crate::i18n::t("video.finish.stab_creative")), (0.5, crate::i18n::t("video.finish.stab_natural")), (1.0, crate::i18n::t("video.finish.stab_stable"))] {
             let a = apply.clone();
             levels = levels.child(pill(
                 name.to_string(),
@@ -536,34 +536,34 @@ pub fn voice_controls(
             ));
         }
         c = c
-            .child(caption("ESTABILIDAD"))
+            .child(caption(crate::i18n::t("video.finish.stability_caps")))
             .child(levels)
-            .child(hint("Creativa varía más y responde mejor a las etiquetas de audio; Estable se mantiene más fiel a la voz."));
+            .child(hint(crate::i18n::t("video.finish.stability_help")));
     } else {
         c = c.child(slider(
             &format!("{key}/stability"),
-            "Estabilidad",
+            crate::i18n::t("video.finish.stability"),
             stability,
             (0.0, 1.0, 0.05),
             pct(stability),
-            "Más baja = más expresiva y cambiante; más alta = más uniforme.",
+            crate::i18n::t("video.finish.stability_hint"),
             ap(&apply, "stability"),
         ));
     }
     let similarity = num("similarity", 0.75);
     c = c.child(slider(
         &format!("{key}/similarity"),
-        "Similitud con la voz",
+        crate::i18n::t("video.finish.similarity"),
         similarity,
         (0.0, 1.0, 0.05),
         pct(similarity),
-        "Qué tanto se pega a la voz original. Muy alta puede arrastrar ruido de la muestra.",
+        crate::i18n::t("video.finish.similarity_hint"),
         ap(&apply, "similarity"),
     ));
     if !uses_tts {
-        c = c.child(hint("La voz de Gemini se convierte a la del personaje conservando el ritmo y la entonación, y se quita la música de fondo. Estilo, velocidad y etiquetas de audio no aplican en este modo."));
+        c = c.child(hint(crate::i18n::t("video.finish.sts_note")));
     } else if expressive {
-        c = c.child(hint("Eleven v4 no admite estilo ni velocidad. Dirige la entonación con etiquetas de audio en el diálogo, como [whispering] o [laughing]. Para ajustar estilo y velocidad, cambia a Multilingual v2."));
+        c = c.child(hint(crate::i18n::t("video.finish.v4_note")));
     } else {
         let style = num("style", 0.0);
         let speed = num("speed", 1.0);
@@ -572,16 +572,16 @@ pub fn voice_controls(
         c = c
             .child(slider(
                 &format!("{key}/style"),
-                "Estilo",
+                crate::i18n::t("video.finish.style"),
                 style,
                 (0.0, 1.0, 0.05),
                 pct(style),
-                "Exagera el carácter de la voz. Más de 0 gasta más y puede ser menos estable.",
+                crate::i18n::t("video.finish.style_hint"),
                 ap(&apply, "style"),
             ))
             .child(slider(
                 &format!("{key}/speed"),
-                "Velocidad",
+                crate::i18n::t("video.finish.speed"),
                 speed,
                 (0.7, 1.2, 0.05),
                 format!("{speed:.2}x"),
@@ -590,8 +590,8 @@ pub fn voice_controls(
             ))
             .child(toggle(
                 format!("{key}/boost"),
-                "Speaker boost: sí",
-                "Speaker boost: no",
+                crate::i18n::t("video.finish.boost_on"),
+                crate::i18n::t("video.finish.boost_off"),
                 boost,
                 move |s: &mut State| a(s, json!({"speaker_boost": !boost})),
             ));
@@ -599,22 +599,22 @@ pub fn voice_controls(
     let volume = num("volume", 1.0);
     c = c.child(slider(
         &format!("{key}/volume"),
-        "Volumen de la voz",
+        crate::i18n::t("video.finish.voice_volume"),
         volume,
         (0.5, 2.0, 0.05),
         pct(volume),
-        "Lo aplica Hive al mezclar con el clip (ElevenLabs no tiene volumen). Más de 100 % usa un limitador para no distorsionar.",
+        crate::i18n::t("video.finish.voice_volume_hint"),
         ap(&apply, "volume"),
     ));
     if mode == "narration" {
         let ambient = num("ambient_volume", 0.3);
         c = c.child(slider(
             &format!("{key}/ambient"),
-            "Sonido ambiente del clip",
+            crate::i18n::t("video.finish.ambient"),
             ambient,
             (0.0, 1.0, 0.05),
             pct(ambient),
-            "Qué tanto se oye el audio original del clip por debajo de la voz. 0 % deja solo la voz.",
+            crate::i18n::t("video.finish.ambient_hint"),
             ap(&apply, "ambient_volume"),
         ));
     }
@@ -622,33 +622,33 @@ pub fn voice_controls(
     let fx = vs["fx"].as_str().unwrap_or("studio").to_string();
     let a = apply.clone();
     c = c
-        .child(caption("EFECTO DE VOZ"))
+        .child(caption(crate::i18n::t("video.finish.voice_fx_caps")))
         .child(pills(&format!("{key}/fx"), &FX, &fx, move |s, v| a(s, json!({"fx": v}))))
-        .child(hint("Se aplica al armar el reel: cambiarlo es gratis y no regenera nada. Puedes darle otro efecto a cada escena."));
+        .child(hint(crate::i18n::t("video.finish.voice_fx_help")));
     // Probar la voz.
     let max = d.status["voice_preview_max_chars"].as_u64().unwrap_or(300);
     c = c
-        .child(caption("PROBAR VOZ"))
+        .child(caption(crate::i18n::t("video.finish.test_voice_caps")))
         .child(crate::settings::view::field(
             &s.video_ui.voice_test,
             format!("{key}/test/text"),
-            "Una frase corta",
+            crate::i18n::t("video.card.short_phrase"),
             |s| &mut s.video_ui.voice_test,
         ));
     let (settings, vid) = (vs.clone(), voice_id);
     c = c
         .child(button(
-            "Probar con estos ajustes",
+            crate::i18n::t("video.finish.test_with"),
             format!("{key}/test/go"),
             th::blue(),
             move |s: &mut State| {
                 let text = s.video_ui.voice_test.text.trim().to_string();
                 let Some(voice) = vid.clone() else {
-                    s.video.fail("Elige una voz primero.".into());
+                    s.video.fail(crate::i18n::t("video.finish.pick_voice_first").into());
                     return;
                 };
                 if text.is_empty() {
-                    s.video.fail("Escribe una frase corta para probar la voz.".into());
+                    s.video.fail(crate::i18n::t("video.finish.type_phrase").into());
                     return;
                 }
                 if let Some(conn) = s.settings.conn.clone() {

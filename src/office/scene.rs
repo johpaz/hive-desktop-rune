@@ -4,7 +4,7 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use super::camera::{Mat4, Vec3};
-use super::effects::{self, ORACLE_POSITION, Sprite};
+use super::effects::{self, Sprite};
 use super::graph::{Interaction, InteractionKind};
 use super::mesh::Mesh;
 use super::model::{self, DeskState, ToolKind, tool_kind};
@@ -183,8 +183,6 @@ pub struct SceneFrame {
     pub draws: Vec<Draw>,
     /// Luz puntual de la reina: posición e intensidad (candelas).
     pub queen_light: (Vec3, f32),
-    /// Luz puntual del oráculo de Jev: posición, color lineal e intensidad. `None` sin Jev.
-    pub oracle_light: Option<(Vec3, [f32; 3], f32)>,
 }
 
 fn srgb_to_linear(c: f32) -> f32 {
@@ -278,6 +276,25 @@ impl Builder {
             [c[0], c[1], c[2], opacity],
             [em[0], em[1], em[2], e],
             [0.0, 0.6, 0.0, 0.0],
+        );
+    }
+
+    fn solid_rgb(
+        &mut self,
+        shape: Shape,
+        model: Mat4,
+        color: [f32; 3],
+        emissive: f32,
+        metal: f32,
+        rough: f32,
+    ) {
+        self.push(
+            shape,
+            Material::Solid,
+            model,
+            [color[0], color[1], color[2], 1.0],
+            [color[0], color[1], color[2], emissive],
+            [metal, rough, 0.0, 0.0],
         );
     }
 
@@ -539,7 +556,7 @@ fn queen(b: &mut Builder, o: &OfficeState, processing: bool, active: bool) -> Ve
     super::xform::apply(&g, [0.0, 3.0, 0.0])
 }
 
-/// Una abeja: cuerpo holográfico, rayas, alas que baten y, según su estado, un aro.
+/// Una abeja: cuerpo sólido iluminado, rayas, alas holográficas que baten y, según su estado, un aro.
 fn bee(b: &mut Builder, o: &OfficeState, id: &str, desk: &model::Desk) {
     let Some(sim) = o.bees.get(id) else { return };
     let selected = o.selected.as_deref() == Some(id);
@@ -551,51 +568,53 @@ fn bee(b: &mut Builder, o: &OfficeState, id: &str, desk: &model::Desk) {
     let vis = sim.vis;
     let sphere = Shape::sphere(14, 14);
 
-    b.holo(
+    let body_color = lerp3(color, [1.0, 1.0, 1.0], 0.12);
+    let body_emissive = vis.intensity * 0.3;
+    b.solid_rgb(
         sphere,
         chain(&[
             body,
             translate([0.0, 0.0, 0.0]),
             scale([0.32 * 0.85, 0.32 * 0.75, 0.32 * 1.35]),
         ]),
-        color,
-        vis.intensity,
-        vis.glitch,
-        vis.opacity,
+        body_color,
+        body_emissive,
+        0.18,
+        0.42,
     );
     b.solid(
         Shape::torus(0.24, 0.045, 8, 20),
         chain(&[body, translate([0.0, 0.0, 0.10])]),
-        0x241804,
+        0x5b421f,
         0x000000,
         0.0,
-        0.4,
-        0.6,
+        0.25,
+        0.55,
     );
     b.solid(
         Shape::torus(0.22, 0.04, 8, 20),
         chain(&[body, translate([0.0, 0.0, -0.14])]),
-        0x241804,
+        0x5b421f,
         0x000000,
         0.0,
-        0.4,
-        0.6,
+        0.25,
+        0.55,
     );
-    b.holo(
+    b.solid_rgb(
         Shape::sphere(12, 12),
         chain(&[body, translate([0.0, 0.03, 0.5]), scale([0.18; 3])]),
-        color,
-        vis.intensity,
-        vis.glitch,
-        vis.opacity,
+        body_color,
+        body_emissive + 0.12,
+        0.12,
+        0.38,
     );
-    b.holo(
+    b.solid_rgb(
         Shape::cone(0.07, 0.22, 8),
         chain(&[body, translate([0.0, 0.0, -0.52]), rot_x(-FRAC_PI_2)]),
-        color,
-        vis.intensity,
-        vis.glitch,
-        vis.opacity,
+        body_color,
+        body_emissive,
+        0.18,
+        0.42,
     );
 
     // Alas: baten solo si hay movimiento y la abeja está activa.
@@ -799,82 +818,6 @@ fn transfers(
     }
 }
 
-/// La luz del oráculo: violeta (gris en fallback), intensidad 3 más el pulso de cada decisión.
-fn oracle_light(o: &OfficeState) -> Option<(Vec3, [f32; 3], f32)> {
-    let st = o.graph.jev_status.as_ref().filter(|j| j.state != "off")?;
-    let fallback = st.state == "fallback";
-    Some((
-        ORACLE_POSITION,
-        lin(if fallback { 0x94a3b8 } else { 0xa78bfa }),
-        effects::oracle_light(fallback, o.jev_fx.pulse),
-    ))
-}
-
-/// El oráculo de Jev sobre la reina y los rayos de sus decisiones. Solo si Jev está activo.
-fn oracle(b: &mut Builder, o: &OfficeState, coordinator_id: Option<&str>) {
-    let Some(st) = o.graph.jev_status.as_ref().filter(|j| j.state != "off") else {
-        return;
-    };
-    let fallback = st.state == "fallback";
-    let hex = if fallback { 0x94a3b8 } else { 0xa78bfa };
-    let c = lin(hex);
-    let fx = &o.jev_fx;
-    let at = translate(ORACLE_POSITION);
-    wire(
-        b,
-        Shape::Ico { r: 950 },
-        chain(&[
-            at,
-            rot_x(fx.shell.0),
-            rot_y(fx.shell.1),
-            scale([1.0 + fx.pulse * 0.22; 3]),
-        ]),
-        c,
-        0.55,
-    );
-    b.solid(
-        Shape::Octa { r: 450 },
-        chain(&[at, rot_y(fx.core)]),
-        0x1e1535,
-        hex,
-        effects::core_emissive(fallback, o.t, fx.pulse),
-        0.4,
-        0.25,
-    );
-    b.basic_add(
-        Shape::torus(1.45, 0.025, 6, 48),
-        chain(&[at, rot_x(FRAC_PI_2), rot_z(fx.ring)]),
-        c,
-        0.45,
-    );
-
-    for beam in &fx.beams {
-        let progress = ((o.t - beam.started) / effects::JEV_BEAM_SECONDS).clamp(0.0, 1.0);
-        let opacity = effects::beam_opacity(progress);
-        let agent = beam.decision.agent_id.as_str();
-        let end = if Some(agent) == coordinator_id {
-            COORDINATOR_POINT
-        } else {
-            o.bee_pos(agent).unwrap_or(COORDINATOR_POINT)
-        };
-        // La curva se pinta como una cadena de tramos finos.
-        const SEGMENTS: usize = 16;
-        let mut prev = effects::bezier(ORACLE_POSITION, end, 0.0);
-        for i in 1..=SEGMENTS {
-            let next = effects::bezier(ORACLE_POSITION, end, i as f32 / SEGMENTS as f32);
-            segment(b, prev, next, 0.04, c, opacity * 0.85);
-            prev = next;
-        }
-        let spark = effects::bezier(ORACLE_POSITION, end, effects::spark_param(progress));
-        b.basic_add(
-            Shape::sphere(10, 8),
-            chain(&[translate(spark), scale([0.16; 3])]),
-            c,
-            opacity,
-        );
-    }
-}
-
 /// Estelas de las abejas: tramos finos entre muestras sucesivas, que se afinan y se apagan con la edad.
 fn trails(b: &mut Builder, o: &OfficeState, desks: &[model::Desk]) {
     for d in desks {
@@ -1051,12 +994,10 @@ pub fn build(o: &OfficeState) -> SceneFrame {
         coordinator.as_ref().map(|c| c.id.as_str()),
         &desks,
     );
-    oracle(&mut b, o, coordinator.as_ref().map(|c| c.id.as_str()));
     let _ = IDENTITY;
     SceneFrame {
         draws: b.out,
         queen_light: (light_pos, o.queen.light),
-        oracle_light: oracle_light(o),
     }
 }
 
@@ -1556,187 +1497,6 @@ mod tests {
             0,
             "sin origen resoluble se omite"
         );
-    }
-
-    #[test]
-    fn the_oracle_only_exists_when_jev_is_active() {
-        let mut o = office(1);
-        assert_eq!(
-            count(&build(&o), Material::WireAdd),
-            0,
-            "sin Jev no hay oráculo"
-        );
-        o.graph
-            .apply("canvas:jev_status", &json!({"state": "off"}), None, 0.0);
-        assert_eq!(count(&build(&o), Material::WireAdd), 0, "apagado tampoco");
-        o.graph.apply(
-            "canvas:jev_status",
-            &json!({"state": "ready", "backend": "jev"}),
-            None,
-            0.0,
-        );
-        let f = build(&o);
-        assert_eq!(
-            count_shape(&f, Material::WireAdd, Shape::Ico { r: 950 }),
-            1,
-            "cubierta de alambre"
-        );
-        assert_eq!(
-            f.draws
-                .iter()
-                .filter(
-                    |d| d.material == Material::Solid && matches!(d.shape, Shape::Octa { r: 450 })
-                )
-                .count(),
-            1,
-            "núcleo"
-        );
-        assert_eq!(
-            f.draws
-                .iter()
-                .filter(|d| matches!(d.shape, Shape::Torus { r: 1450, .. }))
-                .count(),
-            1,
-            "aro"
-        );
-        let shell = f
-            .draws
-            .iter()
-            .find(|d| matches!(d.shape, Shape::Ico { r: 950 }))
-            .unwrap();
-        assert!(
-            (pos(shell)[1] - 7.6).abs() < 1e-5,
-            "a 7,6 de altura sobre la reina"
-        );
-    }
-
-    #[test]
-    fn the_oracle_is_grey_in_fallback_and_violet_otherwise() {
-        let mut o = office(0);
-        o.graph.apply(
-            "canvas:jev_status",
-            &json!({"state": "fallback"}),
-            None,
-            0.0,
-        );
-        let shell = |o: &OfficeState| {
-            build(o)
-                .draws
-                .iter()
-                .find(|d| matches!(d.shape, Shape::Ico { r: 950 }))
-                .unwrap()
-                .color
-        };
-        assert_eq!(shell(&o)[..3], lin(0x94a3b8));
-        o.graph
-            .apply("canvas:jev_status", &json!({"state": "ready"}), None, 0.0);
-        assert_eq!(shell(&o)[..3], lin(0xa78bfa));
-    }
-
-    #[test]
-    fn the_oracle_lights_the_scene_only_with_jev_and_a_decision_makes_it_flare() {
-        let mut o = office(1);
-        assert!(build(&o).oracle_light.is_none(), "sin Jev no hay luz");
-        o.graph
-            .apply("canvas:jev_status", &json!({"state": "off"}), None, 0.0);
-        assert!(build(&o).oracle_light.is_none(), "apagado tampoco");
-        o.graph.apply(
-            "canvas:jev_status",
-            &json!({"state": "ready", "backend": "jev"}),
-            None,
-            0.0,
-        );
-        let (p, c, i) = build(&o).oracle_light.expect("hay luz");
-        assert!((p[1] - 7.6).abs() < 1e-5, "en el oráculo");
-        assert_eq!(c, lin(0xa78bfa), "violeta");
-        assert!(
-            (i - 3.0).abs() < 1e-5,
-            "intensidad 3 en reposo, como la web"
-        );
-        o.graph.apply(
-            "canvas:jev_status",
-            &json!({"state": "fallback"}),
-            None,
-            0.0,
-        );
-        let (_, c, i) = build(&o).oracle_light.unwrap();
-        assert_eq!((c, i), (lin(0x94a3b8), 1.2), "gris y tenue en fallback");
-        o.jev_fx.pulse = 1.0;
-        assert!(
-            (build(&o).oracle_light.unwrap().2 - (1.2 + 9.0)).abs() < 1e-4,
-            "una decisión la hace destellar"
-        );
-    }
-
-    #[test]
-    fn a_pulse_swells_the_shell() {
-        let mut o = office(0);
-        o.graph
-            .apply("canvas:jev_status", &json!({"state": "ready"}), None, 0.0);
-        o.step(0.016);
-        let size = |o: &OfficeState| {
-            let d = *build(o)
-                .draws
-                .iter()
-                .find(|d| matches!(d.shape, Shape::Ico { r: 950 }))
-                .unwrap();
-            (d.model[0].powi(2) + d.model[1].powi(2) + d.model[2].powi(2)).sqrt()
-        };
-        let calm = size(&o);
-        o.graph.apply(
-            "canvas:jev_decision",
-            &json!({"eventId": "d", "agentId": "boss", "kind": "context"}),
-            None,
-            0.0,
-        );
-        o.step(0.016);
-        assert!(
-            size(&o) > calm * 1.15,
-            "la cubierta se hincha un 22 % con el pulso: {calm} → {}",
-            size(&o)
-        );
-    }
-
-    #[test]
-    fn a_decision_fires_a_curved_beam_of_thin_segments_and_a_spark() {
-        let mut o = office(1);
-        o.graph
-            .apply("canvas:jev_status", &json!({"state": "ready"}), None, 0.0);
-        o.step(0.016);
-        o.graph.apply(
-            "canvas:jev_decision",
-            &json!({"eventId": "d", "agentId": "w0", "kind": "context"}),
-            None,
-            0.0,
-        );
-        o.step(0.3);
-        let f = build(&o);
-        let thin = f
-            .draws
-            .iter()
-            .filter(|d| {
-                d.material == Material::BasicAdd
-                    && matches!(d.shape, Shape::Cylinder { open: true, .. })
-            })
-            .count();
-        assert_eq!(thin, 16, "la curva se pinta con 16 tramos");
-        assert_eq!(
-            count_shape(&f, Material::BasicAdd, Shape::Sphere { w: 10, h: 8 }),
-            1,
-            "y una chispa"
-        );
-        for _ in 0..120 {
-            o.step(1.0 / 60.0);
-        }
-        let after = build(&o)
-            .draws
-            .iter()
-            .filter(|d| {
-                matches!(d.shape, Shape::Cylinder { open: true, .. })
-                    && d.material == Material::BasicAdd
-            })
-            .count();
-        assert_eq!(after, 0, "tras 1,7 s el rayo desaparece");
     }
 
     #[test]

@@ -29,67 +29,79 @@ struct Item {
 const ITEMS: &[Item] = &[
     Item {
         key: "nav/dashboard",
-        label: "Dashboard",
+        label: "nav.dashboard",
         icon: &icons::DASHBOARD,
         target: Target::Screen(Screen::Dashboard),
     },
     Item {
         key: "nav/chat",
-        label: "Web Chat",
+        label: "nav.chat",
         icon: &icons::CHAT,
         target: Target::Screen(Screen::Chat),
     },
     Item {
         key: "nav/live",
-        label: "HiveLive",
+        label: "nav.live",
         icon: &icons::LIVE,
         target: Target::Screen(Screen::Live),
     },
     Item {
         key: "nav/agents",
-        label: "Agentes",
+        label: "nav.agents",
         icon: &icons::BOT,
         target: Target::Screen(Screen::Agents),
     },
     Item {
+        key: "nav/runs",
+        label: "nav.runs",
+        icon: &icons::ACTIVITY,
+        target: Target::Screen(Screen::Runs),
+    },
+    Item {
         key: "nav/channels",
-        label: "Canales",
+        label: "nav.channels",
         icon: &icons::CHAT,
         target: Target::Settings(Tab::Channels),
     },
     Item {
         key: "nav/providers",
-        label: "Providers",
+        label: "nav.providers",
         icon: &icons::BRAIN,
         target: Target::Settings(Tab::Providers),
     },
     Item {
+        key: "nav/connectors",
+        label: "nav.connectors",
+        icon: &icons::NETWORK,
+        target: Target::Screen(Screen::Connectors),
+    },
+    Item {
         key: "nav/office",
-        label: "Oficina 3D",
+        label: "nav.office",
         icon: &icons::HEXAGON,
         target: Target::Screen(Screen::Office),
     },
     Item {
         key: "nav/panel",
-        label: "Panel interactivo",
+        label: "nav.panel",
         icon: &icons::LAYERS,
         target: Target::Screen(Screen::Panel),
     },
     Item {
         key: "nav/video",
-        label: "Estudio de video",
+        label: "nav.video",
         icon: &icons::SPARKLES,
         target: Target::Screen(Screen::Video),
     },
     Item {
         key: "nav/meeting",
-        label: "Reuniones",
+        label: "nav.meeting",
         icon: &icons::VIDEO,
         target: Target::Screen(Screen::Meeting),
     },
     Item {
         key: "nav/api",
-        label: "API Client",
+        label: "nav.api",
         icon: &icons::GLOBE,
         target: Target::Screen(Screen::ApiClient),
     },
@@ -99,13 +111,13 @@ const ITEMS: &[Item] = &[
 const COGNITIVE: &[Item] = &[
     Item {
         key: "nav/notes",
-        label: "Notas",
+        label: "nav.notes",
         icon: &icons::FILE,
         target: Target::Screen(Screen::Notes),
     },
     Item {
         key: "nav/cron",
-        label: "Cron Jobs",
+        label: "nav.cron",
         icon: &icons::CLOCK,
         target: Target::Screen(Screen::Cron),
     },
@@ -114,7 +126,7 @@ const COGNITIVE: &[Item] = &[
 /// «Ajustes» abre las herramientas; queda activo con cualquiera de sus pestañas propias.
 const SETTINGS_ITEM: Item = Item {
     key: "nav/settings",
-    label: "Ajustes",
+    label: "nav.settings",
     icon: &icons::SLIDERS,
     target: Target::Settings(Tab::Tools),
 };
@@ -177,7 +189,7 @@ fn nav_item(s: &State, item: &Item, collapsed: bool) -> El {
         r = r.w(40.0).center();
     } else {
         r = r.w_full().child(
-            text(item.label)
+            text(crate::i18n::t(item.label))
                 .font(type_::BODY.lh(20.0))
                 .color(fg)
                 .grow(1.0),
@@ -226,21 +238,21 @@ pub fn sidebar(s: &State) -> El {
     // Todo lo navegable va en una columna con desplazamiento (en ventanas bajas no cabe); «Cerrar sesión» queda fijo al pie.
     let mut c = col().w_full().gap(4.0);
     if !collapsed {
-        c = c.child(section("Navegación"));
+        c = c.child(section(crate::i18n::t("nav.group.navigation")));
     }
     for item in ITEMS {
         c = c.child(nav_item(s, item, collapsed));
     }
     c = c.child(col().h(12.0));
     if !collapsed {
-        c = c.child(section("COGNITIVO"));
+        c = c.child(section(crate::i18n::t("nav.group.cognitive")));
     }
     for item in COGNITIVE {
         c = c.child(nav_item(s, item, collapsed));
     }
     c = c.child(col().h(12.0));
     if !collapsed {
-        c = c.child(section("SISTEMA"));
+        c = c.child(section(crate::i18n::t("nav.group.system")));
     }
     c = c.child(nav_item(s, &SETTINGS_ITEM, collapsed));
     // Las páginas de Ajustes cuelgan de «Ajustes», como en la web, mientras se está en una de ellas.
@@ -251,38 +263,38 @@ pub fn sidebar(s: &State) -> El {
         type Group<'a> = (&'a str, &'a [NavItem<'a>]);
         let groups: [Group; 3] = [
             (
-                "ENTORNO",
+                "nav.group.environment",
                 &[
-                    ("nav/tools", "Herramientas", &icons::WRENCH, Tab::Tools),
-                    ("nav/mcp", "MCP Servers", &icons::NETWORK, Tab::Mcp),
-                    ("nav/skills", "Skills", &icons::ZAP, Tab::Skills),
-                    ("nav/ocr", "OCR", &icons::FILE_TEXT, Tab::Ocr),
+                    ("nav/tools", "nav.tools", &icons::WRENCH, Tab::Tools),
+                    ("nav/mcp", "nav.mcp", &icons::NETWORK, Tab::Mcp),
+                    ("nav/skills", "nav.skills", &icons::ZAP, Tab::Skills),
+                    ("nav/ocr", "nav.ocr", &icons::FILE_TEXT, Tab::Ocr),
                     (
                         "nav/computer",
-                        "Control del equipo",
+                        "nav.computer",
                         &icons::MONITOR_COG,
                         Tab::Computer,
                     ),
-                    ("nav/oracle", "Oráculo", &icons::SHIELD, Tab::Oracle),
-                    ("nav/ethics", "Ética", &icons::SHIELD_ALERT, Tab::Ethics),
+                    ("nav/oracle", "nav.oracle", &icons::SHIELD, Tab::Oracle),
+                    ("nav/ethics", "nav.ethics", &icons::SHIELD_ALERT, Tab::Ethics),
                 ],
             ),
             (
-                "USUARIO",
-                &[("nav/profile", "Perfil", &icons::USER, Tab::Profile)],
+                "nav.group.user",
+                &[("nav/profile", "nav.profile", &icons::USER, Tab::Profile)],
             ),
             (
-                "SISTEMA",
+                "nav.group.system",
                 &[
                     (
                         "nav/display",
-                        "Pantalla y audio",
+                        "nav.display",
                         &icons::MONITOR_COG,
                         Tab::Display,
                     ),
                     (
                         "nav/updates",
-                        "Actualizaciones",
+                        "nav.updates",
                         &icons::UPDATE,
                         Tab::Updates,
                     ),
@@ -290,7 +302,7 @@ pub fn sidebar(s: &State) -> El {
             ),
         ];
         for (title, items) in groups {
-            c = c.child(section(title));
+            c = c.child(section(crate::i18n::t(title)));
             for (key, label, icon, tab) in items.iter().copied() {
                 let on = s.settings.tab == tab;
                 let fg = if on {
@@ -312,7 +324,7 @@ pub fn sidebar(s: &State) -> El {
                             th::sidebar().alpha(0.0)
                         })
                         .child(rune::icon(icon, 14.0).color(fg))
-                        .child(text(label).font(type_::BODY.lh(18.0)).color(fg))
+                        .child(text(crate::i18n::t(label)).font(type_::BODY.lh(18.0)).color(fg))
                         .tap(move |s: &mut State| crate::settings::view::select_tab(s, tab)),
                 );
             }
@@ -350,7 +362,7 @@ pub fn sidebar(s: &State) -> El {
                 .w_full()
                 .child(rune::icon(&icons::PHONE_OFF, 16.0).color(th::sidebar_foreground()))
                 .children((!collapsed).then(|| {
-                    text("Cerrar sesión")
+                    text(crate::i18n::t("nav.sign_out"))
                         .font(type_::BODY.lh(20.0))
                         .color(th::sidebar_foreground())
                 }))

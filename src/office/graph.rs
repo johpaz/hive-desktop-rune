@@ -1,12 +1,10 @@
-//! Estado en vivo del lienzo: grafo de nodos y aristas, eventos de trabajo y decisiones de Jev.
+//! Estado en vivo del lienzo: grafo de nodos y aristas, eventos de trabajo.
 //! Mensajes `canvas:*` del WebSocket, según `stores/canvasStore.ts` de la UI web.
 
-use std::collections::HashMap;
 
 use serde_json::Value;
 
 const MAX_WORK_EVENTS: usize = 64;
-const MAX_JEV_DECISIONS: usize = 24;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
@@ -38,33 +36,6 @@ pub struct WorkEvent {
     pub detail: Option<String>,
     /// Milisegundos desde la época.
     pub timestamp: f64,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct JevDecision {
-    pub event_id: String,
-    pub agent_id: String,
-    pub kind: String,
-    pub summary: String,
-    pub saved_tokens: f64,
-    pub latency_ms: f64,
-    pub cost_usd: f64,
-    pub recommended_agent_id: Option<String>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct JevTotals {
-    pub decisions: f64,
-    pub saved_tokens: f64,
-    pub cost_usd: f64,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct JevStatus {
-    /// `off`, `ready` o `fallback`.
-    pub state: String,
-    pub backend: Option<String>,
-    pub totals: Option<JevTotals>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,17 +95,10 @@ pub struct Graph {
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
     pub work_events: Vec<WorkEvent>,
-    pub jev_decisions: Vec<JevDecision>,
-    pub jev_status: Option<JevStatus>,
-    pub jev_by_agent: HashMap<String, JevTotals>,
 }
 
 fn s(v: &Value, key: &str) -> Option<String> {
     v.get(key).and_then(Value::as_str).map(str::to_string)
-}
-
-fn num(v: &Value, key: &str) -> f64 {
-    v.get(key).and_then(Value::as_f64).unwrap_or(0.0)
 }
 
 fn node_from(v: &Value) -> Option<Node> {
@@ -288,57 +252,6 @@ impl Graph {
                 });
                 let extra = self.work_events.len().saturating_sub(MAX_WORK_EVENTS);
                 self.work_events.drain(..extra);
-                true
-            }
-            "canvas:jev_decision" => {
-                let (Some(event_id), Some(agent_id)) = (s(data, "eventId"), s(data, "agentId"))
-                else {
-                    return false;
-                };
-                if self.jev_decisions.iter().any(|d| d.event_id == event_id) {
-                    return false;
-                }
-                let d = JevDecision {
-                    event_id,
-                    agent_id: agent_id.clone(),
-                    kind: s(data, "kind").unwrap_or_default(),
-                    summary: s(data, "summary").unwrap_or_default(),
-                    saved_tokens: num(data, "savedTokens"),
-                    latency_ms: num(data, "latencyMs"),
-                    cost_usd: num(data, "costUsd"),
-                    recommended_agent_id: s(data, "recommendedAgentId"),
-                };
-                let t = self.jev_by_agent.entry(agent_id).or_default();
-                t.decisions += 1.0;
-                t.saved_tokens += d.saved_tokens;
-                t.cost_usd += d.cost_usd;
-                self.jev_decisions.push(d);
-                let extra = self.jev_decisions.len().saturating_sub(MAX_JEV_DECISIONS);
-                self.jev_decisions.drain(..extra);
-                // Una decisión implica que Jev está activo; los totales vienen en el mensaje.
-                let totals = data.get("totals").map(|t| JevTotals {
-                    decisions: num(t, "decisions"),
-                    saved_tokens: num(t, "savedTokens"),
-                    cost_usd: num(t, "costUsd"),
-                });
-                self.jev_status = Some(JevStatus {
-                    state: "ready".into(),
-                    backend: self.jev_status.as_ref().and_then(|j| j.backend.clone()),
-                    totals,
-                });
-                true
-            }
-            "canvas:jev_status" => {
-                let totals = data.get("totals").map(|t| JevTotals {
-                    decisions: num(t, "decisions"),
-                    saved_tokens: num(t, "savedTokens"),
-                    cost_usd: num(t, "costUsd"),
-                });
-                self.jev_status = Some(JevStatus {
-                    state: s(data, "state").unwrap_or_else(|| "off".into()),
-                    backend: s(data, "backend"),
-                    totals,
-                });
                 true
             }
             _ => false,
@@ -558,61 +471,6 @@ mod tests {
             "canvas:work_event",
             json!({"eventId": "e", "actorId": "a"})
         ));
-    }
-
-    #[test]
-    fn jev_decisions_accumulate_per_agent_and_mark_jev_ready() {
-        let mut g = Graph::default();
-        let d = |id: &str, saved: f64| json!({"eventId": id, "agentId": "w", "kind": "context", "summary": "s", "savedTokens": saved, "latencyMs": 40, "costUsd": 0.002, "totals": {"decisions": 7, "savedTokens": 900, "costUsd": 0.05}});
-        assert!(apply(&mut g, "canvas:jev_decision", d("d1", 100.0)));
-        assert!(apply(&mut g, "canvas:jev_decision", d("d2", 250.0)));
-        assert!(
-            !apply(&mut g, "canvas:jev_decision", d("d1", 100.0)),
-            "repetida"
-        );
-        let t = &g.jev_by_agent["w"];
-        assert_eq!((t.decisions, t.saved_tokens), (2.0, 350.0));
-        assert!((t.cost_usd - 0.004).abs() < 1e-9);
-        let st = g.jev_status.as_ref().unwrap();
-        assert_eq!(
-            (st.state.as_str(), st.totals.as_ref().unwrap().decisions),
-            ("ready", 7.0)
-        );
-    }
-
-    #[test]
-    fn jev_decisions_are_capped() {
-        let mut g = Graph::default();
-        for i in 0..40 {
-            g.apply(
-                "canvas:jev_decision",
-                &json!({"eventId": format!("d{i}"), "agentId": "w"}),
-                None,
-                0.0,
-            );
-        }
-        assert_eq!(g.jev_decisions.len(), MAX_JEV_DECISIONS);
-    }
-
-    #[test]
-    fn jev_status_is_stored_and_a_decision_keeps_its_backend() {
-        let mut g = Graph::default();
-        apply(
-            &mut g,
-            "canvas:jev_status",
-            json!({"state": "fallback", "backend": "kev"}),
-        );
-        assert_eq!(g.jev_status.as_ref().unwrap().state, "fallback");
-        apply(
-            &mut g,
-            "canvas:jev_decision",
-            json!({"eventId": "d", "agentId": "w"}),
-        );
-        let st = g.jev_status.as_ref().unwrap();
-        assert_eq!(
-            (st.state.as_str(), st.backend.as_deref()),
-            ("ready", Some("kev"))
-        );
     }
 
     #[test]

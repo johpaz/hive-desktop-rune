@@ -76,6 +76,7 @@ pub fn blank(secret: bool) -> TextEdit {
 /// Un dato que pide un canal para arrancar, con el nombre exacto con que el gateway lo guarda.
 pub struct ChannelField {
     pub key: &'static str,
+    /// Clave de i18n del texto de ayuda.
     pub hint: &'static str,
     pub secret: bool,
     pub shape: Shape,
@@ -97,13 +98,13 @@ pub enum Shape {
 const TELEGRAM: &[ChannelField] = &[
     ChannelField {
         key: "bot_token",
-        hint: "Token del bot (de @BotFather)",
+        hint: "channel.hint.telegram_token",
         secret: true,
         shape: Shape::Text,
     },
     ChannelField {
         key: "allowed_chat_ids",
-        hint: "Chats permitidos (ids separados por comas)",
+        hint: "channel.hint.telegram_chats",
         secret: false,
         shape: Shape::Numbers,
     },
@@ -111,13 +112,13 @@ const TELEGRAM: &[ChannelField] = &[
 const DISCORD: &[ChannelField] = &[
     ChannelField {
         key: "bot_token",
-        hint: "Token del bot",
+        hint: "channel.hint.bot_token",
         secret: true,
         shape: Shape::Text,
     },
     ChannelField {
         key: "allowed_channel_ids",
-        hint: "Canales permitidos (ids separados por comas)",
+        hint: "channel.hint.discord_channels",
         secret: false,
         shape: Shape::Ids,
     },
@@ -125,19 +126,19 @@ const DISCORD: &[ChannelField] = &[
 const SLACK: &[ChannelField] = &[
     ChannelField {
         key: "bot_token",
-        hint: "Token del bot (xoxb-…)",
+        hint: "channel.hint.slack_bot",
         secret: true,
         shape: Shape::Text,
     },
     ChannelField {
         key: "app_token",
-        hint: "Token de la app (xapp-…)",
+        hint: "channel.hint.slack_app",
         secret: true,
         shape: Shape::Text,
     },
     ChannelField {
         key: "allowed_channel_ids",
-        hint: "Canales permitidos (C0123, D0123…)",
+        hint: "channel.hint.slack_channels",
         secret: false,
         shape: Shape::Ids,
     },
@@ -145,7 +146,7 @@ const SLACK: &[ChannelField] = &[
 const WHATSAPP: &[ChannelField] = &[
     ChannelField {
         key: "access_token",
-        hint: "Access token de Meta",
+        hint: "channel.hint.meta_token",
         secret: true,
         shape: Shape::Text,
     },
@@ -157,7 +158,7 @@ const WHATSAPP: &[ChannelField] = &[
     },
     ChannelField {
         key: "app_secret",
-        hint: "App secret (firma del webhook)",
+        hint: "channel.hint.app_secret",
         secret: true,
         shape: Shape::Text,
     },
@@ -169,14 +170,14 @@ const WHATSAPP: &[ChannelField] = &[
     },
     ChannelField {
         key: "allowed_numbers",
-        hint: "Números permitidos (+57 300…)",
+        hint: "channel.hint.numbers",
         secret: false,
         shape: Shape::Phones,
     },
 ];
 const WHATSAPP_QR: &[ChannelField] = &[ChannelField {
     key: "allowed_numbers",
-    hint: "Números permitidos (+57 300…)",
+    hint: "channel.hint.numbers",
     secret: false,
     shape: Shape::Phones,
 }];
@@ -220,7 +221,7 @@ pub fn channel_config(
     for f in channel_fields(kind) {
         let text = fields.get(f.key).map(|e| e.text.trim()).unwrap_or("");
         if text.is_empty() {
-            return Err("Completa todos los datos del canal (el token y la lista de permitidos)");
+            return Err(crate::i18n::t("settings.err.channel_incomplete"));
         }
         match f.shape {
             Shape::Text => config[f.key] = json!(text),
@@ -231,7 +232,7 @@ pub fn channel_config(
                     Ok(ids) => config[f.key] = json!(ids),
                     Err(_) => {
                         return Err(
-                            "Los chats permitidos de Telegram son ids numéricos, separados por comas",
+                            crate::i18n::t("settings.err.telegram_ids"),
                         );
                     }
                 }
@@ -352,7 +353,7 @@ impl NewAgent {
     pub fn body(&self, providers: &[Provider]) -> Result<serde_json::Value, &'static str> {
         let name = self.name.text.trim();
         if name.is_empty() {
-            return Err("El agente necesita un nombre");
+            return Err(crate::i18n::t("settings.err.agent_name"));
         }
         let mut body = json!({"name": name, "description": self.desc.text.trim()});
         let usable = Self::usable(providers);
@@ -412,7 +413,7 @@ impl AgentForm {
     pub fn patch(&self) -> Result<serde_json::Value, &'static str> {
         let name = self.name.text.trim();
         if name.is_empty() {
-            return Err("El agente necesita un nombre");
+            return Err(crate::i18n::t("settings.err.agent_name"));
         }
         let iters = self.iters.text.trim();
         let mut patch = json!({
@@ -425,7 +426,7 @@ impl AgentForm {
         if !iters.is_empty() {
             match iters.parse::<u64>() {
                 Ok(n) if (1..=200).contains(&n) => patch["maxIterations"] = json!(n),
-                _ => return Err("Las iteraciones deben ser un número entre 1 y 200"),
+                _ => return Err(crate::i18n::t("settings.err.iterations")),
             }
         }
         Ok(patch)
@@ -629,7 +630,7 @@ impl Settings {
                     .map(|e| e.text.trim().to_string())
                     .unwrap_or_default();
                 if key.is_empty() {
-                    return self.note("Escribe la clave primero");
+                    return self.note(crate::i18n::t("settings.err.key_first"));
                 }
                 if matches!(action, Action::SetKey { .. })
                     && let Some(e) = self.keys.get_mut(id)
@@ -639,7 +640,7 @@ impl Settings {
             }
             Action::CreateChannel => {
                 let Some(kind) = self.add_kind.clone() else {
-                    return self.note("Elige primero el tipo de canal");
+                    return self.note(crate::i18n::t("settings.err.channel_type_first"));
                 };
                 match channel_config(&self.add_fields, &kind) {
                     Ok(config) => patch = Some(config),
@@ -742,10 +743,10 @@ impl Settings {
                         d.error = None;
                         d.notice = Some(
                             match operation.as_str() {
-                                "speak" => "Prueba de voz terminada",
-                                "start" => "Iniciando la voz local",
-                                "stop" => "Voz local detenida",
-                                _ => "Estado de la voz local actualizado",
+                                "speak" => crate::i18n::t("settings.note.voice_test_done"),
+                                "start" => crate::i18n::t("settings.note.voice_starting"),
+                                "stop" => crate::i18n::t("settings.note.voice_stopped"),
+                                _ => crate::i18n::t("settings.note.voice_status"),
                             }
                             .into(),
                         );
@@ -781,10 +782,10 @@ impl Settings {
                 Action::LocalVoice { .. } => unreachable!(),
                 Action::Refresh | Action::RefreshExtras => Ok(""),
                 Action::ToggleTool { id, active } => {
-                    api::toggle_tool(&conn, id, *active).map(|_| "Herramienta actualizada")
+                    api::toggle_tool(&conn, id, *active).map(|_| crate::i18n::t("settings.note.tool_updated"))
                 }
                 Action::ToggleSkill { id, active } => {
-                    api::toggle_skill(&conn, id, *active).map(|_| "Skill actualizada")
+                    api::toggle_skill(&conn, id, *active).map(|_| crate::i18n::t("settings.note.skill_updated"))
                 }
                 Action::DefaultModel { id, purpose } => api::request(
                     &conn,
@@ -792,39 +793,39 @@ impl Settings {
                     &format!("/api/models/{}/default", crate::chat::urlenc(id)),
                     Some(json!({"purpose":purpose})),
                 )
-                .map(|_| "Modelo predeterminado guardado"),
+                .map(|_| crate::i18n::t("settings.note.default_model_saved")),
                 Action::SyncModels { id } => api::request(
                     &conn,
                     "POST",
                     &format!("/api/providers/{}/sync-models", crate::chat::urlenc(id)),
                     Some(json!({})),
                 )
-                .map(|_| "Catálogo actualizado; los nuevos modelos quedan desactivados"),
+                .map(|_| crate::i18n::t("settings.note.catalog_updated")),
                 Action::ToggleModel { id, active } => {
-                    api::toggle_model(&conn, id, *active).map(|_| "Modelo actualizado")
+                    api::toggle_model(&conn, id, *active).map(|_| crate::i18n::t("settings.note.model_updated"))
                 }
                 Action::ToggleProvider { id, active } => {
-                    api::toggle_provider(&conn, id, *active).map(|_| "Proveedor actualizado")
+                    api::toggle_provider(&conn, id, *active).map(|_| crate::i18n::t("settings.note.provider_updated"))
                 }
                 Action::SetKey { id } => {
-                    api::set_api_key(&conn, id, &key).map(|_| "Clave guardada")
+                    api::set_api_key(&conn, id, &key).map(|_| crate::i18n::t("settings.providers.key_saved"))
                 }
                 Action::ClearKey { id } => api::clear_api_key(&conn, id).map(|_| "Clave eliminada"),
                 Action::VerifyKey { id } => {
-                    api::verify_key(&conn, id, &key).map(|_| "La clave es válida")
+                    api::verify_key(&conn, id, &key).map(|_| crate::i18n::t("settings.note.key_valid"))
                 }
                 Action::SaveChannelConfig { id } => {
                     api::save_channel_config(&conn, id, patch.clone().unwrap_or_default())
-                        .map(|_| "Configuración guardada; el canal se está reconectando")
+                        .map(|_| crate::i18n::t("settings.note.channel_saved"))
                 }
                 Action::LinkWhatsApp { .. } => Ok(""),
                 Action::CreateChannel => {
                     let kind = kind_for_create.clone().unwrap_or_default();
                     api::create_channel(&conn, &kind, patch.clone().unwrap_or_default())
-                        .map(|_| "Canal creado")
+                        .map(|_| crate::i18n::t("settings.note.channel_created"))
                 }
                 Action::ToggleChannel { id, active } => {
-                    api::toggle_channel(&conn, id, *active).map(|_| "Canal actualizado")
+                    api::toggle_channel(&conn, id, *active).map(|_| crate::i18n::t("settings.note.channel_updated"))
                 }
                 Action::CreateAgent => api::create_agent(&conn, patch.clone().unwrap_or_default())
                     .and_then(|id| {
@@ -836,17 +837,17 @@ impl Settings {
                         }
                         api::update_agent(&conn, &id, fix)
                     })
-                    .map(|_| "Agente creado como especialista"),
+                    .map(|_| crate::i18n::t("settings.note.agent_created")),
                 Action::DemoteExtraCoordinators => demote
                     .iter()
                     .try_for_each(|id| api::update_agent(&conn, id, json!({"role": "worker"})))
-                    .map(|_| "Coordinadores sobrantes pasados a especialista"),
+                    .map(|_| crate::i18n::t("settings.note.coordinators_fixed")),
                 Action::SaveAgentForm => api::update_agent(
                     &conn,
                     form_target.as_deref().unwrap_or(""),
                     patch.clone().unwrap_or_default(),
                 )
-                .map(|_| "Agente guardado"),
+                .map(|_| crate::i18n::t("settings.note.agent_saved")),
             };
             // Tras un cambio, o al refrescar, se vuelven a leer las listas.
             let fresh = (!extras_action && (mutates || matches!(action, Action::Refresh)))
@@ -919,10 +920,10 @@ fn play_local_voice(value: &serde_json::Value, output: Option<&str>) -> Result<(
     use base64::Engine;
     let audio = value["audio"]
         .as_str()
-        .ok_or("La voz local no devolvió audio")?;
+        .ok_or(crate::i18n::t("settings.err.no_local_audio"))?;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(audio)
-        .map_err(|_| "Audio local inválido")?;
+        .map_err(|_| crate::i18n::t("settings.err.bad_local_audio"))?;
     let (samples, rate) = crate::a2ui::audio::decode(bytes, 60)?;
     let pcm = crate::a2ui::audio::to_pcm16_24k(&samples, rate);
     let player = hive_media::Player::start(output, None).map_err(|e| e.message)?;

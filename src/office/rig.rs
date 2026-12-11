@@ -179,6 +179,15 @@ impl Rig {
         self.mode != Mode::Intro
     }
 
+    /// Vuelve a la vista general y deja la cámara bajo control de la persona.
+    pub fn reset(&mut self, cam: &mut Camera) {
+        *cam = Camera::default();
+        self.mode = Mode::Free;
+        self.resting = DEFAULT_POSE;
+        self.following = false;
+        self.had_selection = false;
+    }
+
     /// Empieza un arrastre: la persona toma el mando y se cancelan el enfoque y el seguimiento.
     pub fn drag_start(&mut self) {
         if self.controls_enabled() {

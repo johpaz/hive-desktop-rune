@@ -64,7 +64,7 @@ pub fn view(s: &State) -> El {
     }
     if s.live.scene_loading || s.live.scene_error.is_some() {
         let message = s.live.scene_error.as_deref().unwrap_or(
-            "Preparando el escenario 3D de BIA… Los controles de voz ya están disponibles.",
+            crate::i18n::t("live.preparing_stage"),
         );
         let mut loading = glass()
             .key("live/scene-loading")
@@ -79,7 +79,7 @@ pub fn view(s: &State) -> El {
                     .key("live/scene-retry")
                     .py(6.0)
                     .child(
-                        text("Reintentar cargar el escenario")
+                        text(crate::i18n::t("live.retry_stage"))
                             .font(type_::LABEL)
                             .color(vx::gold()),
                     )
@@ -99,13 +99,13 @@ pub fn view(s: &State) -> El {
     .min(((w - 102.0) / 2.0).max(60.0));
     for (i, (name, key, preview, screen)) in [
         (
-            "Cámara",
+            crate::i18n::t("display.camera"),
             "live/camera-preview",
             &s.live.camera_preview,
             false,
         ),
         (
-            "Pantalla compartida",
+            crate::i18n::t("live.screen_shared"),
             "live/screen-preview",
             &s.live.screen_preview,
             true,
@@ -152,7 +152,7 @@ pub fn view(s: &State) -> El {
                 .h((pw * 0.5625).min(if h < 560.0 { 60.0 } else { pw * 0.5625 }))
                 .center()
                 .child(
-                    text("Esperando fotogramas…")
+                    text(crate::i18n::t("live.waiting_frames"))
                         .font(mono(10.0, 0.0))
                         .color(vx::dim()),
                 )
@@ -268,7 +268,7 @@ fn header(s: &State, w: f32) -> El {
                         .gap(5.0)
                         .child(text("HIVELIVE").font(mono(10.5, 3.6)).color(vx::gold()))
                         .child(
-                            text("BIA — la voz de Hive, coordinando tu enjambre de agentes")
+                            text(crate::i18n::t("live.sub"))
                                 .font(TextStyle::new(14.5, 400.0).mono())
                                 .color(vx::fg(0.86)),
                         ),
@@ -395,7 +395,7 @@ fn telemetry(s: &State, w: f32, h: f32) -> El {
                     }
                 }),
         )
-        .child(text("TELEMETRÍA").font(mono(9.5, 2.4)).color(vx::dim()));
+        .child(text(crate::i18n::t("live.telemetry_caps")).font(mono(9.5, 2.4)).color(vx::dim()));
     let mut c = glass()
         .key("live/telemetry")
         .absolute(w - 16.0 - pw, 16.0 + head_height(w))
@@ -410,8 +410,8 @@ fn telemetry(s: &State, w: f32, h: f32) -> El {
             stick_bottom: false,
         });
     let vision = match (crate::media_flags().0, crate::media_flags().1) {
-        (true, true) => "cámara + pantalla",
-        (true, false) => "cámara",
+        (true, true) => crate::i18n::t("live.camera_screen"),
+        (true, false) => crate::i18n::t("live.camera_lc"),
         (false, true) => "pantalla",
         _ => "off",
     };
@@ -448,8 +448,8 @@ fn telemetry(s: &State, w: f32, h: f32) -> El {
     c = c
         .child(line())
         .child(pair(
-            cell("Sesión", l.elapsed_label(now)),
-            cell("Latencia", ms),
+            cell(crate::i18n::t("live.session"), l.elapsed_label(now)),
+            cell(crate::i18n::t("live.latency"), ms),
         ))
         .child(line())
         .child(pair(
@@ -458,16 +458,16 @@ fn telemetry(s: &State, w: f32, h: f32) -> El {
                 if l.has_pricing() {
                     "Costo estimado"
                 } else {
-                    "Costo sin tarifa"
+                    crate::i18n::t("live.cost_no_rate")
                 },
                 money,
             ),
         ))
         .child(line())
         .child(pair(
-            cell("Modelo", model),
+            cell(crate::i18n::t("agents.model"), model),
             cell(
-                "Voz activa",
+                crate::i18n::t("live.active_voice"),
                 if s.voice_live {
                     l.voice_id().to_string()
                 } else {
@@ -477,8 +477,8 @@ fn telemetry(s: &State, w: f32, h: f32) -> El {
         ))
         .child(line())
         .child(pair(
-            cell("Especialistas", spec),
-            cell("Visión", vision.to_string()),
+            cell(crate::i18n::t("agents.specialists"), spec),
+            cell(crate::i18n::t("live.vision"), vision.to_string()),
         ))
         .child(line())
         .child(
@@ -488,7 +488,7 @@ fn telemetry(s: &State, w: f32, h: f32) -> El {
                 .child(select_field(
                     s,
                     "live/model",
-                    "Modelo de voz",
+                    crate::i18n::t("live.voice_model"),
                     l.catalog.label(),
                     4,
                     l.catalog.models.clone(),
@@ -506,22 +506,22 @@ fn telemetry(s: &State, w: f32, h: f32) -> El {
                     "live/avatar",
                     "Avatar",
                     if l.avatar_model {
-                        "Modelo 3D (se gira con el ratón)"
+                        crate::i18n::t("live.avatar_3d")
                     } else {
-                        "Retrato (mejor acabado)"
+                        crate::i18n::t("live.avatar_portrait")
                     }
                     .to_string(),
                     3,
                     vec![
-                        ("modelo".into(), "Modelo 3D (se gira con el ratón)".into()),
-                        ("foto".into(), "Retrato (mejor acabado)".into()),
+                        ("modelo".into(), crate::i18n::t("live.avatar_3d").into()),
+                        ("foto".into(), crate::i18n::t("live.avatar_portrait").into()),
                     ],
                     |s, i| s.live.avatar_model = i == 0,
                 ))
                 .child(select_field(
                     s,
                     "live/voice",
-                    "Voz",
+                    crate::i18n::t("settings.tab.voice"),
                     format!("{} — {}", l.voice_id(), VOICES[l.voice].1),
                     1,
                     VOICES
@@ -533,7 +533,7 @@ fn telemetry(s: &State, w: f32, h: f32) -> El {
                 .child(select_field(
                     s,
                     "live/lang",
-                    "Idioma y acento",
+                    crate::i18n::t("live.language_accent"),
                     LANGS[l.lang].1.to_string(),
                     2,
                     LANGS
@@ -561,7 +561,7 @@ fn telemetry(s: &State, w: f32, h: f32) -> El {
                         .key("live/model-retry")
                         .py(5.0)
                         .child(
-                            text("Reintentar cargar modelos")
+                            text(crate::i18n::t("live.retry_models"))
                                 .font(mono(11.0, 0.0))
                                 .color(vx::gold()),
                         )
@@ -581,9 +581,9 @@ fn telemetry(s: &State, w: f32, h: f32) -> El {
         .px(14.0)
         .py(10.0)
         .gap(6.0)
-        .child(label("Actividad de la colmena"));
+        .child(label(crate::i18n::t("live.hive_activity")));
     if l.milestones.is_empty() {
-        hive = hive.child(text("Cuando BIA delegue trabajo verás aquí cada paso: qué especialista lo tomó, qué herramienta usó y si quedó verificado.").font(TextStyle::new(11.5, 400.0).mono()).color(vx::dim()).wrap());
+        hive = hive.child(text(crate::i18n::t("live.hive_activity_hint")).font(TextStyle::new(11.5, 400.0).mono()).color(vx::dim()).wrap());
     }
     for (i, m) in l.milestones.iter().rev().take(6).enumerate() {
         let (glyph, tone) = match m.kind.as_str() {
@@ -628,7 +628,7 @@ fn transcript(s: &State, w: f32, h: f32) -> El {
         .rev()
         .collect();
     let body = if lines.is_empty() {
-        text("La transcripción aparece aquí mientras hablas.")
+        text(crate::i18n::t("live.transcript_hint"))
             .font(TextStyle::new(12.0, 400.0).mono())
             .color(vx::dim())
     } else {
@@ -807,7 +807,7 @@ fn hint(w: f32, h: f32) -> El {
     }
     let pill_w = 260.0;
     glass().key("live/hint").absolute((w - pill_w) / 2.0, h - 16.0 - 62.0).w(pill_w).h(62.0).radius(24.0).px(16.0).center()
-        .child(text("BIA coordina la colmena entera mientras hablas. Pídele lo mismo que le pedirías por escrito.").font(TextStyle::new(10.5, 400.0).mono()).color(vx::dim()).wrap())
+        .child(text(crate::i18n::t("live.coordinates_hint")).font(TextStyle::new(10.5, 400.0).mono()).color(vx::dim()).wrap())
 }
 
 #[allow(dead_code)]

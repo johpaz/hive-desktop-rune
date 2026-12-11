@@ -173,9 +173,9 @@ fn hero(s: &State) -> El {
         .child(rune::icon(&icons::REFRESH, 14.0).color(th::muted_foreground()))
         .child(
             text(if s.settings.shown.busy > 0 {
-                "Sincronizando…"
+                crate::i18n::t("agents.syncing")
             } else {
-                "Sincronizar"
+                crate::i18n::t("settings.providers.sync")
             })
             .font(type_::LABEL)
             .color(th::foreground()),
@@ -191,7 +191,7 @@ fn hero(s: &State) -> El {
         .fill(th::amber())
         .child(rune::icon(&icons::PLUS, 14.0).color(th::on_amber()))
         .child(
-            text("Desplegar nodo")
+            text(crate::i18n::t("agents.deploy"))
                 .font(TextStyle::new(13.0, 700.0))
                 .color(th::on_amber()),
         )
@@ -203,10 +203,10 @@ fn hero(s: &State) -> El {
     // Aviso si el servidor tiene más de un coordinador (p. ej. por crear agentes con el `POST` de REST): se corrige a mano.
     let warning = (!extras.is_empty()).then(|| {
         row().key("agents/extra-coordinators").w_full().px(14.0).py(10.0).gap(12.0).center_y().radius(10.0).fill(th::amber().alpha(0.1)).border(1.0, th::amber().alpha(0.35))
-            .child(text(format!("Solo puede haber un coordinador: {} figura{} también como coordinador{}. Se pasarán a especialista.", extras.join(", "), if extras.len() == 1 { "" } else { "n" }, if extras.len() == 1 { "" } else { "es" })).font(type_::LABEL).color(th::foreground()).wrap().grow(1.0))
+            .child(text(crate::i18n::tn_with("agents.extra_coordinators", extras.len() as u64, &[("names", &extras.join(", "))])).font(type_::LABEL).color(th::foreground()).wrap().grow(1.0))
             .child(
                 row().key("agents/fix-coordinators").px(14.0).py(7.0).radius(8.0).fill(th::amber()).center()
-                    .child(text("Corregir").font(TextStyle::new(12.0, 700.0)).color(th::on_amber()))
+                    .child(text(crate::i18n::t("agents.fix")).font(TextStyle::new(12.0, 700.0)).color(th::on_amber()))
                     .tap(|s: &mut State| s.settings.dispatch(Action::DemoteExtraCoordinators)),
             )
     });
@@ -215,11 +215,11 @@ fn hero(s: &State) -> El {
             (if s.content_width()<920.0 {col()}else{row()}).w_full().gap(16.0).flex_wrap().justify_between()
                 .child(
                     col().shrink().grow(1.0).gap(8.0)
-                        .child(row().gap(8.0).center_y().child(rune::el().size(6.0, 6.0).radius(3.0).fill(th::blue())).child(text("NEXO CENTRAL · CONFIGURACIÓN DE AGENTES").font(TextStyle::new(9.5, 700.0).mono().tracking(1.8)).color(th::blue())))
+                        .child(row().gap(8.0).center_y().child(rune::el().size(6.0, 6.0).radius(3.0).fill(th::blue())).child(text(crate::i18n::t("agents.eyebrow_caps")).font(TextStyle::new(9.5, 700.0).mono().tracking(1.8)).color(th::blue())))
                         .child(row().w_full().gap(10.0).flex_wrap().items_end()
-                            .child(text("Tu colmena").font(TextStyle::new(34.0, 800.0)).color(th::foreground()))
+                            .child(text(crate::i18n::t("agents.your_hive")).font(TextStyle::new(34.0, 800.0)).color(th::foreground()))
                             .child(text("inteligente").font(TextStyle::new(34.0, 800.0)).color(th::amber())))
-                        .child(text("Selecciona un nodo para revisar su configuración, ajustar su propósito o entrar a su espacio operativo.").font(type_::BODY.lh(20.0)).color(th::muted_foreground())),
+                        .child(text(crate::i18n::t("agents.sub")).font(type_::BODY.lh(20.0)).color(th::muted_foreground())),
                 )
                 .child(
                     (if s.content_width()<920.0 {row().w_full().flex_wrap().justify_between().center_y()}else{col().items_end()}).gap(14.0)
@@ -298,12 +298,12 @@ fn node_card(s: &State, a: &Agent) -> El {
             }
         });
     let status = if a.enabled {
-        ("ACTIVO", th::green())
+        (crate::i18n::t("common.active_caps"), th::green())
     } else {
-        ("INACTIVO", th::muted_foreground())
+        (crate::i18n::t("common.inactive_caps"), th::muted_foreground())
     };
     let desc = if a.description.is_empty() {
-        "Sin descripción.".to_string()
+        crate::i18n::t("agents.no_description").to_string()
     } else {
         short(&a.description, 150)
     };
@@ -361,9 +361,9 @@ fn node_card(s: &State, a: &Agent) -> El {
                 )
                 .child(caption(
                     if coord {
-                        "Nodo coordinador"
+                        crate::i18n::t("agents.coordinator_node")
                     } else {
-                        "Nodo especialista"
+                        crate::i18n::t("agents.specialist_node")
                     },
                     accent,
                 ))
@@ -379,10 +379,10 @@ fn node_card(s: &State, a: &Agent) -> El {
                         .color(th::muted_foreground())
                         .wrap(),
                 )
-                .child(info_box(&icons::BRAIN, "Motor", provider, false))
+                .child(info_box(&icons::BRAIN, crate::i18n::t("agents.engine"), provider, false))
                 .child(info_box(
                     &icons::SPARKLES,
-                    "Modelo",
+                    crate::i18n::t("agents.model"),
                     if a.model_id.is_empty() {
                         "—".into()
                     } else {
@@ -428,9 +428,9 @@ fn node_card(s: &State, a: &Agent) -> El {
                         .child(rune::icon(&icons::PENCIL, 14.0).color(th::on_amber()))
                         .child(
                             text(if s.agents_editing {
-                                "Editando…"
+                                crate::i18n::t("agents.editing")
                             } else {
-                                "Configurar nodo"
+                                crate::i18n::t("agents.configure_node")
                             })
                             .font(TextStyle::new(13.0, 700.0))
                             .color(th::on_amber()),
@@ -448,14 +448,19 @@ fn node_card(s: &State, a: &Agent) -> El {
                         .fill(th::glass_strong())
                         .border(1.0, th::border_base())
                         .child(
-                            text("Abrir perfil")
+                            text(crate::i18n::t("agents.open_profile"))
                                 .font(TextStyle::new(13.0, 500.0))
                                 .color(th::foreground()),
                         )
                         .child(
                             rune::icon(&icons::EXTERNAL_LINK, 13.0).color(th::muted_foreground()),
                         )
-                        .tap(|s: &mut State| s.agents_detail = true),
+                        .tap(|s: &mut State| {
+                            s.agents_detail = true;
+                            if let Some(id) = current(&s.settings.shown.agents, s.agents_sel.as_deref()).map(|a| a.id.clone()) {
+                                crate::ui::runs_page::bind_agent(s, &id);
+                            }
+                        }),
                 ),
         )
 }
@@ -527,7 +532,7 @@ fn node_hex(a: &Agent, coord: bool, selected: bool, x: f32, y: f32) -> El {
         )
         .child(name_lines(&a.name, coord))
         .child(if coord {
-            text("COORDINADORA")
+            text(crate::i18n::t("agents.coordinator_caps"))
                 .font(TextStyle::new(8.0, 600.0).tracking(1.4))
                 .color(th::amber().alpha(0.7))
         } else {
@@ -646,12 +651,12 @@ fn hive_map(s: &State, current_id: Option<&str>) -> El {
                     col()
                         .gap(2.0)
                         .child(
-                            text("MAPA DE LA COLMENA")
+                            text(crate::i18n::t("agents.map_caps"))
                                 .font(TextStyle::new(12.0, 700.0).tracking(2.0))
                                 .color(th::foreground()),
                         )
                         .child(
-                            text("Haz clic en un hexágono para inspeccionarlo")
+                            text(crate::i18n::t("agents.map_hint"))
                                 .font(TextStyle::new(11.0, 400.0))
                                 .color(th::text_muted()),
                         ),
@@ -660,8 +665,8 @@ fn hive_map(s: &State, current_id: Option<&str>) -> El {
         .child(
             row()
                 .gap(16.0)
-                .child(legend(th::amber(), "Coordinación"))
-                .child(legend(th::blue(), "Especialistas")),
+                .child(legend(th::amber(), crate::i18n::t("agents.coordination")))
+                .child(legend(th::blue(), crate::i18n::t("agents.specialists"))),
         );
     // El mapa crece o se encoge con la ventana (hasta 0,7× y 1,7×): `scale` no cambia el hueco que ocupa en el diseño, así que
     // se reserva el tamaño ya escalado y se coloca el mapa centrado dentro.
@@ -719,7 +724,7 @@ fn editor(s: &State) -> El {
         .fill(th::amber())
         .center()
         .child(
-            text("Guardar")
+            text(crate::i18n::t("common.save"))
                 .font(TextStyle::new(13.0, 700.0))
                 .color(th::on_amber()),
         )
@@ -733,7 +738,7 @@ fn editor(s: &State) -> El {
         .border(1.0, th::border_base())
         .center()
         .child(
-            text("Volver al mapa")
+            text(crate::i18n::t("agents.back_to_map"))
                 .font(TextStyle::new(13.0, 500.0))
                 .color(th::foreground()),
         )
@@ -760,9 +765,9 @@ fn editor(s: &State) -> El {
         )
         .child(
             text(if on {
-                "Agente activo"
+                crate::i18n::t("agents.agent_on")
             } else {
-                "Agente apagado"
+                crate::i18n::t("agents.agent_off")
             })
             .font(type_::BODY)
             .color(th::foreground()),
@@ -774,13 +779,13 @@ fn editor(s: &State) -> El {
         });
     let mut c = card().key("agents/editor").grow(1.0).min_w(0.0).padding(22.0).gap(14.0)
         .child(row().gap(12.0).center_y().child(row().size(34.0, 34.0).radius(9.0).center().fill(th::amber().alpha(0.12)).border(1.0, th::amber().alpha(0.3)).child(rune::icon(&icons::PENCIL, 16.0).color(th::amber())))
-            .child(col().shrink().gap(2.0).child(text("CONFIGURAR NODO").font(TextStyle::new(12.0, 700.0).tracking(2.0)).color(th::foreground())).child(text("Los cambios se guardan en el gateway y valen para las próximas respuestas").font(TextStyle::new(11.0, 400.0)).color(th::text_muted()))))
-        .child(labelled("Nombre", field(&f.name, "agents/f/name".into(), "Nombre del agente", |s: &mut State| &mut s.settings.agent_form.as_mut().expect("formulario").name)))
-        .child(labelled("Descripción", field(&f.desc, "agents/f/desc".into(), "Qué hace este agente", |s: &mut State| &mut s.settings.agent_form.as_mut().expect("formulario").desc)))
-        .child(labelled("Prompt del sistema", area(&f.prompt, "agents/f/prompt", |s: &mut State| &mut s.settings.agent_form.as_mut().expect("formulario").prompt)))
+            .child(col().shrink().gap(2.0).child(text(crate::i18n::t("agents.configure_caps")).font(TextStyle::new(12.0, 700.0).tracking(2.0)).color(th::foreground())).child(text(crate::i18n::t("agents.config_note")).font(TextStyle::new(11.0, 400.0)).color(th::text_muted()))))
+        .child(labelled(crate::i18n::t("common.name"), field(&f.name, "agents/f/name".into(), crate::i18n::t("agents.agent_name"), |s: &mut State| &mut s.settings.agent_form.as_mut().expect("formulario").name)))
+        .child(labelled(crate::i18n::t("common.description"), field(&f.desc, "agents/f/desc".into(), crate::i18n::t("agents.what_it_does"), |s: &mut State| &mut s.settings.agent_form.as_mut().expect("formulario").desc)))
+        .child(labelled(crate::i18n::t("agents.system_prompt"), area(&f.prompt, "agents/f/prompt", |s: &mut State| &mut s.settings.agent_form.as_mut().expect("formulario").prompt)))
         .child(row().w_full().gap(14.0)
-            .child(col().grow(1.0).w(0.0).child(labelled("Tono", field(&f.tone, "agents/f/tone".into(), "friendly, professional…", |s: &mut State| &mut s.settings.agent_form.as_mut().expect("formulario").tone))))
-            .child(col().grow(1.0).w(0.0).child(labelled("Máx. iteraciones", field(&f.iters, "agents/f/iters".into(), "1 – 200", |s: &mut State| &mut s.settings.agent_form.as_mut().expect("formulario").iters)))))
+            .child(col().grow(1.0).w(0.0).child(labelled(crate::i18n::t("agents.tone"), field(&f.tone, "agents/f/tone".into(), "friendly, professional…", |s: &mut State| &mut s.settings.agent_form.as_mut().expect("formulario").tone))))
+            .child(col().grow(1.0).w(0.0).child(labelled(crate::i18n::t("agents.max_iterations_short"), field(&f.iters, "agents/f/iters".into(), "1 – 200", |s: &mut State| &mut s.settings.agent_form.as_mut().expect("formulario").iters)))))
         .child(toggle)
         .child(row().gap(10.0).child(save).child(cancel));
     if let Some(e) = &s.settings.shown.error {
@@ -868,7 +873,7 @@ fn create_form(s: &State) -> El {
                 p.name.clone()
             }
         })
-        .unwrap_or_else(|| "Selecciona un proveedor".into());
+        .unwrap_or_else(|| crate::i18n::t("agents.pick_provider").into());
     let model_name = models
         .get(f.model)
         .map(|m| {
@@ -878,7 +883,7 @@ fn create_form(s: &State) -> El {
                 m.name.clone()
             }
         })
-        .unwrap_or_else(|| "Selecciona un modelo".into());
+        .unwrap_or_else(|| crate::i18n::t("agents.pick_model").into());
     let labelled = |name: &str, el: El| {
         col()
             .w_full()
@@ -894,7 +899,7 @@ fn create_form(s: &State) -> El {
         .fill(th::amber())
         .center()
         .child(
-            text("Desplegar nodo")
+            text(crate::i18n::t("agents.deploy"))
                 .font(TextStyle::new(13.0, 700.0))
                 .color(th::on_amber()),
         )
@@ -935,32 +940,32 @@ fn create_form(s: &State) -> El {
                     col()
                         .gap(2.0)
                         .child(
-                            text("Desplegar Nuevo Nodo")
+                            text(crate::i18n::t("agents.new.title"))
                                 .font(TextStyle::new(18.0, 700.0))
                                 .color(th::foreground()),
                         )
                         .child(
-                            text("Crea una nueva entidad inteligente para tu colmena.")
+                            text(crate::i18n::t("agents.new.sub"))
                                 .font(type_::BODY)
                                 .color(th::muted_foreground()),
                         ),
                 ),
         )
         .child(labelled(
-            "Nombre del agente",
+            crate::i18n::t("agents.agent_name"),
             field(
                 &f.name,
                 "agents/n/name".into(),
-                "Ej: Analista de Mercado",
+                crate::i18n::t("agents.new.name_hint"),
                 |s: &mut State| &mut s.settings.new_agent.as_mut().expect("formulario").name,
             ),
         ))
         .child(labelled(
-            "Descripción / Rol",
+            crate::i18n::t("agents.new.description_role"),
             field(
                 &f.desc,
                 "agents/n/desc".into(),
-                "Describe qué hace este agente y cuáles son sus objetivos...",
+                crate::i18n::t("agents.new.description_hint"),
                 |s: &mut State| &mut s.settings.new_agent.as_mut().expect("formulario").desc,
             ),
         ))
@@ -971,19 +976,19 @@ fn create_form(s: &State) -> El {
             }),
         ))
         .child(labelled(
-            "Directorio de trabajo del agente",
+            crate::i18n::t("agents.new.workdir"),
             field(
                 &f.workspace,
                 "agents/n/workspace".into(),
-                "Ej: /home/user/proyectos",
+                crate::i18n::t("agents.new.workdir_hint"),
                 |s: &mut State| &mut s.settings.new_agent.as_mut().expect("formulario").workspace,
             ),
         ))
-        .child(caption("Motor de inteligencia", th::blue()))
+        .child(caption(crate::i18n::t("agents.new.engine"), th::blue()))
         .child(pick(
             f.open == 1,
             "agents/n/provider",
-            "Proveedor de IA",
+            crate::i18n::t("agents.new.provider"),
             prov_name,
             usable
                 .iter()
@@ -1011,7 +1016,7 @@ fn create_form(s: &State) -> El {
         .child(pick(
             f.open == 2,
             "agents/n/model",
-            "Modelo",
+            crate::i18n::t("agents.model"),
             model_name,
             models
                 .iter()
@@ -1036,7 +1041,7 @@ fn create_form(s: &State) -> El {
             },
         ));
     if usable.is_empty() {
-        c = c.child(text("No hay proveedores con clave activa: el agente usará el modelo predeterminado del servidor.").font(type_::LABEL).color(th::muted_foreground()).wrap());
+        c = c.child(text(crate::i18n::t("agents.new.no_providers")).font(type_::LABEL).color(th::muted_foreground()).wrap());
     }
     if let Some(e) = &s.settings.shown.error {
         c = c.child(text(e.clone()).font(type_::LABEL).color(th::red()).wrap());
@@ -1063,9 +1068,9 @@ fn detail(s: &State, a: &Agent) -> El {
         })
         .unwrap_or_else(|| a.provider_id.clone());
     let status = if a.enabled {
-        ("Activo", th::green())
+        (crate::i18n::t("common.active"), th::green())
     } else {
-        ("Apagado", th::muted_foreground())
+        (crate::i18n::t("common.off"), th::muted_foreground())
     };
     let (tools, skills) = (a.tools(), a.skills());
     // La categoría de cada herramienta, si ya se leyó la lista de herramientas de Ajustes.
@@ -1116,7 +1121,7 @@ fn detail(s: &State, a: &Agent) -> El {
         .center_y()
         .child(rune::icon(&icons::CHEVRON_LEFT, 14.0).color(th::muted_foreground()))
         .child(
-            text("VOLVER A LA COLMENA")
+            text(crate::i18n::t("agents.back_to_hive_caps"))
                 .font(TextStyle::new(11.0, 600.0).tracking(1.8))
                 .color(th::muted_foreground()),
         )
@@ -1151,7 +1156,7 @@ fn detail(s: &State, a: &Agent) -> El {
                             col()
                                 .shrink()
                                 .gap(3.0)
-                                .child(caption("Identidad de nodo", accent))
+                                .child(caption(crate::i18n::t("agents.node_identity"), accent))
                                 .child(
                                     text(a.name.clone())
                                         .font(TextStyle::new(28.0, 800.0))
@@ -1164,7 +1169,7 @@ fn detail(s: &State, a: &Agent) -> El {
                     col()
                         .gap(6.0)
                         .items_end()
-                        .child(caption("Estado operativo", th::text_muted()))
+                        .child(caption(crate::i18n::t("agents.operational_status"), th::text_muted()))
                         .child(
                             row()
                                 .px(18.0)
@@ -1182,7 +1187,7 @@ fn detail(s: &State, a: &Agent) -> El {
         )
         .child(
             text(if a.description.is_empty() {
-                "Sin descripción.".to_string()
+                crate::i18n::t("agents.no_description").to_string()
             } else {
                 format!("«{}»", a.description)
             })
@@ -1196,13 +1201,13 @@ fn detail(s: &State, a: &Agent) -> El {
                 .gap(14.0)
                 .child(info(
                     &icons::CPU,
-                    "Infraestructura",
+                    crate::i18n::t("settings.providers.eyebrow"),
                     provider,
                     Some(a.model_id.clone()).filter(|m| !m.is_empty()),
                 ))
                 .child(info(
                     &icons::SPARKLES,
-                    "Personalidad",
+                    crate::i18n::t("agents.personality"),
                     if a.tone.is_empty() {
                         "—".into()
                     } else {
@@ -1212,7 +1217,7 @@ fn detail(s: &State, a: &Agent) -> El {
                 ))
                 .child(info(
                     &icons::ACTIVITY,
-                    "Iteraciones máximas",
+                    crate::i18n::t("agents.max_iterations"),
                     a.max_iterations.map_or("—".into(), |n| n.to_string()),
                     Some(a.role.clone()).filter(|r| !r.is_empty()),
                 )),
@@ -1309,12 +1314,12 @@ fn detail(s: &State, a: &Agent) -> El {
                             col()
                                 .gap(2.0)
                                 .child(
-                                    text("LOADOUT OPERATIVO")
+                                    text(crate::i18n::t("agents.loadout_caps"))
                                         .font(TextStyle::new(13.0, 700.0).tracking(2.0))
                                         .color(th::foreground()),
                                 )
                                 .child(
-                                    text("Tools y skills asignadas para ejecutar tareas")
+                                    text(crate::i18n::t("agents.loadout_sub"))
                                         .font(TextStyle::new(11.0, 400.0))
                                         .color(th::text_muted()),
                                 ),
@@ -1327,16 +1332,16 @@ fn detail(s: &State, a: &Agent) -> El {
                         .child(count(skills.len(), "Skills", th::amber())),
                 ),
         )
-        .child(caption("Tools disponibles", th::green()))
+        .child(caption(crate::i18n::t("agents.tools_available"), th::green()))
         .children(tools.is_empty().then(|| {
-            text("Este agente no tiene herramientas asignadas.")
+            text(crate::i18n::t("agents.no_tools"))
                 .font(type_::BODY)
                 .color(th::muted_foreground())
         }))
         .child(grid)
         .child(caption("Skills", th::amber()))
         .children(skills.is_empty().then(|| {
-            text("Este agente no tiene skills asignadas.")
+            text(crate::i18n::t("agents.no_skills"))
                 .font(type_::BODY)
                 .color(th::muted_foreground())
         }))
@@ -1348,6 +1353,7 @@ fn detail(s: &State, a: &Agent) -> El {
         .child(back)
         .child(identity)
         .child(loadout)
+        .child(crate::ui::runs_page::agent_section(s))
 }
 
 pub fn view(s: &State) -> El {
@@ -1388,9 +1394,9 @@ pub fn view(s: &State) -> El {
             .child(rune::icon(&icons::BOT, 30.0).color(th::muted_foreground()))
             .child(
                 text(if s.settings.shown.loaded {
-                    "No hay agentes"
+                    crate::i18n::t("agents.none")
                 } else {
-                    "Cargando agentes…"
+                    crate::i18n::t("agents.loading")
                 })
                 .font(type_::BODY)
                 .color(th::muted_foreground()),

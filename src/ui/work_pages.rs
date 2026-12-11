@@ -130,7 +130,7 @@ impl ApiUi {
             }
         };
         let Some(conn) = conn.cloned() else {
-            self.error = Some("Sin conexión con el servidor".into());
+            self.error = Some(crate::i18n::t("common.no_server").into());
             return;
         };
         self.error = None;
@@ -173,7 +173,7 @@ pub struct Work {
 
 // ─── piezas ──────────────────────────────────────────────────────────────────
 
-fn page(content: El) -> El {
+pub(crate) fn page(content: El) -> El {
     col().w_full().grow(1.0).min_h(0.0).child(
         col()
             .w_full()
@@ -232,7 +232,23 @@ fn panel_head(
         .children(right)
 }
 
-fn empty(msg: &str) -> El {
+/// El botón «Actualizar» de las páginas de lectura.
+pub(crate) fn refresh_row(key: &str, label: &str, busy: bool, on: impl Fn(&mut State) + 'static) -> El {
+    row()
+        .key(key.to_string())
+        .gap(8.0)
+        .center_y()
+        .px(14.0)
+        .py(9.0)
+        .radius(10.0)
+        .fill(th::glass_strong())
+        .border(1.0, th::border_base())
+        .child(rune::icon(&icons::REFRESH, 13.0).color(th::muted_foreground()))
+        .child(text(if busy { format!("{label}…") } else { label.to_string() }).font(mono(10.5, 1.2)).color(th::foreground()))
+        .tap(on)
+}
+
+pub(crate) fn empty(msg: &str) -> El {
     col().w_full().padding(36.0).center().child(
         text(msg.to_string())
             .font(type_::BODY)
@@ -272,9 +288,9 @@ pub fn notes(s: &State) -> El {
     let mut list = col().w_full().gap(10.0);
     if d.notes.is_empty() {
         list = list.child(empty(if d.notes_loaded {
-            "Aún no hay notas. Los agentes las guardan aquí cuando necesitan recordar algo."
+            crate::i18n::t("notes.empty")
         } else {
-            "Cargando notas…"
+            crate::i18n::t("notes.loading")
         }));
     }
     for n in &d.notes {
@@ -339,8 +355,8 @@ pub fn notes(s: &State) -> El {
         .child(panel_head(
             &icons::FILE,
             th::amber(),
-            "Notas",
-            "Scratchpad del agente",
+            crate::i18n::t("notes.eyebrow"),
+            crate::i18n::t("notes.panel_title"),
             None,
         ))
         .child(list);
@@ -349,10 +365,10 @@ pub fn notes(s: &State) -> El {
             .w_full()
             .gap(22.0)
             .child(header(
-                "Memoria operativa",
-                "Notas",
-                "del Sistema",
-                "Registro de información persistente y recordatorios del enjambre.",
+                crate::i18n::t("notes.title_pre"),
+                crate::i18n::t("notes.eyebrow"),
+                crate::i18n::t("notes.title_accent"),
+                crate::i18n::t("notes.sub"),
                 Some(refresh_notes(s)),
             ))
             .child(banner(s))
@@ -374,9 +390,9 @@ fn refresh_notes(s: &State) -> El {
         .child(rune::icon(&icons::REFRESH, 13.0).color(th::muted_foreground()))
         .child(
             text(if busy {
-                "ACTUALIZANDO…"
+                crate::i18n::t("common.refreshing_caps")
             } else {
-                "ACTUALIZAR"
+                crate::i18n::t("common.refresh_caps")
             })
             .font(mono(10.5, 1.2))
             .color(th::foreground()),
@@ -402,19 +418,19 @@ pub fn one_line(t: &str, max: usize) -> String {
 
 fn status_chip(t: &Task) -> El {
     match t.status.as_str() {
-        "active" => chip("ACTIVA", th::green()),
-        "paused" => chip("PAUSADA", th::amber()),
-        "completed" => chip("COMPLETADA", th::blue()),
+        "active" => chip(crate::i18n::t("cron.status.active"), th::green()),
+        "paused" => chip(crate::i18n::t("cron.status.paused"), th::amber()),
+        "completed" => chip(crate::i18n::t("cron.status.completed"), th::blue()),
         other => chip(&other.to_uppercase(), th::muted_foreground()),
     }
 }
 
 fn kind_label(kind: &str) -> &'static str {
     match kind {
-        "recurring" => "RECURRENTE",
-        "one_shot" => "UNA VEZ",
-        "interval" => "INTERVALO",
-        _ => "TAREA",
+        "recurring" => crate::i18n::t("cron.type.recurring"),
+        "one_shot" => crate::i18n::t("cron.type.once"),
+        "interval" => crate::i18n::t("cron.type.interval"),
+        _ => crate::i18n::t("cron.type.task"),
     }
 }
 
@@ -509,14 +525,14 @@ fn task_card(s: &State, t: &Task) -> El {
     let mut when = row().gap(14.0).flex_wrap();
     if !t.last_run.is_empty() {
         when = when.child(
-            text(format!("Último: {}", when_label(&t.last_run)))
+            text(crate::i18n::tf("cron.last", &[("when", &when_label(&t.last_run))]))
                 .font(TextStyle::new(11.0, 400.0))
                 .color(th::muted_foreground()),
         );
     }
     if !t.next_run.is_empty() && !paused {
         when = when.child(
-            text(format!("Próximo: {}", when_label(&t.next_run)))
+            text(crate::i18n::tf("cron.next", &[("when", &when_label(&t.next_run))]))
                 .font(TextStyle::new(11.0, 400.0))
                 .color(th::amber()),
         );
@@ -543,7 +559,7 @@ fn task_card(s: &State, t: &Task) -> El {
         ghost_button(
             key("resume"),
             &icons::PLAY,
-            "Reanudar",
+            crate::i18n::t("cron.resume"),
             th::green(),
             run(id_p, CronAction::Resume),
         )
@@ -551,7 +567,7 @@ fn task_card(s: &State, t: &Task) -> El {
         ghost_button(
             key("pause"),
             &icons::PAUSE,
-            "Pausar",
+            crate::i18n::t("cron.pause"),
             th::foreground(),
             run(id_p, CronAction::Pause),
         )
@@ -566,7 +582,7 @@ fn task_card(s: &State, t: &Task) -> El {
                     .color(th::red()),
             )
             .child(button(
-                "Sí, eliminar",
+                crate::i18n::t("common.yes_delete"),
                 key("delete-yes"),
                 th::red().alpha(0.7),
                 move |s: &mut State| {
@@ -577,7 +593,7 @@ fn task_card(s: &State, t: &Task) -> El {
                 },
             ))
             .child(button(
-                "Cancelar",
+                crate::i18n::t("common.cancel"),
                 key("delete-no"),
                 th::glass_strong(),
                 |s: &mut State| s.work.confirm_delete = None,
@@ -591,7 +607,7 @@ fn task_card(s: &State, t: &Task) -> El {
             .py(7.0)
             .child(rune::icon(&icons::TRASH, 13.0).color(th::muted_foreground()))
             .child(
-                text("Eliminar")
+                text(crate::i18n::t("common.delete"))
                     .font(TextStyle::new(12.0, 400.0))
                     .color(th::muted_foreground()),
             )
@@ -607,7 +623,7 @@ fn task_card(s: &State, t: &Task) -> El {
             .child(ghost_button(
                 key("trigger"),
                 &icons::ZAP,
-                "Ejecutar",
+                crate::i18n::t("cron.run"),
                 th::foreground(),
                 run(id_t, CronAction::Trigger),
             ))
@@ -620,7 +636,7 @@ fn task_card(s: &State, t: &Task) -> El {
                     .py(7.0)
                     .child(rune::icon(&icons::HISTORY, 13.0).color(th::muted_foreground()))
                     .child(
-                        text("Historial")
+                        text(crate::i18n::t("cron.history"))
                             .font(TextStyle::new(12.0, 400.0))
                             .color(th::muted_foreground()),
                     )
@@ -660,14 +676,14 @@ fn task_card(s: &State, t: &Task) -> El {
         match runs {
             None => {
                 h = h.child(
-                    text("Cargando historial…")
+                    text(crate::i18n::t("cron.loading_history"))
                         .font(type_::LABEL)
                         .color(th::text_muted()),
                 )
             }
             Some(r) if r.is_empty() => {
                 h = h.child(
-                    text("Todavía no se ha ejecutado.")
+                    text(crate::i18n::t("cron.never_ran"))
                         .font(type_::LABEL)
                         .color(th::text_muted()),
                 )
@@ -730,19 +746,19 @@ pub fn cron(s: &State) -> El {
     let filters = row()
         .gap(8.0)
         .child(pill(
-            "Todas".into(),
+            crate::i18n::t("common.all_f").into(),
             "cron/f/all".into(),
             f == CronFilter::All,
             |s: &mut State| s.work.cron_filter = CronFilter::All,
         ))
         .child(pill(
-            "Activas".into(),
+            crate::i18n::t("common.active_f_pl").into(),
             "cron/f/active".into(),
             f == CronFilter::Active,
             |s: &mut State| s.work.cron_filter = CronFilter::Active,
         ))
         .child(pill(
-            "Pausadas".into(),
+            crate::i18n::t("cron.paused_pl").into(),
             "cron/f/paused".into(),
             f == CronFilter::Paused,
             |s: &mut State| s.work.cron_filter = CronFilter::Paused,
@@ -750,11 +766,11 @@ pub fn cron(s: &State) -> El {
     let mut list = col().w_full().gap(12.0);
     if shown.is_empty() {
         list = list.child(empty(if !d.tasks_loaded {
-            "Cargando tareas…"
+            crate::i18n::t("cron.loading")
         } else if d.tasks.iter().any(|t| !t.internal) {
-            "Ninguna tarea con este filtro."
+            crate::i18n::t("cron.none_filter")
         } else {
-            "No hay tareas programadas. Pídele a Bee que programe una."
+            crate::i18n::t("cron.none")
         }));
     }
     for t in shown {
@@ -772,9 +788,9 @@ pub fn cron(s: &State) -> El {
         .child(rune::icon(&icons::REFRESH, 13.0).color(th::muted_foreground()))
         .child(
             text(if s.sys.busy() {
-                "ACTUALIZANDO…"
+                crate::i18n::t("common.refreshing_caps")
             } else {
-                "ACTUALIZAR"
+                crate::i18n::t("common.refresh_caps")
             })
             .font(mono(10.5, 1.2))
             .color(th::foreground()),
@@ -791,8 +807,8 @@ pub fn cron(s: &State) -> El {
         .child(panel_head(
             &icons::CLOCK,
             th::amber(),
-            "Tareas Programadas",
-            "Scheduler basado en Croner",
+            crate::i18n::t("cron.panel_title"),
+            crate::i18n::t("cron.panel_sub"),
             Some(
                 row()
                     .w_full()
@@ -809,10 +825,10 @@ pub fn cron(s: &State) -> El {
             .w_full()
             .gap(22.0)
             .child(header(
-                "Automatización temporal",
-                "Tareas",
-                "Programadas",
-                "Gestión de ejecuciones recurrentes y disparadores cron.",
+                crate::i18n::t("cron.eyebrow"),
+                crate::i18n::t("cron.title_pre"),
+                crate::i18n::t("cron.title_accent"),
+                crate::i18n::t("cron.sub"),
                 None,
             ))
             .child(banner(s))
@@ -906,7 +922,7 @@ pub fn api_client(s: &State) -> El {
         .border(1.0, th::blue().alpha(0.6))
         .child(rune::icon(&icons::SEND, 13.0).color(Color::WHITE))
         .child(
-            text(if a.sending { "ENVIANDO…" } else { "ENVIAR" })
+            text(if a.sending { crate::i18n::t("api.sending_caps") } else { crate::i18n::t("api.send_caps") })
                 .font(mono(10.5, 1.2))
                 .color(Color::WHITE),
         )
@@ -929,19 +945,19 @@ pub fn api_client(s: &State) -> El {
     let req_tabs = row()
         .gap(8.0)
         .child(pill(
-            "Cabeceras".into(),
+            crate::i18n::t("api.headers").into(),
             "api/rt/headers".into(),
             rt == ReqTab::Headers,
             |s: &mut State| s.work.api.req_tab = ReqTab::Headers,
         ))
         .child(pill(
-            "Parámetros".into(),
+            crate::i18n::t("api.params").into(),
             "api/rt/query".into(),
             rt == ReqTab::Query,
             |s: &mut State| s.work.api.req_tab = ReqTab::Query,
         ))
         .child(pill(
-            "Cuerpo".into(),
+            crate::i18n::t("api.body").into(),
             "api/rt/body".into(),
             rt == ReqTab::Body,
             |s: &mut State| s.work.api.req_tab = ReqTab::Body,
@@ -950,20 +966,20 @@ pub fn api_client(s: &State) -> El {
         ReqTab::Headers => area(
             &a.headers,
             "api/headers",
-            "Clave: valor (una por línea)",
+            crate::i18n::t("api.headers_hint"),
             |s: &mut State| &mut s.work.api.headers,
         ),
         ReqTab::Query => area(
             &a.query,
             "api/query",
-            "clave=valor (una por línea)",
+            crate::i18n::t("api.params_hint"),
             |s: &mut State| &mut s.work.api.query,
         ),
         ReqTab::Body => area(
             &a.body,
             "api/body",
             if matches!(a.method, "GET" | "HEAD") {
-                "GET y HEAD no llevan cuerpo"
+                crate::i18n::t("api.no_body")
             } else {
                 "{\"clave\": \"valor\"}"
             },
@@ -977,8 +993,8 @@ pub fn api_client(s: &State) -> El {
         .child(panel_head(
             &icons::GLOBE,
             th::blue(),
-            "Petición",
-            "El servidor hace la llamada por ti, así no hay límites de origen",
+            crate::i18n::t("api.request"),
+            crate::i18n::t("api.request_help"),
             None,
         ))
         .child(methods)
@@ -1003,14 +1019,14 @@ pub fn api_client(s: &State) -> El {
                 .child(panel_head(
                     &icons::ACTIVITY,
                     th::green(),
-                    "Respuesta",
-                    "Aquí aparece lo que devuelva el servidor",
+                    crate::i18n::t("api.response"),
+                    crate::i18n::t("api.response_help"),
                     None,
                 ))
                 .child(empty(if a.sending {
-                    "Esperando respuesta…"
+                    crate::i18n::t("api.waiting")
                 } else {
-                    "Aún no hay respuesta."
+                    crate::i18n::t("api.no_response")
                 })),
             Some(Answer { reply: Err(e), .. }) => col()
                 .w_full()
@@ -1018,8 +1034,8 @@ pub fn api_client(s: &State) -> El {
                 .child(panel_head(
                     &icons::ACTIVITY,
                     th::red(),
-                    "Respuesta",
-                    "No se pudo completar la petición",
+                    crate::i18n::t("api.response"),
+                    crate::i18n::t("api.failed"),
                     None,
                 ))
                 .child(text(e.clone()).font(type_::BODY).color(th::red()).wrap()),
@@ -1030,10 +1046,10 @@ pub fn api_client(s: &State) -> El {
             .w_full()
             .gap(22.0)
             .child(header(
-                "Pruebas de servicios",
+                crate::i18n::t("api.eyebrow"),
                 "API",
                 "Client",
-                "Lanza peticiones HTTP y mira la respuesta, sin salir de Hive.",
+                crate::i18n::t("api.sub"),
                 None,
             ))
             .child(request_card)
@@ -1044,26 +1060,26 @@ pub fn api_client(s: &State) -> El {
 fn response_view(a: &ApiUi, r: &HttpReply, ms: u128) -> El {
     let (tone, code) = match r.status {
         Some(c) => (status_tone(c), format!("{} {}", c, r.status_text)),
-        None => (th::red(), "Sin estado".into()),
+        None => (th::red(), crate::i18n::t("api.no_status").into()),
     };
     let bad = r.error.clone();
     let rt = a.res_tab;
     let tabs = row()
         .gap(8.0)
         .child(pill(
-            "Cuerpo".into(),
+            crate::i18n::t("api.body").into(),
             "api/res/body".into(),
             rt == ResTab::Body,
             |s: &mut State| s.work.api.res_tab = ResTab::Body,
         ))
         .child(pill(
-            format!("Cabeceras ({})", r.headers.len()),
+            crate::i18n::tf("api.headers_count", &[("count", &r.headers.len().to_string())]),
             "api/res/headers".into(),
             rt == ResTab::Headers,
             |s: &mut State| s.work.api.res_tab = ResTab::Headers,
         ))
         .child(pill(
-            "Crudo".into(),
+            crate::i18n::t("api.raw").into(),
             "api/res/raw".into(),
             rt == ResTab::Raw,
             |s: &mut State| s.work.api.res_tab = ResTab::Raw,
@@ -1077,7 +1093,7 @@ fn response_view(a: &ApiUi, r: &HttpReply, ms: u128) -> El {
     };
     let content = match rt {
         ResTab::Body => mono_text(if r.body.is_empty() {
-            "(sin cuerpo)".into()
+            crate::i18n::t("api.empty_body").into()
         } else {
             r.body.clone()
         }),
@@ -1131,7 +1147,7 @@ fn response_view(a: &ApiUi, r: &HttpReply, ms: u128) -> El {
                         .grow(1.0)
                         .gap(2.0)
                         .child(
-                            text("Respuesta")
+                            text(crate::i18n::t("api.response"))
                                 .font(TextStyle::new(18.0, 700.0))
                                 .color(th::foreground()),
                         )

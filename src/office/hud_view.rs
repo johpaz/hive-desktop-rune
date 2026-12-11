@@ -1,5 +1,5 @@
 //! Vista de Rune del HUD de la oficina: placas de nombre ancladas a las abejas y los paneles de la
-//! interfaz (barra superior, «Ahora ocurre», agentes, inspector, ticker y Jev). Va como hijos
+//! interfaz (barra superior, «Ahora ocurre», agentes, inspector, ticker). Va como hijos
 //! absolutos del hueco de la escena.
 
 use crate::ui::Tap;
@@ -7,11 +7,11 @@ use crate::ui::text;
 use rune::tok::{radius, type_};
 use rune::{Color, El, ScrollSpec, col, el, oklcha, row};
 
-use super::effects::{self, ORACLE_POSITION};
+use super::effects;
 use super::graph::{InteractionKind, Tone, phase_label, phase_tone};
 use super::hud::{self, FeedKind, STAGES};
 use super::model::{Coordinator, Desk, DeskState};
-use super::scene::{COORDINATOR_POINT, point_of};
+use super::scene::point_of;
 use super::state::OfficeState;
 use crate::State;
 use crate::ui::theme as th;
@@ -25,6 +25,11 @@ fn color_from(c: [f32; 3], a: f32) -> Color {
         (c[2] * 255.0).round() as u8
     );
     rune::color::hex(&hex).unwrap_or(Color::WHITE).alpha(a)
+}
+
+/// El texto recortado a `max` caracteres, con «…» si se cortó.
+fn clipped(s: &str, max: usize) -> String {
+    crate::settings::view::short(s, max)
 }
 
 fn glass() -> El {
@@ -75,9 +80,9 @@ fn state_color(s: DeskState) -> Color {
 
 fn kind_label(k: InteractionKind) -> &'static str {
     if k == InteractionKind::Reviews {
-        "Revisión"
+        crate::i18n::t("office.review")
     } else {
-        "Delegación"
+        crate::i18n::t("office.delegation")
     }
 }
 
@@ -107,6 +112,9 @@ fn plates(o: &OfficeState, desks: &[Desk]) -> Vec<El> {
         };
         let p = sim.bee.pos;
         let selected = o.selected.as_deref() == Some(d.id.as_str());
+        if is_compact(o) && !selected {
+            continue;
+        }
         let Some((x, y)) = hud::screen_pos(&o.camera, [p[0], p[1] - 0.55, p[2]], o.viewport) else {
             continue;
         };
@@ -127,11 +135,11 @@ fn plates(o: &OfficeState, desks: &[Desk]) -> Vec<El> {
             .fill(ok(0.14, 0.03, if selected { 0.92 } else { 0.7 }))
             .border(1.0, border)
             .child(dot(color_from(d.color, 1.0)))
-            .child(text(d.name.clone()).font(type_::LABEL).color(fg()));
+            .child(text(clipped(&d.name, 22)).font(type_::LABEL).color(fg()));
         let mut stack = anchored(x, y, vw).child(plate);
         if selected {
             let desc = if d.description.is_empty() {
-                "Agente especialista".to_string()
+                crate::i18n::t("office.specialist_agent").to_string()
             } else {
                 hud::short_description(&d.description)
             };
@@ -140,7 +148,10 @@ fn plates(o: &OfficeState, desks: &[Desk]) -> Vec<El> {
         out.push(stack);
 
         // Tarea (arriba) y herramienta (encima, solo si está ejecutando una).
-        if let Some((tx, ty)) = hud::screen_pos(&o.camera, [p[0], p[1] + 0.96, p[2]], o.viewport) {
+        if (selected || (!is_narrow(o) && desks.len() <= 4))
+            && let Some((tx, ty)) =
+                hud::screen_pos(&o.camera, [p[0], p[1] + 0.96, p[2]], o.viewport)
+        {
             let mut chips = col().gap(3.0).items_center();
             if let (DeskState::ToolCall, Some(tool)) = (d.state, &d.current_tool) {
                 chips = chips.child(
@@ -150,9 +161,10 @@ fn plates(o: &OfficeState, desks: &[Desk]) -> Vec<El> {
                         .radius(8.0)
                         .fill(color_from(d.color, 0.28))
                         .child(
-                            text(hud::humanize_tool(tool))
+                            text(clipped(&hud::humanize_tool(tool), 28))
                                 .font(type_::LABEL)
-                                .color(fg()),
+                                .color(fg())
+                                .wrap(),
                         ),
                 );
             }
@@ -163,7 +175,12 @@ fn plates(o: &OfficeState, desks: &[Desk]) -> Vec<El> {
                         .py(3.0)
                         .radius(10.0)
                         .fill(ok(0.14, 0.03, 0.78))
-                        .child(text(format!("◈ {task}")).font(type_::LABEL).color(fg())),
+                        .child(
+                            text(format!("◈ {}", clipped(task, 42)))
+                                .font(type_::LABEL)
+                                .color(fg())
+                                .wrap(),
+                        ),
                 );
             }
             if d.current_task.is_some() || d.current_tool.is_some() {
@@ -174,7 +191,7 @@ fn plates(o: &OfficeState, desks: &[Desk]) -> Vec<El> {
     out
 }
 
-/// Etiquetas ancladas a puntos del mundo: el paquete en vuelo, el rayo de Jev, el oráculo y las delegaciones.
+/// Etiquetas ancladas a puntos del mundo: el paquete en vuelo y las delegaciones.
 fn world_labels(o: &OfficeState, desks: &[Desk], coordinator: Option<&Coordinator>) -> Vec<El> {
     let (vw, vh) = o.viewport;
     let cid = coordinator.map(|c| c.id.as_str());
@@ -195,9 +212,10 @@ fn world_labels(o: &OfficeState, desks: &[Desk], coordinator: Option<&Coordinato
             col().px(8.0).py(3.0).radius(10.0).fill(bg).items_center(),
             |c, (t, strong)| {
                 c.child(
-                    text(t)
+                    text(clipped(&t, 48))
                         .font(type_::LABEL)
-                        .color(if strong { fg() } else { dim() }),
+                        .color(if strong { fg() } else { dim() })
+                        .wrap(),
                 )
             },
         )
@@ -205,7 +223,7 @@ fn world_labels(o: &OfficeState, desks: &[Desk], coordinator: Option<&Coordinato
     let mut out = Vec::new();
 
     // Paquetes de trabajo: «quién hace qué a quién» y la fase, sobre el paquete.
-    for f in &o.transfers.flights {
+    for f in o.transfers.flights.iter().rev().take(1) {
         let e = &f.event;
         let (Some(from), Some(to)) = (
             point_of(o, &e.actor_id, cid),
@@ -233,87 +251,6 @@ fn world_labels(o: &OfficeState, desks: &[Desk], coordinator: Option<&Coordinato
         );
     }
 
-    // Oráculo de Jev y el texto de cada uno de sus rayos.
-    if let Some(st) = o.graph.jev_status.as_ref().filter(|j| j.state != "off") {
-        if let Some((x, y)) = at([
-            ORACLE_POSITION[0],
-            ORACLE_POSITION[1] + 1.55,
-            ORACLE_POSITION[2],
-        ]) {
-            let tag = if st.backend.as_deref() == Some("kev") {
-                "KEV"
-            } else {
-                "JEV"
-            };
-            out.push(anchored(x, y - 12.0, vw).key("office/jev-tag").child(chip(
-                color_from(hud::VIOLET, 0.3),
-                vec![(tag.to_string(), true)],
-            )));
-        }
-        for b in &o.jev_fx.beams {
-            let agent = b.decision.agent_id.as_str();
-            let end = if Some(agent) == cid {
-                COORDINATOR_POINT
-            } else {
-                o.bee_pos(agent).unwrap_or(COORDINATOR_POINT)
-            };
-            let Some((x, y)) = at([end[0], end[1] + 1.35, end[2]]) else {
-                continue;
-            };
-            let mut lines = vec![(
-                effects::jev_beam_label(st.backend.as_deref(), &b.decision.kind),
-                true,
-            )];
-            if let Some(c) = hud::jev_saving_chip(b.decision.saved_tokens) {
-                lines.push((c, false));
-            }
-            lines.push((
-                format!("{} ms", b.decision.latency_ms.round() as i64),
-                false,
-            ));
-            out.push(
-                anchored(x, y - 30.0, vw)
-                    .key(format!("office/jev-beam-label/{}", b.decision.event_id))
-                    .child(chip(color_from(hud::VIOLET, 0.3), lines)),
-            );
-        }
-    }
-
-    // Delegaciones y revisiones en curso: un rótulo a mitad del rayo.
-    for i in o.graph.interactions() {
-        let (Some(from), Some(to)) = (
-            point_of(o, &i.source_id, cid),
-            point_of(o, &i.target_id, cid),
-        ) else {
-            continue;
-        };
-        let len =
-            ((to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2) + (to[2] - from[2]).powi(2))
-                .sqrt();
-        if len <= 0.5 {
-            continue;
-        }
-        let mid = [
-            (from[0] + to[0]) / 2.0,
-            (from[1] + to[1]) / 2.0 + 0.55,
-            (from[2] + to[2]) / 2.0,
-        ];
-        let Some((x, y)) = at(mid) else { continue };
-        let head = if i.kind == InteractionKind::Reviews {
-            "REVISIÓN EN CURSO"
-        } else {
-            "TRABAJO DELEGADO"
-        };
-        let mut lines = vec![(head.to_string(), true)];
-        if let Some(t) = i.task_name.clone().filter(|t| !t.is_empty()) {
-            lines.push((t, false));
-        }
-        out.push(
-            anchored(x, y - 14.0, vw)
-                .key(format!("office/beam-label/{}", i.id))
-                .child(chip(ok(0.14, 0.03, 0.8), lines)),
-        );
-    }
     out
 }
 
@@ -358,51 +295,53 @@ fn top_bar(s: &State, desks: &[Desk]) -> El {
                     .color(fg()),
             ),
     );
-    if let Some(j) = o.graph.jev_status.as_ref().filter(|j| j.state != "off") {
-        let saved = j.totals.as_ref().map_or(0.0, |t| t.saved_tokens);
-        let label = format!(
-            "{}{}",
-            j.backend.as_deref().unwrap_or("jev").to_uppercase(),
-            if saved > 0.0 {
-                format!(" −{}", hud::format_token_count(saved))
-            } else {
-                String::new()
-            }
-        );
-        right = right.child(
-            row()
-                .px(8.0)
-                .py(4.0)
-                .radius(8.0)
-                .fill(color_from(hud::VIOLET, 0.25))
-                .child(text(label).font(type_::LABEL).color(fg())),
+    if !is_compact(o) {
+        right = right
+            .child(toggle(
+                if o.high_quality { "Alta" } else { "Eco" },
+                "office/quality",
+                o.high_quality,
+                |s| s.office.high_quality = !s.office.high_quality,
+            ))
+            .child(toggle(
+                if o.sound_on { "Audio" } else { crate::i18n::t("office.mute") },
+                "office/sound",
+                o.sound_on,
+                |s| {
+                    s.office.sound_on = !s.office.sound_on;
+                    s.office.pending_sounds.clear();
+                },
+            ));
+    }
+    right = right.child(toggle(
+        if o.calm { crate::i18n::t("office.focus") } else { crate::i18n::t("office.fixed") },
+        "office/motion",
+        o.calm,
+        |s| s.office.calm = !s.office.calm,
+    ));
+    let mut heading = col().child(
+        text(if is_compact(o) {
+            "Oficina 3D"
+        } else {
+            crate::i18n::t("office.title")
+        })
+        .font(type_::BODY)
+        .color(fg()),
+    );
+    if !is_compact(o) {
+        heading = heading.child(
+            text(format!(
+                "{} especialistas · {} trabajando",
+                desks.len(),
+                working
+            ))
+            .font(type_::LABEL)
+            .color(dim()),
         );
     }
-    right = right
-        .child(toggle(
-            if o.high_quality { "Alta" } else { "Eco" },
-            "office/quality",
-            o.high_quality,
-            |s| s.office.high_quality = !s.office.high_quality,
-        ))
-        .child(toggle(
-            if o.sound_on { "Audio" } else { "Silencio" },
-            "office/sound",
-            o.sound_on,
-            |s| {
-                s.office.sound_on = !s.office.sound_on;
-                s.office.pending_sounds.clear();
-            },
-        ))
-        .child(toggle(
-            if o.calm { "Enfoque" } else { "Fijo" },
-            "office/motion",
-            o.calm,
-            |s| s.office.calm = !s.office.calm,
-        ));
     row()
         .absolute(12.0, 12.0)
-        .w(o.viewport.0.max(240.0) - 24.0)
+        .w((o.viewport.0 - 24.0).max(0.0))
         .flex_wrap()
         .gap(8.0)
         .justify_between()
@@ -417,19 +356,7 @@ fn top_bar(s: &State, desks: &[Desk]) -> El {
                 .gap(10.0)
                 .center_y()
                 .child(text("⬡").font(type_::TITLE).color(amber))
-                .child(
-                    col()
-                        .child(text("HoloHive · Oficina 3D").font(type_::BODY).color(fg()))
-                        .child(
-                            text(format!(
-                                "{} especialistas · {} trabajando",
-                                desks.len(),
-                                working
-                            ))
-                            .font(type_::LABEL)
-                            .color(dim()),
-                        ),
-                ),
+                .child(heading),
         )
         .child(right)
 }
@@ -462,7 +389,7 @@ fn now_happening(o: &OfficeState, desks: &[Desk], coordinator: Option<&Coordinat
         .w(w)
         .gap(2.0)
         .border(1.0, accent.alpha(0.5))
-        .child(text("AHORA OCURRE").font(type_::LABEL).color(dim()))
+        .child(text(crate::i18n::t("office.now_caps")).font(type_::LABEL).color(dim()))
         .child(text(phase_label(&e.phase)).font(type_::BODY).color(accent))
         .child(
             text(format!("{} → {}", name(&e.actor_id), target))
@@ -483,7 +410,11 @@ fn now_happening(o: &OfficeState, desks: &[Desk], coordinator: Option<&Coordinat
 
 fn roster(s: &State, desks: &[Desk], coordinator: Option<&Coordinator>) -> El {
     let o = &s.office;
-    let w = (o.viewport.0 * 0.28).clamp(210.0, 330.0);
+    let w = if is_compact(o) {
+        (o.viewport.0 - 24.0).max(0.0)
+    } else {
+        (o.viewport.0 * 0.28).clamp(210.0, 330.0)
+    };
     let x = (o.viewport.0 - w - 12.0).max(12.0);
     let collapsed = if is_narrow(o) {
         !o.roster_open_narrow
@@ -496,11 +427,11 @@ fn roster(s: &State, desks: &[Desk], coordinator: Option<&Coordinator>) -> El {
         .child(
             col()
                 .child(
-                    text("CENTRO DE OPERACIONES")
+                    text(crate::i18n::t("office.ops_center_caps"))
                         .font(type_::LABEL)
                         .color(dim()),
                 )
-                .child(text("Quién hace qué").font(type_::BODY).color(fg())),
+                .child(text(crate::i18n::t("office.who_does_what")).font(type_::BODY).color(fg())),
         )
         .child(
             text(if collapsed { "▸" } else { "▾" })
@@ -509,14 +440,17 @@ fn roster(s: &State, desks: &[Desk], coordinator: Option<&Coordinator>) -> El {
                 .color(fg())
                 .tap(|s: &mut State| {
                     if is_narrow(&s.office) {
-                        s.office.roster_open_narrow = !s.office.roster_open_narrow
+                        s.office.roster_open_narrow = !s.office.roster_open_narrow;
+                        if s.office.roster_open_narrow {
+                            s.office.selected = None;
+                        }
                     } else {
                         s.office.roster_collapsed = !s.office.roster_collapsed
                     }
                 }),
         );
     if collapsed {
-        return glass().absolute(x, 76.0).w(w).child(head);
+        return glass().absolute(x, panel_top(o)).w(w).child(head);
     }
     let mut body = col().gap(6.0).w_full();
     if let Some(c) = coordinator {
@@ -543,13 +477,13 @@ fn roster(s: &State, desks: &[Desk], coordinator: Option<&Coordinator>) -> El {
                     col()
                         .grow(1.0)
                         .child(
-                            text("ABEJA REINA · COORDINADOR")
+                            text(crate::i18n::t("office.queen_caps"))
                                 .font(type_::LABEL)
                                 .color(dim()),
                         )
                         .child(text(c.name.clone()).font(type_::BODY).color(fg()))
                         .child(
-                            text("Asigna · supervisa · recibe")
+                            text(crate::i18n::t("office.queen_role"))
                                 .font(type_::LABEL)
                                 .color(dim()),
                         ),
@@ -558,6 +492,9 @@ fn roster(s: &State, desks: &[Desk], coordinator: Option<&Coordinator>) -> El {
                     let mut sel = s.office.selected.take();
                     hud::apply_pick(&mut sel, Some(&id), &hud::Pick::Queen);
                     s.office.selected = sel;
+                    if is_compact(&s.office) {
+                        s.office.roster_open_narrow = false;
+                    }
                 }),
         );
     }
@@ -569,14 +506,14 @@ fn roster(s: &State, desks: &[Desk], coordinator: Option<&Coordinator>) -> El {
     );
     if flows.is_empty() {
         body = body.child(
-            text("El equipo está disponible. Las delegaciones aparecerán aquí.")
+            text(crate::i18n::t("office.team_available"))
                 .font(type_::LABEL)
                 .color(dim())
                 .wrap(),
         );
     }
     for f in &flows {
-        let last_label = if f.failed { "Atención" } else { STAGES[3] };
+        let last_label = if f.failed { crate::i18n::t("office.attention") } else { STAGES[3] };
         let bar = row().gap(3.0).children((0..4).map(|i| {
             let on = i as u8 <= f.stage;
             let c = if f.failed && i == 3 {
@@ -666,14 +603,21 @@ fn roster(s: &State, desks: &[Desk], coordinator: Option<&Coordinator>) -> El {
                     let mut sel = s.office.selected.take();
                     hud::apply_pick(&mut sel, None, &hud::Pick::Bee(id.clone()));
                     s.office.selected = sel;
+                    if is_compact(&s.office) {
+                        s.office.roster_open_narrow = false;
+                    }
                 }),
         );
     }
-    let max_h = (o.viewport.1 - 76.0 - 12.0).max(120.0);
+    let max_h = (o.viewport.1 - panel_top(o) - 64.0).max(100.0);
     glass()
-        .absolute(x, 76.0)
+        .absolute(x, panel_top(o))
         .w(w)
-        .h(max_h.min(520.0))
+        .h(if is_compact(o) {
+            max_h.min(o.viewport.1 * 0.42)
+        } else {
+            max_h.min(520.0)
+        })
         .gap(8.0)
         .child(head)
         .child(
@@ -703,22 +647,25 @@ fn inspector(o: &OfficeState, desks: &[Desk], coordinator: Option<&Coordinator>)
             .or_else(|| coordinator.filter(|c| c.id == id).map(|c| c.name.clone()))
             .unwrap_or_else(|| id.to_string())
     };
-    let jev = o.graph.jev_by_agent.get(id).map(|t| {
-        format!(
-            "{} dec. · {}",
-            t.decisions as i64,
-            hud::jev_saving_chip(t.saved_tokens).unwrap_or_else(|| "±0 tok".into())
-        )
-    });
     let close = text("✕")
         .key("office/inspector-close")
         .font(type_::BODY)
         .color(dim())
         .tap(|s: &mut State| s.office.selected = None);
-    let w = 250.0;
+    let compact = is_compact(o);
+    let w = if compact {
+        (o.viewport.0 - 24.0).max(0.0)
+    } else {
+        250.0_f32.min((o.viewport.0 - 24.0).max(0.0))
+    };
+    let y = if compact {
+        (o.viewport.1 - 260.0).max(panel_top(o))
+    } else {
+        panel_top(o)
+    };
     if let Some(d) = desks.iter().find(|d| d.id == id) {
         let mut c = glass()
-            .absolute(12.0, 76.0)
+            .absolute(12.0, y)
             .w(w)
             .gap(4.0)
             .border(1.0, color_from(d.color, 0.6))
@@ -732,27 +679,27 @@ fn inspector(o: &OfficeState, desks: &[Desk], coordinator: Option<&Coordinator>)
                     )
                     .child(close),
             )
-            .child(row_of("Rol", "Especialista".into()))
-            .child(row_of("Estado", d.state.label().into()))
+            .child(row_of(crate::i18n::t("common.status"), d.state.label().into()))
             .child(row_of(
-                "Tarea",
-                d.current_task.clone().unwrap_or_else(|| "—".into()),
-            ))
-            .child(row_of(
-                "Delegado por",
-                d.delegated_by.as_deref().map_or("—".into(), name_of),
-            ))
-            .child(row_of(
-                "Herramienta",
-                d.current_tool
-                    .as_deref()
-                    .map_or("—".into(), hud::humanize_tool),
-            ))
-            .child(row_of("Workers", d.worker_count.to_string()));
-        if let Some(j) = jev {
-            c = c.child(row_of("Jev", j));
+                crate::i18n::t("office.task"),
+                clipped(d.current_task.as_deref().unwrap_or("—"), 90),
+            ));
+        if !compact {
+            c = c
+                .child(row_of(crate::i18n::t("office.role"), crate::i18n::t("office.specialist").into()))
+                .child(row_of(
+                    crate::i18n::t("office.delegated_by"),
+                    d.delegated_by.as_deref().map_or("—".into(), name_of),
+                ))
+                .child(row_of(
+                    crate::i18n::t("office.tool"),
+                    d.current_tool
+                        .as_deref()
+                        .map_or("—".into(), hud::humanize_tool),
+                ))
+                .child(row_of("Workers", d.worker_count.to_string()));
         }
-        if !d.description.is_empty() {
+        if !compact && !d.description.is_empty() {
             c = c.child(
                 text(d.description.clone())
                     .font(type_::LABEL)
@@ -764,7 +711,7 @@ fn inspector(o: &OfficeState, desks: &[Desk], coordinator: Option<&Coordinator>)
     }
     let c = coordinator.filter(|c| c.id == id)?;
     let mut card = glass()
-        .absolute(12.0, 76.0)
+        .absolute(12.0, y)
         .w(w)
         .gap(4.0)
         .border(1.0, color_from([0.96, 0.62, 0.04], 0.6))
@@ -779,19 +726,16 @@ fn inspector(o: &OfficeState, desks: &[Desk], coordinator: Option<&Coordinator>)
                                 .color(color_from([0.96, 0.62, 0.04], 1.0)),
                         )
                         .child(
-                            text("Coordinador principal")
+                            text(crate::i18n::t("office.main_coordinator"))
                                 .font(type_::LABEL)
                                 .color(dim()),
                         ),
                 )
                 .child(close),
         )
-        .child(row_of("Función", "Asigna y supervisa".into()))
-        .child(row_of("Estado", c.state.label().into()));
-    if let Some(j) = jev {
-        card = card.child(row_of("Jev", j));
-    }
-    if !c.description.is_empty() {
+        .child(row_of(crate::i18n::t("office.function"), crate::i18n::t("office.assigns_supervises").into()))
+        .child(row_of(crate::i18n::t("common.status"), c.state.label().into()));
+    if !compact && !c.description.is_empty() {
         card = card.child(
             text(c.description.clone())
                 .font(type_::LABEL)
@@ -802,19 +746,65 @@ fn inspector(o: &OfficeState, desks: &[Desk], coordinator: Option<&Coordinator>)
     Some(card)
 }
 
+fn view_controls(o: &OfficeState) -> El {
+    let button = |label: &'static str, key: &'static str, action: fn(&mut State)| {
+        row()
+            .key(key)
+            .size(if label == "Recentrar" { 84.0 } else { 36.0 }, 34.0)
+            .center()
+            .radius(8.0)
+            .fill(ok(0.28, 0.025, 0.82))
+            .child(text(label).font(type_::BODY).color(fg()))
+            .tap(action)
+    };
+    let compact = is_compact(o);
+    let mut c = row()
+        .gap(5.0)
+        .center_y()
+        .child(button("−", "office/zoom-out", |s| {
+            s.office.zoom_by(-1.0)
+        }))
+        .child(button("+", "office/zoom-in", |s| {
+            s.office.zoom_by(1.0)
+        }))
+        .child(button(
+            if compact { "⌂" } else { "Recentrar" },
+            "office/reset-view",
+            |s| s.office.reset_view(),
+        ));
+    if !compact {
+        c = c.child(
+            text("Arrastra para orbitar · Ctrl + rueda: zoom")
+                .font(type_::LABEL)
+                .color(dim())
+                .wrap(),
+        );
+    }
+    let w: f32 = if compact { 160.0 } else { 390.0 };
+    let w = w.min((o.viewport.0 - 24.0).max(0.0));
+    c.absolute(((o.viewport.0 - w) / 2.0).max(12.0), (o.viewport.1 - 50.0).max(12.0))
+        .w(w)
+        .px(6.0)
+        .py(4.0)
+        .radius(10.0)
+        .fill(ok(0.16, 0.03, 0.88))
+        .border(1.0, oklcha(0.7, 0.15, 230.0, 0.22))
+}
+
 fn ticker(o: &OfficeState) -> Option<El> {
-    if o.feed.items.is_empty() {
+    let shown: Vec<_> = o.feed.shown().take(feed_rows(o.viewport.1)).collect();
+    if shown.is_empty() {
         return None;
     }
     let mut c = col()
         .absolute(
             12.0,
-            (o.viewport.1 - 12.0 - 20.0 - o.feed.shown().count() as f32 * 22.0).max(80.0),
+            (o.viewport.1 - 64.0 - 20.0 - shown.len() as f32 * 22.0).max(panel_top(o)),
         )
         .w((o.viewport.0 * 0.4).clamp(220.0, 340.0))
         .gap(3.0)
-        .child(text("ACTIVIDAD").font(type_::LABEL).color(dim()));
-    for (n, it) in o.feed.shown().enumerate() {
+        .child(text(crate::i18n::t("office.activity_caps")).font(type_::LABEL).color(dim()));
+    for (n, it) in shown.into_iter().enumerate() {
         let color = match it.kind {
             FeedKind::Warn => color_from(hud::ROSE, 1.0),
             FeedKind::Done => color_from(hud::GREEN, 1.0),
@@ -832,10 +822,11 @@ fn ticker(o: &OfficeState) -> Option<El> {
                 .fill(ok(0.14, 0.03, 0.6))
                 .child(dot(color_from(it.color, 1.0)))
                 .child(
-                    text(it.text.clone())
+                    text(clipped(&it.text, 72))
                         .font(type_::LABEL)
                         .color(color)
-                        .grow(1.0),
+                        .grow(1.0)
+                        .wrap(),
                 )
                 .child(text(stamp).font(type_::LABEL).color(dim())),
         );
@@ -843,105 +834,53 @@ fn ticker(o: &OfficeState) -> Option<El> {
     Some(c)
 }
 
-fn jev_panel(o: &OfficeState) -> Option<El> {
-    let st = o.graph.jev_status.as_ref().filter(|j| j.state != "off")?;
-    let t = st.totals.clone().unwrap_or_default();
-    let state_label = match st.state.as_str() {
-        "ready" => "activo",
-        "fallback" => "flujo clásico",
-        _ => "desactivado",
-    };
-    let saved_label = if t.saved_tokens < 0.0 {
-        "Tokens añadidos"
-    } else {
-        "Tokens ahorrados"
-    };
-    let metric = |k: &str, v: String| {
-        row()
-            .justify_between()
-            .child(text(k.to_string()).font(type_::LABEL).color(dim()))
-            .child(text(v).font(type_::LABEL).color(fg()))
-    };
-    let backend = st.backend.as_deref().unwrap_or("jev");
-    let mut c = glass()
-        .absolute(12.0, if o.selected.is_some() { 330.0 } else { 76.0 })
-        .w(220.0)
-        .gap(3.0)
-        .border(1.0, color_from(hud::VIOLET, 0.4))
-        .child(
-            row()
-                .justify_between()
-                .child(
-                    col()
-                        .child(text("PLANO DE DECISIÓN").font(type_::LABEL).color(dim()))
-                        .child(
-                            text(format!(
-                                "{} · {}",
-                                if backend == "kev" { "Kev" } else { "Jev" },
-                                state_label
-                            ))
-                            .font(type_::BODY)
-                            .color(color_from(hud::VIOLET, 1.0)),
-                        ),
-                )
-                .child(
-                    text(if o.jev_collapsed { "▸" } else { "▾" })
-                        .key("office/jev-toggle")
-                        .font(type_::BODY)
-                        .color(fg())
-                        .tap(|s: &mut State| s.office.jev_collapsed = !s.office.jev_collapsed),
-                ),
-        )
-        .child(metric("Decisiones", format!("{}", t.decisions as i64)))
-        .child(metric(
-            saved_label,
-            format!("~{}", hud::format_token_count(t.saved_tokens.abs())),
-        ))
-        .child(metric("Costo", hud::format_jev_cost(t.cost_usd)));
-    if !o.jev_collapsed {
-        if st.state == "fallback" {
-            c = c.child(
-                text("Jev no responde: se usa el flujo clásico.")
-                    .font(type_::LABEL)
-                    .color(dim())
-                    .wrap(),
-            );
-        }
-        if let Some(d) = o.graph.jev_decisions.last() {
-            c = c.child(
-                text(format!("Última: {}", d.summary))
-                    .font(type_::LABEL)
-                    .color(fg())
-                    .wrap(),
-            );
-        }
-    }
-    Some(c)
+/// Todos los elementos del HUD como hijos absolutos del hueco.
+/// Por debajo de este ancho de escenario el HUD se simplifica: sin «Ahora ocurre» ni actividad, y el Centro de operaciones plegado.
+pub const NARROW_STAGE: f32 = 980.0;
+pub const COMPACT_STAGE: f32 = 640.0;
+
+fn is_narrow(o: &OfficeState) -> bool {
+    o.viewport.0 < NARROW_STAGE
 }
 
-/// Todos los elementos del HUD como hijos absolutos del hueco.
-/// Por debajo de este ancho de escenario el HUD se simplifica: sin «Ahora ocurre», plano de Jev ni actividad, y el Centro de operaciones plegado.
-pub const NARROW_STAGE: f32 = 980.0;
+fn is_compact(o: &OfficeState) -> bool {
+    o.viewport.0 < COMPACT_STAGE
+}
 
-fn is_narrow(o: &crate::office::state::OfficeState) -> bool {
-    o.viewport.0 < NARROW_STAGE
+fn panel_top(o: &OfficeState) -> f32 {
+    if is_compact(o) { 112.0 } else { 76.0 }
+}
+
+fn feed_rows(height: f32) -> usize {
+    if height < 560.0 {
+        0
+    } else if height < 720.0 {
+        2
+    } else {
+        4
+    }
 }
 
 pub fn overlay(s: &State) -> Vec<El> {
     let o = &s.office;
     let (coordinator, desks) = o.desks();
     let mut out = plates(o, &desks);
-    out.extend(world_labels(o, &desks, coordinator.as_ref()));
-    out.push(top_bar(s, &desks));
     let narrow = is_narrow(o);
-    if !narrow {
+    let compact = is_compact(o);
+    if !compact {
+        out.extend(world_labels(o, &desks, coordinator.as_ref()));
+    }
+    out.push(top_bar(s, &desks));
+    if !narrow && o.viewport.1 >= 560.0 {
         out.extend(now_happening(o, &desks, coordinator.as_ref()));
     }
-    out.push(roster(s, &desks, coordinator.as_ref()));
+    if !compact || o.selected.is_none() {
+        out.push(roster(s, &desks, coordinator.as_ref()));
+    }
     out.extend(inspector(o, &desks, coordinator.as_ref()));
     if !narrow {
-        out.extend(jev_panel(o));
         out.extend(ticker(o));
     }
+    out.push(view_controls(o));
     out
 }

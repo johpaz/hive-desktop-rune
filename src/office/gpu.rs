@@ -27,7 +27,7 @@ pub const BLOOM_THRESHOLD: f32 = 0.38;
 pub const BLOOM_SMOOTHING: f32 = 0.22;
 pub const BLOOM_RADIUS: f32 = 0.85;
 pub const VIGNETTE_OFFSET: f32 = 0.34;
-pub const VIGNETTE_DARKNESS: f32 = 0.38;
+pub const VIGNETTE_DARKNESS: f32 = 0.22;
 
 /// El fondo de la escena según el tema: un azul noche algo más claro que el negro de antes, o un azul día de tono medio
 /// (los brillos de la oficina se suman a lo que hay detrás, así que un fondo casi blanco los borraría).
@@ -35,12 +35,12 @@ pub fn backdrop() -> u32 {
     if crate::ui::theme::is_light() {
         0xaebbd0
     } else {
-        0x263a62
+        0x314a73
     }
 }
 
 pub fn bloom_intensity(high: bool) -> f32 {
-    if high { 0.52 } else { 0.32 }
+    if high { 0.38 } else { 0.24 }
 }
 
 #[repr(C)]
@@ -789,13 +789,9 @@ impl OfficeGpu {
             dir_color: [dir[0] * 0.35, dir[1] * 0.35, dir[2] * 0.35, 0.0],
             pl_pos: [lp[0], lp[1], lp[2], 18.0],
             pl_color: [amber[0] * li, amber[1] * li, amber[2] * li, 1.8],
-            // Luz del oráculo (como la `pointLight` de la web: distancia 12, decaimiento 1,8); apagada si no hay Jev.
-            ol_pos: frame
-                .oracle_light
-                .map_or([0.0; 4], |(p, _, _)| [p[0], p[1], p[2], 12.0]),
-            ol_color: frame
-                .oracle_light
-                .map_or([0.0; 4], |(_, c, i)| [c[0] * i, c[1] * i, c[2] * i, 1.8]),
+            // La segunda luz puntual del shader queda apagada.
+            ol_pos: [0.0; 4],
+            ol_color: [0.0; 4],
             view: [size.0 as f32, size.1 as f32, dpr, 0.0],
         }
     }
@@ -1223,42 +1219,6 @@ mod tests {
     }
 
     #[test]
-    fn the_oracle_light_brightens_the_scene_around_it() {
-        let Some((device, queue)) = headless() else {
-            return;
-        };
-        let mut gpu = OfficeGpu::new(&device, None);
-        let size = (800, 500);
-        let mut o = busy_office();
-        o.graph.apply(
-            "canvas:jev_status",
-            &serde_json::json!({"state": "ready", "backend": "jev"}),
-            None,
-            0.0,
-        );
-        o.step(0.016);
-        // Mismo fotograma con y sin la luz: la geometría del oráculo es idéntica, solo cambia la iluminación.
-        let mut frame = crate::office::scene::build(&o);
-        let draw = |gpu: &mut OfficeGpu, frame: &crate::office::scene::SceneFrame| {
-            let mut enc = device.create_command_encoder(&Default::default());
-            gpu.render(
-                &device, &queue, &mut enc, frame, &o.camera, o.t, size, 1.0, true,
-            );
-            queue.submit([enc.finish()]);
-            gpu.read_out(&device, &queue).expect("lectura").2
-        };
-        let lit = draw(&mut gpu, &frame);
-        frame.oracle_light = None;
-        let dark = draw(&mut gpu, &frame);
-        let (l, d) = (luminance_sum(&lit), luminance_sum(&dark));
-        assert!(
-            l > d,
-            "con la luz del oráculo la escena es más clara: {l} frente a {d}"
-        );
-        assert!(lit != dark);
-    }
-
-    #[test]
     fn rendering_the_same_state_twice_gives_the_same_image() {
         let Some((device, queue)) = headless() else {
             return;
@@ -1348,7 +1308,7 @@ mod tests {
     }
 
     #[test]
-    fn the_oracle_the_wireframes_and_a_flying_packet_show_up_on_the_real_gpu() {
+    fn the_wireframes_and_a_flying_packet_show_up_on_the_real_gpu() {
         let Some((device, queue)) = headless() else {
             return;
         };
@@ -1356,27 +1316,6 @@ mod tests {
         let size = (800, 500);
         let mut o = busy_office();
         let base = render(&device, &queue, &mut gpu, &o, size, true).2;
-
-        // Oráculo de Jev: violeta (#a78bfa) por encima de la reina.
-        o.graph.apply(
-            "canvas:jev_status",
-            &serde_json::json!({"state": "ready", "backend": "jev"}),
-            None,
-            0.0,
-        );
-        o.step(0.016);
-        let with_oracle = render(&device, &queue, &mut gpu, &o, size, true).2;
-        let violet = |px: &[u8]| {
-            px.chunks(4)
-                .filter(|p| p[2] > 150 && p[0] > 90 && p[1] < p[2] - 40 && p[0] < p[2])
-                .count()
-        };
-        assert!(
-            violet(&with_oracle) > violet(&base) + 30,
-            "aparecen píxeles violeta: {} frente a {}",
-            violet(&with_oracle),
-            violet(&base)
-        );
 
         // Holograma de herramienta (alambre): cambia la imagen respecto a una abeja sin él.
         let mut tool = busy_office();

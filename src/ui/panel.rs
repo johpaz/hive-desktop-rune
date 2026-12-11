@@ -26,8 +26,8 @@ pub fn surface_title(theme: &Value, id: &str) -> (String, bool) {
 /// `1 superficie A2UI activa` / `2 superficies A2UI activas` / el texto de panel vacío.
 pub fn footer_label(n: usize) -> String {
     match n {
-        0 => "Panel interactivo · sin superficies".into(),
-        1 => "1 superficie A2UI activa".into(),
+        0 => crate::i18n::t("panel.no_surfaces_title").into(),
+        1 => crate::i18n::t("panel.one_surface").into(),
         n => format!("{n} superficies A2UI activas"),
     }
 }
@@ -98,7 +98,7 @@ pub fn view(s: &State) -> El {
                     col()
                         .gap(3.0)
                         .child(
-                            text("Panel interactivo")
+                            text(crate::i18n::t("nav.panel"))
                                 .font(TextStyle::new(17.0, 700.0))
                                 .color(th::foreground()),
                         )
@@ -161,12 +161,12 @@ pub fn view(s: &State) -> El {
             .gap(8.0)
             .child(rune::icon(&icons::LAYERS, 30.0).color(th::muted_foreground()))
             .child(
-                text("Aún no hay superficies")
+                text(crate::i18n::t("panel.none"))
                     .font(TextStyle::new(14.0, 600.0))
                     .color(th::foreground()),
             )
             .child(
-                text("Cuando un agente cree un formulario o un panel, aparecerá aquí.")
+                text(crate::i18n::t("panel.none_hint"))
                     .font(type_::BODY.lh(20.0))
                     .color(th::muted_foreground()),
             )

@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use super::camera::{Camera, Mat4, Vec3, project};
 use super::graph::{
-    Graph, InteractionKind, JevDecision, Tone, WorkEvent, is_alert_phase, phase_label, phase_tone,
+    Graph, InteractionKind, Tone, WorkEvent, is_alert_phase, phase_label, phase_tone,
 };
 use super::model::{Coordinator, Desk, DeskState};
 use super::state::OfficeState;
@@ -25,29 +25,6 @@ pub fn format_token_count(n: f64) -> String {
         format!("{sign}{}", a.round() as i64)
     } else {
         format!("{sign}{}k", format!("{:.1}", a / 1000.0).replace('.', ","))
-    }
-}
-
-/// "−6,1k tok" si ahorra, "+6,1k tok" si añade; nada si el cambio es menor de 50 tokens.
-pub fn jev_saving_chip(saved: f64) -> Option<String> {
-    if saved.abs() < 50.0 {
-        return None;
-    }
-    Some(format!(
-        "{}{} tok",
-        if saved > 0.0 { "−" } else { "+" },
-        format_token_count(saved.abs())
-    ))
-}
-
-/// "$0", cuatro decimales por debajo de un centavo, tres por encima.
-pub fn format_jev_cost(c: f64) -> String {
-    if c == 0.0 {
-        "$0".into()
-    } else if c < 0.01 {
-        format!("${c:.4}")
-    } else {
-        format!("${c:.3}")
     }
 }
 
@@ -224,7 +201,6 @@ pub struct FeedItem {
 pub const AMBER: [f32; 3] = [0.9608, 0.6196, 0.0431];
 pub const ROSE: [f32; 3] = [0.9843, 0.4431, 0.5216];
 pub const GREEN: [f32; 3] = [0.5255, 0.9373, 0.6745];
-pub const VIOLET: [f32; 3] = [0.6549, 0.5451, 0.9804];
 pub const RED: [f32; 3] = [0.9725, 0.4431, 0.4431];
 
 /// Actividad reciente, la más nueva primero.
@@ -232,7 +208,6 @@ pub const RED: [f32; 3] = [0.9725, 0.4431, 0.4431];
 pub struct Feed {
     pub items: VecDeque<FeedItem>,
     seen_events: HashSet<String>,
-    seen_jev: HashSet<String>,
     prev: HashMap<String, (DeskState, bool)>,
     primed: bool,
 }
@@ -285,8 +260,6 @@ impl Feed {
             }
             self.seen_events
                 .extend(graph.work_events.iter().map(|e| e.event_id.clone()));
-            self.seen_jev
-                .extend(graph.jev_decisions.iter().map(|d| d.event_id.clone()));
             self.prev = desks
                 .iter()
                 .map(|d| (d.id.clone(), (d.state, d.current_task.is_some())))
@@ -328,13 +301,6 @@ impl Feed {
                 kind,
                 now,
             );
-        }
-
-        for d in &graph.jev_decisions {
-            if !self.seen_jev.insert(d.event_id.clone()) || d.kind != "context" {
-                continue;
-            }
-            self.push(jev_line(d, &name), VIOLET, FeedKind::Info, now);
         }
 
         for d in desks {
@@ -382,17 +348,6 @@ fn with_task(head: String, task: &str) -> String {
     } else {
         format!("{head}: «{task}»")
     }
-}
-
-fn jev_line(d: &JevDecision, name: &dyn Fn(&str) -> String) -> String {
-    let mut s = format!("Jev → {}: {}", name(&d.agent_id), d.summary);
-    if let Some(chip) = jev_saving_chip(d.saved_tokens) {
-        s.push_str(&format!(" ({chip})"));
-    }
-    if let Some(r) = &d.recommended_agent_id {
-        s.push_str(&format!(" · sugiere {}", name(r)));
-    }
-    s
 }
 
 // ───────────────────────────── delegaciones ─────────────────────────────

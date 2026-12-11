@@ -100,9 +100,7 @@ fn apply_events(d: &mut Data, events: Vec<MEvent>) -> bool {
             MEvent::Segment { seq, text, .. } if !text.is_empty() => d.segments.push((seq, text)),
             MEvent::Segment { .. } => {}
             MEvent::Stopped { segments } => {
-                d.notice = Some(format!(
-                    "Reunión terminada: {segments} fragmentos transcritos"
-                ))
+                d.notice = Some(crate::i18n::tf("meeting.finished", &[("count", &segments.to_string())]))
             }
             MEvent::Error(e) => d.error = Some(e),
             MEvent::Closed => closed = true,
@@ -143,7 +141,7 @@ pub fn start(s: &mut State) {
     let (Some(conn), Some(crate::gateway::Status::Ready { port, .. })) =
         (s.settings.conn.clone(), s.shown.status.clone())
     else {
-        s.meeting.data.lock().unwrap().error = Some("El gateway aún no está listo".into());
+        s.meeting.data.lock().unwrap().error = Some(crate::i18n::t("meeting.gateway_not_ready").into());
         return;
     };
     let include_system = s.meeting.include_system;
@@ -165,7 +163,7 @@ pub fn start(s: &mut State) {
             &conn,
             port,
             if title.is_empty() {
-                "Reunión sin título"
+                crate::i18n::t("meeting.untitled")
             } else {
                 &title
             },
@@ -201,16 +199,13 @@ fn open_session(
     let system = if include_system {
         let src = pick_system_source().ok_or_else(|| {
             fail(
-                "No encontré audio del equipo para capturar (solo Linux con PipeWire por ahora)"
+                crate::i18n::t("meeting.no_system_audio")
                     .into(),
             )
         })?;
         Some(
             Capture::start(Some(&src), None, m.system_sink()).map_err(|e| {
-                fail(format!(
-                    "No se pudo capturar el audio del equipo: {}",
-                    e.message
-                ))
+                fail(crate::i18n::tf("meeting.system_audio_failed", &[("error", &e.message.to_string())]))
             })?,
         )
     } else {
@@ -260,7 +255,7 @@ fn make_report(s: &mut State, id: String) {
         let mut d = data.lock().unwrap();
         d.generating = None;
         match r {
-            Ok(path) => d.notice = Some(format!("Informe listo: {path}")),
+            Ok(path) => d.notice = Some(crate::i18n::tf("meeting.report_ready", &[("path", &path.to_string())])),
             Err(e) => d.error = Some(e.to_string()),
         }
         if let Ok(l) = list {
@@ -299,12 +294,12 @@ pub fn view(s: &State) -> El {
             col()
                 .gap(2.0)
                 .child(
-                    text("Transcripción de Reuniones")
+                    text(crate::i18n::t("meeting.title"))
                         .font(TextStyle::new(14.0, 700.0))
                         .color(th::foreground()),
                 )
                 .child(
-                    text("Captura · Transcribe · Informa en tiempo real")
+                    text(crate::i18n::t("meeting.sub"))
                         .font(TextStyle::new(11.0, 400.0))
                         .color(th::text_muted()),
                 ),
@@ -322,7 +317,7 @@ pub fn view(s: &State) -> El {
             .fill(red)
             .child(rune::icon(&icons::MIC_OFF, 15.0).color(rune::Color::WHITE))
             .child(
-                text(if d.stopping { "Cerrando…" } else { "Detener" })
+                text(if d.stopping { crate::i18n::t("meeting.closing") } else { crate::i18n::t("meeting.stop") })
                     .font(TextStyle::new(13.0, 700.0))
                     .color(rune::Color::WHITE),
             )
@@ -339,7 +334,7 @@ pub fn view(s: &State) -> El {
             .shadow(0.0, 14.0, amber.alpha(0.25))
             .child(rune::icon(&icons::MIC, 15.0).color(th::on_amber()))
             .child(
-                text(if d.starting { "Abriendo…" } else { "Iniciar" })
+                text(if d.starting { crate::i18n::t("meeting.opening") } else { crate::i18n::t("meeting.start") })
                     .font(TextStyle::new(13.0, 700.0))
                     .color(th::on_amber()),
             )
@@ -366,7 +361,7 @@ pub fn view(s: &State) -> El {
                 ),
         )
         .child(
-            text("Incluir el audio del equipo (la otra parte de una videollamada)")
+            text(crate::i18n::t("meeting.include_system"))
                 .font(type_::LABEL)
                 .color(th::muted_foreground()),
         )
@@ -389,7 +384,7 @@ pub fn view(s: &State) -> El {
                 .child(col().grow(1.0).min_w(0.0).child(field(
                     &m.title,
                     "meet/title".into(),
-                    "Nombre de la reunión...",
+                    crate::i18n::t("meeting.name_hint"),
                     |s: &mut State| &mut s.meeting.title,
                 )))
                 .child(action),
@@ -397,7 +392,7 @@ pub fn view(s: &State) -> El {
         .child(system);
     if d.live {
         top = top.child(
-            text("● Grabando y transcribiendo")
+            text(crate::i18n::t("meeting.recording"))
                 .font(type_::LABEL)
                 .color(red),
         );
@@ -428,9 +423,9 @@ pub fn view(s: &State) -> El {
             )
             .child(
                 text(if d.live {
-                    "Esperando las primeras palabras…"
+                    crate::i18n::t("meeting.waiting_words")
                 } else {
-                    "Inicia una sesión para ver la transcripción en tiempo real"
+                    crate::i18n::t("meeting.start_session")
                 })
                 .font(type_::BODY.lh(20.0))
                 .color(th::muted_foreground())
@@ -471,7 +466,7 @@ pub fn view(s: &State) -> El {
             .border(1.0, th::border_subtle())
             .child(rune::icon(&icons::HISTORY, 14.0).color(th::muted_foreground()))
             .child(
-                text(format!("HISTORIAL ({})", d.sessions.len()))
+                text(crate::i18n::tf("meeting.history", &[("count", &d.sessions.len().to_string())]))
                     .font(TextStyle::new(10.5, 600.0).tracking(1.2))
                     .color(th::muted_foreground()),
             ),
@@ -487,7 +482,7 @@ pub fn view(s: &State) -> El {
             .border(1.0, th::border_subtle())
             .child(
                 text(if sess.title.is_empty() {
-                    "Sin título".to_string()
+                    crate::i18n::t("video.untitled").to_string()
                 } else {
                     sess.title.clone()
                 })
@@ -512,7 +507,7 @@ pub fn view(s: &State) -> El {
                             ),
                     )
                     .child(
-                        text(format!("{} fragmentos", sess.segments))
+                        text(crate::i18n::tf("meeting.fragments", &[("count", &sess.segments.to_string())]))
                             .font(TextStyle::new(10.5, 400.0))
                             .color(th::text_muted()),
                     ),
@@ -529,11 +524,11 @@ pub fn view(s: &State) -> El {
                     .center()
                     .child(
                         text(if generating {
-                            "Generando…"
+                            crate::i18n::t("meeting.generating")
                         } else if sess.report_path.is_some() {
-                            "Regenerar informe"
+                            crate::i18n::t("meeting.regenerate")
                         } else {
-                            "Generar informe"
+                            crate::i18n::t("meeting.generate")
                         })
                         .font(TextStyle::new(11.5, 600.0))
                         .color(amber),
@@ -543,7 +538,7 @@ pub fn view(s: &State) -> El {
         }
         if let Some(p) = &sess.report_path {
             c = c.child(
-                text(format!("Informe: {p}"))
+                text(crate::i18n::tf("meeting.report_path", &[("path", &p.to_string())]))
                     .font(TextStyle::new(10.0, 400.0).mono())
                     .color(th::text_muted())
                     .wrap(),
@@ -553,7 +548,7 @@ pub fn view(s: &State) -> El {
     }
     if d.sessions.is_empty() && d.loaded {
         past = past.child(
-            text("Aún no hay reuniones")
+            text(crate::i18n::t("meeting.none"))
                 .font(type_::LABEL)
                 .color(th::muted_foreground())
                 .px(16.0)
@@ -613,9 +608,9 @@ pub fn view(s: &State) -> El {
 
 fn status_label(s: &str) -> &str {
     match s {
-        "active" => "en curso",
+        "active" => crate::i18n::t("meeting.in_progress"),
         "stopped" => "terminada",
-        "report_ready" => "con informe",
+        "report_ready" => crate::i18n::t("meeting.with_report"),
         other => other,
     }
 }

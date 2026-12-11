@@ -262,7 +262,7 @@ fn banners(s: &State) -> El {
     }
     if st.shown.unauthorized {
         b = b.child(
-            text("La sesión venció: pulsa «Cerrar sesión» y vuelve a entrar.")
+            text(crate::i18n::t("settings.session_expired"))
                 .font(type_::LABEL)
                 .color(th::red())
                 .wrap(),
@@ -270,7 +270,7 @@ fn banners(s: &State) -> El {
     }
     if !st.shown.loaded && st.shown.busy > 0 {
         b = b.child(
-            text("Cargando…")
+            text(crate::i18n::t("common.loading"))
                 .font(type_::LABEL)
                 .color(th::muted_foreground()),
         );
@@ -291,7 +291,7 @@ pub(crate) fn refresh_button(s: &State, label: &str) -> El {
         .child(rune::icon(&icons::REFRESH, 13.0).color(th::muted_foreground()))
         .child(
             text(if s.settings.shown.busy > 0 {
-                "TRABAJANDO…".to_string()
+                crate::i18n::t("common.working_caps").to_string()
             } else {
                 label.to_uppercase()
             })
@@ -364,7 +364,7 @@ fn providers(s: &State) -> El {
     let active = list.iter().filter(|p| p.enabled && p.active).count();
     let count = |c: u8| all.iter().filter(|p| provider_in_cat(p, c)).count();
     let mut tabs = row().w_full().gap(8.0).flex_wrap();
-    for (i, name) in ["Providers", "Imagen", "Voz"].iter().enumerate() {
+    for (i, name) in ["Providers", crate::i18n::t("settings.tab.image"), crate::i18n::t("settings.tab.voice")].iter().enumerate() {
         let i = i as u8;
         tabs = tabs.child(pill(
             format!("{name} ({})", count(i)),
@@ -379,13 +379,13 @@ fn providers(s: &State) -> El {
     }
     let empty = list.is_empty() && s.settings.shown.loaded;
     col().w_full().gap(20.0)
-        .child(header("Infraestructura", "Providers", "de IA", "Conecta los modelos que usan tus agentes y activa los que quieras ofrecerles.", Some(refresh_button(s, "Sincronizar"))))
+        .child(header(crate::i18n::t("settings.providers.eyebrow"), "Providers", "de IA", crate::i18n::t("settings.providers.sub"), Some(refresh_button(s, crate::i18n::t("settings.providers.sync")))))
         .child(tabs)
-        .children((cat>0).then(||text(if cat==1 {"Selecciona el modelo que analizará imágenes para visión. Los generadores de imágenes se muestran con su función."}else{"Configura transcripción y síntesis de voz. El modelo de conversación en vivo se elige en HiveLive."}).font(type_::LABEL).color(th::muted_foreground()).wrap()))
+        .children((cat>0).then(||text(if cat==1 {crate::i18n::t("settings.providers.image_sub")}else{crate::i18n::t("settings.providers.voice_sub")}).font(type_::LABEL).color(th::muted_foreground()).wrap()))
         .child(row().w_full().justify_between().center_y()
-            .child(text("PROVIDERS DE IA").font(mono(11.5, 2.2)).color(th::blue()))
-            .child(chip(&format!("{active} activos / {} total", list.len()), th::blue())))
-        .children(empty.then(|| text("No hay proveedores en esta categoría").font(type_::LABEL).color(th::muted_foreground())))
+            .child(text(crate::i18n::t("settings.providers.title_caps")).font(mono(11.5, 2.2)).color(th::blue()))
+            .child(chip(&crate::i18n::tf("settings.providers.active_total", &[("active", &active.to_string()), ("total", &list.len().to_string())]), th::blue())))
+        .children(empty.then(|| text(crate::i18n::t("settings.providers.none")).font(type_::LABEL).color(th::muted_foreground())))
         .child(g)
 }
 
@@ -404,12 +404,12 @@ fn provider_card(s: &State, p: &Provider) -> El {
     };
     let toggle_id = id.clone();
     let key_line = if p.id == "kitten" {
-        ("Síntesis local · sin clave de API".to_string(), true)
+        (crate::i18n::t("settings.providers.local_tts").to_string(), true)
     } else {
         match (&p.masked_api_key, p.has_api_key) {
             (Some(m), true) => (m.clone(), true),
-            (None, true) => ("Clave guardada".to_string(), true),
-            _ => ("Sin API key".to_string(), false),
+            (None, true) => (crate::i18n::t("settings.providers.key_saved").to_string(), true),
+            _ => (crate::i18n::t("settings.providers.no_key").to_string(), false),
         }
     };
     let models: Vec<_> = p
@@ -537,7 +537,7 @@ fn provider_card(s: &State, p: &Provider) -> El {
                 .gap(8.0)
                 .center_y()
                 .child(
-                    text("MODELOS")
+                    text(crate::i18n::t("settings.providers.models_caps"))
                         .font(mono(9.5, 1.6))
                         .color(th::muted_foreground()),
                 )
@@ -565,7 +565,7 @@ fn provider_card(s: &State, p: &Provider) -> El {
                         },
                     )
                     .child(rune::icon(&icons::SETTINGS, 13.0).color(th::muted_foreground()))
-                    .child(text("CONFIG").font(mono(10.0, 1.4)).color(th::foreground()))
+                    .child(text(crate::i18n::t("settings.providers.config_caps")).font(mono(10.0, 1.4)).color(th::foreground()))
                     .tap(move |s: &mut State| {
                         s.settings.config_open =
                             if s.settings.config_open.as_deref() == Some(cfg_id.as_str()) {
@@ -603,7 +603,7 @@ fn provider_config(s: &State, p: &Provider) -> El {
         .child(field(
             edit,
             format!("prov/{id}/key"),
-            "Nueva clave de API",
+            crate::i18n::t("settings.providers.new_key"),
             move |s: &mut State| {
                 s.settings
                     .keys
@@ -616,13 +616,13 @@ fn provider_config(s: &State, p: &Provider) -> El {
         .gap(6.0)
         .flex_wrap()
         .child(button(
-            "Guardar clave",
+            crate::i18n::t("settings.providers.save_key"),
             format!("prov/{id}/save"),
             accent.alpha(0.5),
             move |s: &mut State| s.settings.dispatch(Action::SetKey { id: set_id.clone() }),
         ))
         .child(button(
-            "Verificar",
+            crate::i18n::t("settings.providers.verify"),
             format!("prov/{id}/verify"),
             th::glass_strong(),
             move |s: &mut State| {
@@ -635,12 +635,12 @@ fn provider_config(s: &State, p: &Provider) -> El {
         actions = if confirming {
             actions
                 .child(
-                    text("¿Eliminar la clave?")
+                    text(crate::i18n::t("settings.providers.delete_key_q"))
                         .font(type_::LABEL)
                         .color(th::red()),
                 )
                 .child(button(
-                    "Sí, eliminar",
+                    crate::i18n::t("common.yes_delete"),
                     format!("prov/{id}/clear-yes"),
                     th::red().alpha(0.6),
                     move |s: &mut State| {
@@ -655,7 +655,7 @@ fn provider_config(s: &State, p: &Provider) -> El {
                 ))
         } else {
             actions.child(button(
-                "Quitar clave",
+                crate::i18n::t("settings.providers.remove_key"),
                 format!("prov/{id}/clear"),
                 th::glass_strong(),
                 move |s: &mut State| s.settings.confirm_clear = Some(ask_id.clone()),
@@ -666,7 +666,7 @@ fn provider_config(s: &State, p: &Provider) -> El {
     if p.enabled && p.active && p.id != "kitten" {
         let sync_id = p.id.clone();
         c = c.child(button(
-            "Actualizar catálogo",
+            crate::i18n::t("settings.providers.refresh_catalog"),
             format!("prov/{id}/sync-models"),
             th::glass_strong(),
             move |s: &mut State| {
@@ -683,9 +683,9 @@ fn provider_config(s: &State, p: &Provider) -> El {
         let open_id = id.clone();
         c = c.child(button(
             if open {
-                "Ocultar modelos"
+                crate::i18n::t("settings.providers.hide_models")
             } else {
-                "Ver modelos"
+                crate::i18n::t("settings.providers.show_models")
             },
             format!("prov/{id}/models"),
             th::glass_strong(),
@@ -720,19 +720,19 @@ fn kitten_config(s: &State) -> El {
         .w_full()
         .gap(10.0)
         .child(
-            text("Kitten · voz local")
+            text(crate::i18n::t("settings.kitten.title"))
                 .font(type_::LABEL)
                 .color(th::foreground()),
         )
         .child(voice_action(
-            "Consultar estado",
+            crate::i18n::t("settings.kitten.check"),
             "refresh",
             "status",
             json!({}),
         ));
     let Some(status) = &s.settings.shown.local_voice else {
         return c.child(
-            text("Consulta el estado para instalar o iniciar la voz local. Se instala sola la primera vez (~170 MB) y después funciona sin conexión.")
+            text(crate::i18n::t("settings.kitten.hint"))
                 .font(type_::LABEL)
                 .color(th::muted_foreground())
                 .wrap(),
@@ -743,15 +743,12 @@ fn kitten_config(s: &State) -> El {
     let running = status["running"] == true;
     let working = matches!(phase, "installing" | "starting");
     let line = match phase {
-        "ready" => "Listo".to_owned(),
-        "installing" => "Instalando Kitten… puede tardar varios minutos".to_owned(),
-        "starting" => "Cargando el modelo…".to_owned(),
-        "error" => format!(
-            "Requiere atención: {}",
-            status["error"].as_str().unwrap_or("error desconocido")
-        ),
-        _ if installed => "Instalada · detenida".to_owned(),
-        _ => "Pendiente de instalar (se descarga al iniciar)".to_owned(),
+        "ready" => crate::i18n::t("settings.kitten.ready").to_owned(),
+        "installing" => crate::i18n::t("settings.kitten.installing").to_owned(),
+        "starting" => crate::i18n::t("settings.kitten.loading_model").to_owned(),
+        "error" => crate::i18n::tf("settings.kitten.needs_attention", &[("error", status["error"].as_str().unwrap_or(crate::i18n::t("settings.kitten.unknown_error")))]),
+        _ if installed => crate::i18n::t("settings.kitten.stopped").to_owned(),
+        _ => crate::i18n::t("settings.kitten.pending").to_owned(),
     };
     c = c.child(
         text(line)
@@ -764,13 +761,13 @@ fn kitten_config(s: &State) -> El {
             .wrap(),
     );
     if running {
-        c = c.child(voice_action("Detener Kitten", "service", "stop", json!({})));
+        c = c.child(voice_action(crate::i18n::t("settings.kitten.stop"), "service", "stop", json!({})));
     } else if !working {
         c = c.child(voice_action(
             if installed {
-                "Iniciar Kitten"
+                crate::i18n::t("settings.kitten.start")
             } else {
-                "Instalar e iniciar Kitten"
+                crate::i18n::t("settings.kitten.install_start")
             },
             "service",
             "start",
@@ -790,9 +787,9 @@ fn kitten_config(s: &State) -> El {
             let pick = id.clone();
             c = c.child(button(
                 &if picked {
-                    format!("{name} · seleccionada")
+                    crate::i18n::tf("settings.kitten.voice_selected", &[("name", &name)])
                 } else {
-                    format!("Usar la voz {name}")
+                    crate::i18n::tf("settings.kitten.use_voice", &[("name", &name)])
                 },
                 format!("kitten/voice/{id}"),
                 if picked {
@@ -807,10 +804,10 @@ fn kitten_config(s: &State) -> El {
             .child(field(
                 &s.settings.voice_text,
                 "kitten/text".into(),
-                "Texto de prueba",
+                crate::i18n::t("settings.kitten.test_text"),
                 |s: &mut State| &mut s.settings.voice_text,
             ))
-            .child(voice_action("Probar voz", "speak", "speak", json!({})));
+            .child(voice_action(crate::i18n::t("settings.kitten.test_voice"), "speak", "speak", json!({})));
     }
     c
 }
@@ -819,7 +816,7 @@ fn provider_models(s: &State, p: &Provider) -> El {
     let mut c = col().w_full().gap(10.0);
     if !p.enabled || !p.active {
         return c.child(
-            text("Activa el proveedor para configurar sus modelos")
+            text(crate::i18n::t("settings.providers.enable_to_configure"))
                 .font(type_::LABEL)
                 .color(th::muted_foreground()),
         );
@@ -876,13 +873,13 @@ fn provider_models(s: &State, p: &Provider) -> El {
             let chosen = m.default_for.iter().any(|p| p == purpose);
             let id = m.id.clone();
             let name = match purpose {
-                "vision" => "Usar para visión",
-                "image" => "Usar para crear imágenes",
-                "stt" => "Usar para transcribir",
-                _ => "Usar para voz",
+                "vision" => crate::i18n::t("settings.providers.use_vision"),
+                "image" => crate::i18n::t("settings.providers.use_image"),
+                "stt" => crate::i18n::t("settings.providers.use_stt"),
+                _ => crate::i18n::t("settings.providers.use_tts"),
             };
             item = item.child(button(
-                if chosen { "Predeterminado" } else { name },
+                if chosen { crate::i18n::t("common.default") } else { &name },
                 format!("model/{}/{purpose}/default", m.id),
                 if chosen {
                     th::blue().alpha(0.3)
@@ -901,10 +898,7 @@ fn provider_models(s: &State, p: &Provider) -> El {
     }
     if models.len() > MAX_ROWS {
         c = c.child(
-            text(format!(
-                "Se muestran {MAX_ROWS} de {} modelos",
-                models.len()
-            ))
+            text(crate::i18n::tf("settings.providers.models_shown", &[("max", &MAX_ROWS.to_string()), ("total", &models.len().to_string())]))
             .font(type_::LABEL)
             .color(th::muted_foreground()),
         );
@@ -929,9 +923,9 @@ fn channels(s: &State) -> El {
         .collect();
     let mut tabs = row().gap(6.0);
     for (i, (name, n)) in [
-        ("Todos", n_all),
-        ("Activos", n_act),
-        ("Inactivos", n_all - n_act),
+        (crate::i18n::t("common.all"), n_all),
+        (crate::i18n::t("common.active_pl"), n_act),
+        (crate::i18n::t("common.inactive_pl"), n_all - n_act),
     ]
     .iter()
     .enumerate()
@@ -955,7 +949,7 @@ fn channels(s: &State) -> El {
         .shadow(0.0, 14.0, th::blue().alpha(0.3))
         .child(rune::icon(&icons::PLUS, 14.0).color(Color::WHITE))
         .child(
-            text("NUEVO CANAL")
+            text(crate::i18n::t("settings.channels.new_caps"))
                 .font(mono(10.5, 1.4))
                 .color(Color::WHITE),
         )
@@ -963,8 +957,8 @@ fn channels(s: &State) -> El {
     let top = row().w_full().gap(16.0).flex_wrap().justify_between().items_end()
         .child(row().shrink().grow(1.0).gap(14.0).items_end()
             .child(icon_box(&icons::LAYERS, th::blue(), 44.0))
-            .child(col().shrink().gap(6.0).child(text("CANALES").font(TextStyle::new(32.0, 800.0)).color(th::foreground())).child(text("Gestiona tus puntos de entrada y salida de comunicación en la red Hive.").font(type_::BODY.lh(20.0)).color(th::muted_foreground()))))
-        .child(row().gap(12.0).child(refresh_button(s, "Sincronizar")).child(new_btn));
+            .child(col().shrink().gap(6.0).child(text(crate::i18n::t("settings.channels.title_caps")).font(TextStyle::new(32.0, 800.0)).color(th::foreground())).child(text(crate::i18n::t("settings.channels.sub")).font(type_::BODY.lh(20.0)).color(th::muted_foreground()))))
+        .child(row().gap(12.0).child(refresh_button(s, crate::i18n::t("settings.providers.sync"))).child(new_btn));
     let status = cardx().w_full().px(20.0).py(14.0).child(
         row()
             .w_full()
@@ -979,7 +973,7 @@ fn channels(s: &State) -> El {
                         col()
                             .gap(3.0)
                             .child(
-                                text("ESTADO OPERATIVO")
+                                text(crate::i18n::t("settings.channels.status_caps"))
                                     .font(mono(9.5, 1.8))
                                     .color(th::blue()),
                             )
@@ -987,7 +981,7 @@ fn channels(s: &State) -> El {
                                 row()
                                     .gap(0.0)
                                     .child(
-                                        text("Actualmente tienes ")
+                                        text(crate::i18n::t("settings.channels.you_have"))
                                             .font(type_::BODY)
                                             .color(th::foreground()),
                                     )
@@ -997,7 +991,7 @@ fn channels(s: &State) -> El {
                                             .color(th::blue()),
                                     )
                                     .child(
-                                        text(" canales procesando datos.")
+                                        text(crate::i18n::t("settings.channels.processing"))
                                             .font(type_::BODY)
                                             .color(th::foreground()),
                                     ),
@@ -1022,7 +1016,7 @@ fn channels(s: &State) -> El {
         .child(tabs)
         .children(s.settings.add_open.then(|| add_channel(s)))
         .children((all.is_empty() && s.settings.shown.loaded).then(|| {
-            text("No hay canales")
+            text(crate::i18n::t("settings.channels.none"))
                 .font(type_::LABEL)
                 .color(th::muted_foreground())
         }))
@@ -1045,13 +1039,13 @@ fn channel_card(s: &State, ch: &super::api::Channel) -> El {
     let open_id = id.clone();
     let mut tags = row().gap(10.0);
     if connected {
-        tags = tags.child(text("CONECTADO").font(mono(8.5, 1.4)).color(th::green()));
+        tags = tags.child(text(crate::i18n::t("common.connected_caps")).font(mono(8.5, 1.4)).color(th::green()));
     }
     tags = tags.child(
         text(if configured {
-            "CONFIGURADO"
+            crate::i18n::t("common.configured_caps")
         } else {
-            "DISPONIBLE"
+            crate::i18n::t("common.available_caps")
         })
         .font(mono(8.5, 1.4))
         .color(th::blue().alpha(0.7)),
@@ -1093,9 +1087,9 @@ fn channel_card(s: &State, ch: &super::api::Channel) -> El {
                 )
                 .child(
                     text(if configured {
-                        if active { "ACTIVO" } else { "DESACTIVADO" }
+                        if active { "ACTIVO" } else { crate::i18n::t("common.disabled_caps") }
                     } else {
-                        "CLICK PARA CONFIGURAR"
+                        crate::i18n::t("settings.channels.click_configure")
                     })
                     .font(mono(9.5, 1.6))
                     .color(th::text_muted()),
@@ -1133,7 +1127,7 @@ fn channel_config(s: &State, ch: &super::api::Channel) -> El {
                 .center_y()
                 .child(
                     text(if ch.status.is_empty() {
-                        "sin estado".to_string()
+                        crate::i18n::t("common.no_status").to_string()
                     } else {
                         ch.status.clone()
                     })
@@ -1173,7 +1167,7 @@ fn channel_config(s: &State, ch: &super::api::Channel) -> El {
         c = c.child(field(
             edit,
             format!("chan/{id}/field/{}", f.key),
-            f.hint,
+            crate::i18n::t(f.hint),
             move |s: &mut State| {
                 s.settings
                     .channel_fields
@@ -1188,13 +1182,13 @@ fn channel_config(s: &State, ch: &super::api::Channel) -> El {
         let save_id = id.clone();
         c = c
             .child(
-                text("El gateway guarda estos datos como secreto y los reemplaza: escribe todos los campos.")
+                text(crate::i18n::t("settings.channels.secret_note"))
                     .font(type_::LABEL)
                     .color(th::muted_foreground())
                     .wrap(),
             )
             .child(button(
-                "Guardar y reconectar",
+                crate::i18n::t("settings.channels.save_reconnect"),
                 format!("chan/{id}/save"),
                 accent.alpha(0.5),
                 move |s: &mut State| {
@@ -1206,9 +1200,7 @@ fn channel_config(s: &State, ch: &super::api::Channel) -> El {
     }
     if ch.kind == "whatsapp" {
         c = c.child(
-            text(format!(
-                "Expón https://<tu-dominio>/webhook/whatsapp/{id} en Meta con el verify token."
-            ))
+            text(crate::i18n::tf("settings.channels.webhook_help", &[("id", &id.to_string())]))
             .font(type_::LABEL)
             .color(th::muted_foreground())
             .wrap(),
@@ -1225,9 +1217,9 @@ fn channel_config(s: &State, ch: &super::api::Channel) -> El {
         let wid = ch.id.clone();
         c = c.child(button(
             if waiting {
-                "Esperando el escaneo…"
+                crate::i18n::t("settings.channels.waiting_scan")
             } else {
-                "Vincular con QR"
+                crate::i18n::t("settings.channels.link_qr")
             },
             format!("chan/{}/link", ch.id),
             accent.alpha(0.5),
@@ -1241,19 +1233,19 @@ fn channel_config(s: &State, ch: &super::api::Channel) -> El {
             c = match (w.status.as_str(), &w.qr) {
                 ("qr", Some(_)) => c
                     .child(rune::el().key(format!("chan/{}/qr", ch.id)).size(240.0, 240.0).radius(6.0).pixels_fit(&s.settings.qr_pixels, rune::SurfaceFit::Fit))
-                    .child(text("En el teléfono: WhatsApp → Dispositivos vinculados → Vincular un dispositivo. El código se renueva solo.").font(type_::LABEL).color(dim).wrap()),
-                ("starting", _) => c.child(text("Generando el código QR…").font(type_::LABEL).color(dim)),
-                ("connected", _) => c.child(text("WhatsApp vinculado").font(type_::LABEL).color(th::green())),
+                    .child(text(crate::i18n::t("settings.channels.qr_help")).font(type_::LABEL).color(dim).wrap()),
+                ("starting", _) => c.child(text(crate::i18n::t("settings.channels.qr_generating")).font(type_::LABEL).color(dim)),
+                ("connected", _) => c.child(text(crate::i18n::t("settings.channels.wa_linked")).font(type_::LABEL).color(th::green())),
                 ("error", _) => c.child(
                     text(match &w.reason {
-                        Some(reason) => format!("No se pudo vincular: {reason}"),
-                        None => "No se pudo vincular. Inténtalo de nuevo.".to_string(),
+                        Some(reason) => crate::i18n::tf("settings.channels.link_failed_reason", &[("reason", reason)]),
+                        None => crate::i18n::t("settings.channels.link_failed").to_string(),
                     })
                     .font(type_::LABEL)
                     .color(dim)
                     .wrap(),
                 ),
-                ("timeout", _) => c.child(text("El código caducó sin escanearse. Vuelve a pedirlo.").font(type_::LABEL).color(dim)),
+                ("timeout", _) => c.child(text(crate::i18n::t("settings.channels.qr_expired")).font(type_::LABEL).color(dim)),
                 _ => c,
             };
         }
@@ -1286,7 +1278,7 @@ fn add_channel(s: &State) -> El {
         .w_full()
         .padding(18.0)
         .gap(10.0)
-        .child(text("NUEVO CANAL").font(mono(10.5, 2.0)).color(th::blue()))
+        .child(text(crate::i18n::t("settings.channels.new_caps")).font(mono(10.5, 2.0)).color(th::blue()))
         .child(kinds);
     if let Some(kind) = chosen {
         for f in super::channel_fields(kind) {
@@ -1296,7 +1288,7 @@ fn add_channel(s: &State) -> El {
             c = c.child(field(
                 edit,
                 format!("chan/add/field/{}", f.key),
-                f.hint,
+                crate::i18n::t(f.hint),
                 move |s: &mut State| {
                     s.settings
                         .add_fields
@@ -1306,7 +1298,7 @@ fn add_channel(s: &State) -> El {
             ));
         }
         c = c.child(button(
-            "Crear canal",
+            crate::i18n::t("settings.channels.create"),
             "chan/add/create".into(),
             accent.alpha(0.5),
             |s: &mut State| s.settings.dispatch(Action::CreateChannel),
@@ -1458,7 +1450,7 @@ fn tools(s: &State) -> El {
                             row()
                                 .gap(6.0)
                                 .items_end()
-                                .child(text("TIPO").font(mono(8.5, 1.2)).color(th::text_muted()))
+                                .child(text(crate::i18n::t("common.type_caps")).font(mono(8.5, 1.2)).color(th::text_muted()))
                                 .child(
                                     text(if x.category.is_empty() {
                                         "—".to_string()
@@ -1473,12 +1465,12 @@ fn tools(s: &State) -> El {
                             row()
                                 .gap(6.0)
                                 .items_end()
-                                .child(text("ESTADO").font(mono(8.5, 1.2)).color(th::text_muted()))
+                                .child(text(crate::i18n::t("common.status_caps")).font(mono(8.5, 1.2)).color(th::text_muted()))
                                 .child(
                                     text(if !active {
                                         "INACTIVE"
                                     } else if x.runtime_available == Some(false) {
-                                        "CONFIGURADA"
+                                        crate::i18n::t("common.configured_f_caps")
                                     } else {
                                         "ACTIVE"
                                     })
@@ -1497,11 +1489,11 @@ fn tools(s: &State) -> El {
         .w_full()
         .gap(20.0)
         .child(header(
-            "Capacidades dinámicas",
-            "Gestión",
-            "de Herramientas",
-            "Habilita y configura las funciones que tus agentes pueden ejecutar.",
-            Some(refresh_button(s, "Actualizar")),
+            crate::i18n::t("settings.tools.eyebrow"),
+            crate::i18n::t("settings.tools.pre"),
+            crate::i18n::t("settings.tools.accent"),
+            crate::i18n::t("settings.tools.sub"),
+            Some(refresh_button(s, crate::i18n::t("common.refresh"))),
         ))
         .child(
             row()
@@ -1513,31 +1505,26 @@ fn tools(s: &State) -> El {
                         .gap(10.0)
                         .center_y()
                         .child(
-                            text("HERRAMIENTAS")
+                            text(crate::i18n::t("settings.tools.title_caps"))
                                 .font(TextStyle::new(15.0, 800.0).tracking(2.4))
                                 .color(th::foreground()),
                         )
                         .child(chip(
-                            &format!("{} en catálogo", all.len()),
+                            &crate::i18n::tf("settings.tools.in_catalog", &[("count", &all.len().to_string())]),
                             th::muted_foreground(),
                         )),
                 )
-                .child(search_box(s, "Buscar herramienta...")),
+                .child(search_box(s, crate::i18n::t("settings.tools.search"))),
         )
         .child(category_pills("tool", all.len(), &cats, cat, |s, c| {
             s.settings.tool_cat = c
         }))
         .child(
-            text(format!(
-                "{} de {} herramientas{}",
-                hits.len().min(MAX_ROWS),
-                hits.len(),
-                if hits.len() > MAX_ROWS {
-                    " · afina la búsqueda para ver el resto"
+            text(crate::i18n::tf("settings.tools.shown", &[("shown", &hits.len().min(MAX_ROWS).to_string()), ("total", &hits.len().to_string()), ("more", if hits.len() > MAX_ROWS {
+                    crate::i18n::t("settings.tools.refine")
                 } else {
                     ""
-                }
-            ))
+                })]))
             .font(type_::LABEL)
             .color(th::muted_foreground()),
         )
@@ -1662,11 +1649,11 @@ fn skills(s: &State) -> El {
         .w_full()
         .gap(20.0)
         .child(header(
-            "Habilidades especializadas",
-            "Galería",
-            "de Skills",
-            "Nodos cognitivos preconfigurados para tareas específicas de alto nivel.",
-            Some(refresh_button(s, "Actualizar")),
+            crate::i18n::t("settings.skills.eyebrow"),
+            crate::i18n::t("settings.skills.pre"),
+            crate::i18n::t("settings.skills.accent"),
+            crate::i18n::t("settings.skills.sub"),
+            Some(refresh_button(s, crate::i18n::t("common.refresh"))),
         ))
         .child(
             row()
@@ -1678,32 +1665,27 @@ fn skills(s: &State) -> El {
                         .gap(10.0)
                         .center_y()
                         .child(
-                            text("HABILIDADES DEL SISTEMA")
+                            text(crate::i18n::t("settings.skills.title_caps"))
                                 .font(TextStyle::new(15.0, 800.0).tracking(2.4))
                                 .color(th::blue()),
                         )
-                        .child(chip(&format!("{on} activas"), th::blue()))
+                        .child(chip(&crate::i18n::tf("settings.skills.active_count", &[("count", &on.to_string())]), th::blue()))
                         .child(chip(
-                            &format!("{} total", all.len()),
+                            &crate::i18n::tf("settings.skills.total", &[("count", &all.len().to_string())]),
                             th::muted_foreground(),
                         )),
                 )
-                .child(search_box(s, "Buscar habilidad...")),
+                .child(search_box(s, crate::i18n::t("settings.skills.search"))),
         )
         .child(category_pills("skill", all.len(), &cats, cat, |s, c| {
             s.settings.skill_cat = c
         }))
         .child(
-            text(format!(
-                "{} de {} skills{}",
-                hits.len().min(MAX_ROWS),
-                hits.len(),
-                if hits.len() > MAX_ROWS {
-                    " · afina la búsqueda para ver el resto"
+            text(crate::i18n::tf("settings.skills.shown", &[("shown", &hits.len().min(MAX_ROWS).to_string()), ("total", &hits.len().to_string()), ("more", if hits.len() > MAX_ROWS {
+                    crate::i18n::t("settings.tools.refine")
                 } else {
                     ""
-                }
-            ))
+                })]))
             .font(type_::LABEL)
             .color(th::muted_foreground()),
         )
@@ -1727,8 +1709,8 @@ fn mcp(s: &State) -> El {
         let (tone, label) = match m.status.as_str() {
             "connected" => (th::cyan(), "LIVE"),
             "error" | "failed" => (th::red(), "ERROR"),
-            "" => (th::muted_foreground(), "SIN ESTADO"),
-            _ => (th::amber(), "CONECTANDO"),
+            "" => (th::muted_foreground(), crate::i18n::t("common.no_status_caps")),
+            _ => (th::amber(), crate::i18n::t("common.connecting_caps")),
         };
         let tools = m.tool_count().map_or("—".to_string(), |n| {
             format!("{n} {}", if n == 1 { "expuesta" } else { "expuestas" })
@@ -1841,11 +1823,11 @@ fn mcp(s: &State) -> El {
         .w_full()
         .gap(20.0)
         .child(header(
-            "Conectividad externa",
-            "Servidores",
+            crate::i18n::t("settings.mcp.eyebrow"),
+            crate::i18n::t("settings.mcp.pre"),
             "MCP",
-            "Conecta Hive con fuentes de datos externas y herramientas de terceros.",
-            Some(refresh_button(s, "Actualizar")),
+            crate::i18n::t("settings.mcp.sub"),
+            Some(refresh_button(s, crate::i18n::t("common.refresh"))),
         ))
         .child(
             row()
@@ -1872,11 +1854,11 @@ fn mcp(s: &State) -> El {
                                 ),
                         ),
                 )
-                .child(search_box(s, "Buscar servidor...")),
+                .child(search_box(s, crate::i18n::t("settings.mcp.search"))),
         )
         .children(
             (hits.is_empty() && s.settings.shown.extras_loaded).then(|| {
-                text("No hay servidores MCP")
+                text(crate::i18n::t("settings.mcp.none"))
                     .font(type_::LABEL)
                     .color(th::muted_foreground())
             }),

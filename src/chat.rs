@@ -71,7 +71,7 @@ pub enum Event {
         kind: String,
         data: Value,
     },
-    /// Frame `canvas:*` (grafo, eventos de trabajo y decisiones de Jev) con la hora del mensaje, si la trae.
+    /// Frame `canvas:*` (grafo y eventos de trabajo) con la hora del mensaje, si la trae.
     Canvas {
         kind: String,
         data: Value,
