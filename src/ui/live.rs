@@ -251,7 +251,10 @@ fn header(s: &State, w: f32) -> El {
                         .color(tone),
                 ),
         );
-    if !compact && s.voice_live && let Some(m) = &s.live.model {
+    if !compact
+        && s.voice_live
+        && let Some(m) = &s.live.model
+    {
         state = state.child(
             text(format!("{} · {}", short_model(m), s.live.voice_id()))
                 .font(mono(10.0, 0.5))
@@ -787,10 +790,17 @@ fn dock(s: &State, w: f32, h: f32) -> El {
             |s| crate::toggle_media(s, true),
         ))
         // Elegir micrófono, cámara y salida: abre «Pantalla y audio», y lo que se cambie allí se aplica a la llamada en curso.
-        .child(aux("voice/devices", &icons::SLIDERS, false, true, aux_size, |s| {
-            crate::open_screen(s, crate::Screen::Settings);
-            crate::settings::view::select_tab(s, crate::settings::Tab::Display);
-        }));
+        .child(aux(
+            "voice/devices",
+            &icons::SLIDERS,
+            false,
+            true,
+            aux_size,
+            |s| {
+                crate::open_screen(s, crate::Screen::Settings);
+                crate::settings::view::select_tab(s, crate::settings::Tab::Display);
+            },
+        ));
     let mut n = 4.0;
     if live {
         buttons = buttons.child(aux(
@@ -806,10 +816,7 @@ fn dock(s: &State, w: f32, h: f32) -> El {
     let row_w = call_size + (n - 1.0) * aux_size + (n - 1.0) * gap;
     let mut c = col()
         .key("live/dock")
-        .absolute(
-            (w - row_w) / 2.0,
-            h - 16.0 - 62.0 - 12.0 - call_size,
-        )
+        .absolute((w - row_w) / 2.0, h - 16.0 - 62.0 - 12.0 - call_size)
         .w(row_w)
         .gap(12.0)
         .child(buttons);
@@ -874,7 +881,7 @@ fn hint(w: f32, h: f32) -> El {
         .px(16.0)
         .center()
         .child(
-            text(crate::i18n::t("live.coordinates_hint"))
+            text(crate::i18n::t("live.navigation_hint"))
                 .font(TextStyle::new(10.5, 400.0).mono())
                 .color(vx::dim())
                 .wrap(),

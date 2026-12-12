@@ -1338,6 +1338,7 @@ impl State {
 }
 
 fn demo_chat(s: &mut State) {
+    s.screen = Screen::Chat;
     s.chat_ready = true;
     s.agent = Some("Pepito".into());
 }
@@ -1351,6 +1352,23 @@ fn demo_chat_msgs(s: &mut State) {
         text: "Hola, ¿qué puedes hacer por mí?".into(),
     });
     s.msgs.push(Msg { id: "b1".into(), mine: false, text: "¡Hola! Puedo **coordinar a mis especialistas**: buscar en la web, revisar código, enviar correos y más.\n\n- Resumir documentos\n- Preparar informes".into() });
+}
+
+fn demo_webchat(s: &mut State) {
+    demo_chat_msgs(s);
+    s.shown.capabilities = Some(vec![
+        "chat".into(),
+        "conversations".into(),
+        "settings".into(),
+    ]);
+    s.shared.lock().unwrap().capabilities = s.shown.capabilities.clone();
+    s.webchat.active = Some("demo".into());
+    s.webchat.items.push(conversations::Conversation {
+        id: "demo".into(),
+        title: Some("Consulta sobre los especialistas".into()),
+        message_count: 2,
+        updated: 1794400000000,
+    });
 }
 
 /// Escena `--snap --scene approval`: una herramienta espera que la persona la apruebe.
@@ -2298,19 +2316,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         list = list.child(block);
     }
     if s.busy {
-        list = list.child(
-            row()
-                .gap(10.0)
-                .center_y()
-                .child(text("…").font(type_::LABEL).color(t.text_secondary))
-                .child(
-                    text("Detener")
-                        .key("chat/stop")
-                        .font(type_::LABEL)
-                        .color(crate::ui::theme::accent_tok())
-                        .tap(stop_turn),
-                ),
-        );
+        list = list.child(text("…").font(type_::LABEL).color(t.text_secondary));
     }
     let field = text_input(&s.input, type_::BODY.lh(26.0))
         .key("input")
@@ -2491,11 +2497,18 @@ fn request_conversation(s: &mut State, target: Option<String>) {
 }
 fn webchat_view(s: &State, list: El, field: El, notices: Vec<El>) -> El {
     use ui::theme as th;
-    let page = chat_page(s, list, field, notices);
+    let width = s.content_width();
+    let narrow = width < 800.0;
+    let history_width = if webchat_enabled(s) && !narrow {
+        240.0
+    } else {
+        0.0
+    };
+    let page = chat_page(s, list, field, notices, width - history_width);
     if !webchat_enabled(s) {
         return page;
     }
-    let narrow = s.win.0 < 960.0;
+
     let mut chats = col()
         .key("chat/conversations")
         .min_h(0.0)
@@ -2618,7 +2631,15 @@ fn webchat_view(s: &State, list: El, field: El, notices: Vec<El>) -> El {
                 row()
                     .key("chat/show-list")
                     .padding(10.0)
-                    .child(text("Conversaciones").font(type_::LABEL).color(th::blue()))
+                    .child(
+                        text(if s.webchat.list_open {
+                            "← Volver al chat"
+                        } else {
+                            "Conversaciones"
+                        })
+                        .font(type_::LABEL)
+                        .color(th::blue()),
+                    )
                     .tap(|s: &mut State| s.webchat.list_open = !s.webchat.list_open),
             )
             .child(if s.webchat.list_open {
@@ -2631,14 +2652,18 @@ fn webchat_view(s: &State, list: El, field: El, notices: Vec<El>) -> El {
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .child(chats.w(240.0))
+            .child(chats.w(history_width))
             .child(content)
     }
 }
 
 /// El chat: cabecera con el agente, el hilo (o el estado vacío con sugerencias) y la barra de mensaje.
-fn chat_page(s: &State, list: El, field: El, notices: Vec<El>) -> El {
+fn chat_page(s: &State, list: El, field: El, notices: Vec<El>, width: f32) -> El {
     use ui::theme as th;
+    let compact = width < 480.0;
+    let short = s.win.1 < 480.0;
+    let simple = short || (width < 700.0 && s.win.1 < 580.0);
+    let inset = if compact { 8.0 } else { 24.0 };
     let name = s.agent.clone().unwrap_or_else(|| "Hive".into());
     let empty = s.msgs.is_empty()
         && s.a2.store.surfaces.is_empty()
@@ -2658,7 +2683,7 @@ fn chat_page(s: &State, list: El, field: El, notices: Vec<El>) -> El {
                 .truncate()
                 .help(name.clone()),
         )
-        .children(chat_only(s).then(|| {
+        .children((!compact && chat_only(s)).then(|| {
             text("Rust · chat y oficina en vivo")
                 .font(type_::LABEL)
                 .color(th::muted_foreground())
@@ -2716,19 +2741,19 @@ fn chat_page(s: &State, list: El, field: El, notices: Vec<El>) -> El {
                 col()
                     .w_full()
                     .h_full()
-                    .min_h(280.0)
+                    .min_h(if simple { 240.0 } else { 350.0 })
                     .padding(12.0)
                     .center()
                     .gap(10.0)
-                    .child(
+                    .children((!simple).then(|| {
                         row()
                             .size(64.0, 64.0)
                             .radius(16.0)
                             .fill(th::card())
                             .border(1.0, th::border_base())
                             .center()
-                            .child(rune::icon(&ui::icons::BOT, 28.0).color(th::blue())),
-                    )
+                            .child(rune::icon(&ui::icons::BOT, 28.0).color(th::blue()))
+                    }))
                     .child(
                         text(format!("{name} está listo"))
                             .font(type_::TITLE.lh(24.0))
@@ -2742,15 +2767,15 @@ fn chat_page(s: &State, list: El, field: El, notices: Vec<El>) -> El {
                     .child(
                         row()
                             .w_full()
-                            .gap(12.0)
+                            .gap(if simple { 6.0 } else { 12.0 })
                             .flex_wrap()
                             .justify_center()
                             .py(8.0)
                             .child(pill(
                                 "chat/suggest/1",
                                 &ui::icons::SPARKLES,
-                                "Que puedes hacer?",
-                                "Que puedes hacer?",
+                                "¿Qué puedes hacer?",
+                                "¿Qué puedes hacer?",
                             ))
                             .child(pill(
                                 "chat/suggest/2",
@@ -2770,12 +2795,18 @@ fn chat_page(s: &State, list: El, field: El, notices: Vec<El>) -> El {
                 stick_bottom: false,
             })
     } else {
-        col().w_full().grow(1.0).min_h(0.0).px(24.0).py(12.0).child(
-            list.scroll(ScrollSpec { stick_bottom: true })
-                .shrink()
-                .min_h(0.0)
-                .grow(1.0),
-        )
+        col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .px(inset)
+            .py(if short { 4.0 } else { 12.0 })
+            .child(
+                list.scroll(ScrollSpec { stick_bottom: true })
+                    .shrink()
+                    .min_h(0.0)
+                    .grow(1.0),
+            )
     };
     let send_btn = if s.busy || s.webchat.remote_active {
         row()
@@ -2785,11 +2816,7 @@ fn chat_page(s: &State, list: El, field: El, notices: Vec<El>) -> El {
             .radius(12.0)
             .fill(th::glass_strong())
             .child(text("Detener").font(type_::LABEL).color(th::red()))
-            .tap(|_: &mut State| {
-                if let Some(chat) = CHAT.lock().unwrap().as_ref() {
-                    chat.stop();
-                }
-            })
+            .tap(stop_turn)
     } else {
         row()
             .key("chat/send")
@@ -2825,6 +2852,8 @@ fn chat_page(s: &State, list: El, field: El, notices: Vec<El>) -> El {
             .border(1.0, th::border_subtle())
             .child(
                 text(format!("Adjunto: {} ({kb} KB)", document.name))
+                    .truncate()
+                    .help(document.name.clone())
                     .font(type_::LABEL)
                     .color(th::foreground())
                     .grow(1.0),
@@ -2840,14 +2869,14 @@ fn chat_page(s: &State, list: El, field: El, notices: Vec<El>) -> El {
     let bar = row()
         .h(52.0)
         .w_full()
-        .px(18.0)
-        .gap(10.0)
+        .px(if compact { 6.0 } else { 18.0 })
+        .gap(if compact { 4.0 } else { 10.0 })
         .center_y()
         .radius(26.0)
         .fill(th::glass())
         .border(1.0, th::border_base())
         .child(attach_btn)
-        .child(field)
+        .child(field.min_w(0.0).shrink())
         .child(send_btn);
     col()
         .w_full()
@@ -2857,23 +2886,27 @@ fn chat_page(s: &State, list: El, field: El, notices: Vec<El>) -> El {
         .children(
             notices
                 .into_iter()
-                .map(|n| col().w_full().px(24.0).pt(8.0).child(n)),
+                .map(|n| col().w_full().px(inset).pt(8.0).child(n)),
         )
         .child(body)
         .child(
             col()
                 .w_full()
-                .px(64.0)
+                .px(if compact {
+                    inset
+                } else {
+                    (width * 0.07).clamp(inset, 64.0)
+                })
                 .pb(8.0)
                 .gap(8.0)
                 .children(chip)
                 .child(bar)
-                .child(
+                .children((!short).then(|| {
                     text("Enter para enviar")
                         .font(type_::LABEL)
                         .color(th::muted_foreground())
-                        .w_full(),
-                ),
+                        .w_full()
+                })),
         )
 }
 
@@ -4579,7 +4612,7 @@ fn main() {
             ("live", demo_live),
             ("live-call", demo_live_call),
             ("chat", demo_chat),
-            ("chat-msgs", demo_chat_msgs),
+            ("chat-msgs", demo_webchat),
             ("approval", demo_approval),
             ("meeting", demo_meeting),
             ("office", demo_office),
@@ -6705,7 +6738,7 @@ mod ui_tests {
         type Scene = (&'static str, fn(&mut State));
         let scenes: [Scene; 35] = [
             ("dashboard", demo_dashboard),
-            ("chat", demo_chat_msgs),
+            ("chat", demo_webchat),
             ("live", demo_live_call),
             ("agents", demo_agents),
             ("agent-new", demo_agent_new),
@@ -11447,6 +11480,51 @@ mod ui_tests {
         assert!(rt.state.busy);
         assert!(!rt.state.webchat.loading);
         assert!(rt.state.webchat.error.is_some());
+    }
+
+    #[test]
+    fn webchat_keeps_the_composer_visible_with_history_and_long_attachments() {
+        for (width, height) in [
+            (360.0, 360.0),
+            (480.0, 640.0),
+            (860.0, 480.0),
+            (1080.0, 640.0),
+            (1440.0, 900.0),
+        ] {
+            let mut state = State::offline();
+            demo_webchat(&mut state);
+            state.win = (width, height);
+            state.attachment = Some(attachment(&"informe-".repeat(40)));
+            state.busy = true;
+            let mut rt = Runtime::new(
+                state,
+                view,
+                (width, height),
+                Env {
+                    system_dark: true,
+                    scale: 1.0,
+                },
+            );
+            rt.reduced_motion = true;
+            rt.frame(0.0);
+            let elements = rt.elements();
+            let mut right = 0.0;
+            for key in ["chat/attach", "input", "chat/stop"] {
+                let mut matches = elements.iter().filter(|e| e.key.as_deref() == Some(key));
+                let [x, y, w, h] = matches.next().unwrap().rect;
+                assert!(matches.next().is_none(), "duplicate {key}");
+                assert!(
+                    x >= right
+                        && x + w <= width
+                        && y >= 0.0
+                        && y + h <= height
+                        && h > 0.0
+                        && w >= 30.0,
+                    "{width} {key}: {x} {y} {w} {h}"
+                );
+                right = x + w;
+            }
+        }
     }
 
     #[test]

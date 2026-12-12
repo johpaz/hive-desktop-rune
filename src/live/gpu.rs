@@ -753,13 +753,15 @@ mod tests {
                 let p = at(&figure, x, y);
                 let b = at(&backdrop, x, y);
                 if (0..3).any(|k| (p[k] as i32 - b[k] as i32).abs() > 12) {
-                    sum += (p[0] as u64 * 2126 + p[1] as u64 * 7152 + p[2] as u64 * 722)
-                        / 10000;
+                    sum += (p[0] as u64 * 2126 + p[1] as u64 * 7152 + p[2] as u64 * 722) / 10000;
                     count += 1;
                 }
             }
         }
-        assert!(count > 1_000, "el torso está dentro de la zona medida: {count}");
+        assert!(
+            count > 1_000,
+            "el torso está dentro de la zona medida: {count}"
+        );
         assert!(
             sum / count > 60,
             "el traje conserva detalle sobre el fondo: luminosidad media {}",

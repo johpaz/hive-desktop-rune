@@ -685,29 +685,31 @@ pub fn dashboard(s: &State) -> El {
         providers = providers.child(
             row()
                 .w_full()
-                .gap(10.0)
+                .gap(if compact { 6.0 } else { 10.0 })
                 .center_y()
                 .child(
                     text(name.to_uppercase())
                         .font(mono(10.0, 0.8))
                         .color(th::muted_foreground())
-                        .w(if compact { 72.0 } else { 110.0 }),
+                        .w(if compact { 84.0 } else { 110.0 }),
                 )
-                .child(col().grow(1.0).child(meter(
-                    *tokens as f32 / usage.tokens.max(1) as f32,
-                    th::blue(),
-                )))
+                .children((!compact).then(|| {
+                    col().grow(1.0).child(meter(
+                        *tokens as f32 / usage.tokens.max(1) as f32,
+                        th::blue(),
+                    ))
+                }))
                 .child(
                     text(fmt_tokens(*tokens))
                         .font(TextStyle::new(11.5, 600.0).mono())
                         .color(th::foreground())
-                        .w(56.0),
+                        .w(if compact { 48.0 } else { 56.0 }),
                 )
                 .child(
                     text(money(*cost))
                         .font(TextStyle::new(11.5, 600.0).mono())
                         .color(th::amber())
-                        .w(68.0),
+                        .w(if compact { 60.0 } else { 68.0 }),
                 ),
         );
     }
@@ -732,33 +734,31 @@ pub fn dashboard(s: &State) -> El {
         .padding(20.0)
         .gap(14.0)
         .child(
-            row().w_full().shrink().gap(10.0).center_y().child(
-                row()
-                    .shrink()
-                    .w_full()
-                    .gap(10.0)
-                    .center_y()
-                    .child(
-                        text("$")
-                            .font(TextStyle::new(16.0, 800.0))
-                            .color(th::amber()),
-                    )
-                    .child(
-                        col()
-                            .shrink()
-                            .gap(1.0)
-                            .child(
-                                text(crate::i18n::t("dashboard.usage_title"))
-                                    .font(TextStyle::new(15.0, 600.0))
-                                    .color(th::foreground()),
-                            )
-                            .child(
-                                text(crate::i18n::t("dashboard.usage_sub"))
-                                    .font(TextStyle::new(11.0, 400.0))
-                                    .color(th::text_muted()),
-                            ),
-                    ),
-            ),
+            row()
+                .shrink()
+                .w_full()
+                .gap(10.0)
+                .center_y()
+                .child(
+                    text("$")
+                        .font(TextStyle::new(16.0, 800.0))
+                        .color(th::amber()),
+                )
+                .child(
+                    col()
+                        .shrink()
+                        .gap(1.0)
+                        .child(
+                            text(crate::i18n::t("dashboard.usage_title"))
+                                .font(TextStyle::new(15.0, 600.0))
+                                .color(th::foreground()),
+                        )
+                        .child(
+                            text(crate::i18n::t("dashboard.usage_sub"))
+                                .font(TextStyle::new(11.0, 400.0))
+                                .color(th::text_muted()),
+                        ),
+                ),
         )
         .child(
             row()
