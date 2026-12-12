@@ -123,6 +123,45 @@ const COGNITIVE: &[Item] = &[
     },
 ];
 
+fn window_controls() -> El {
+    let button = |key: &'static str, symbol: El, action: fn(&mut rune::Tx)| {
+        let title = crate::i18n::t(key);
+        row()
+            .key(key)
+            .size(34.0, 32.0)
+            .center()
+            .radius(radius::SM)
+            .label(title)
+            .help(title)
+            .cursor(rune::Cursor::Pointer)
+            .hover(if key == "window.close" {
+                th::red().alpha(0.25)
+            } else {
+                th::hover_veil()
+            })
+            .press(th::press_veil())
+            .child(symbol)
+            .on_press_tx(move |_: &mut State, tx| action(tx))
+    };
+    let ink = th::sidebar_foreground();
+    row()
+        .child(button(
+            "window.minimize",
+            rune::icon(&icons::MINUS, 16.0).color(ink),
+            rune::Tx::minimize,
+        ))
+        .child(button(
+            "window.maximize",
+            rune::el().size(11.0, 11.0).radius(2.0).border(1.3, ink),
+            rune::Tx::toggle_maximized,
+        ))
+        .child(button(
+            "window.close",
+            rune::icon(&icons::X, 16.0).color(ink),
+            rune::Tx::close_window,
+        ))
+}
+
 /// «Ajustes» abre las herramientas; queda activo con cualquiera de sus pestañas propias.
 const SETTINGS_ITEM: Item = Item {
     key: "nav/settings",
@@ -385,12 +424,13 @@ pub fn topbar(s: &State) -> El {
             },
         )
     };
+    let compact = s.content_width() < 480.0;
     row()
         .key("topbar")
         .h(th::TOPBAR_H)
         .w_full()
-        .px(16.0)
-        .gap(12.0)
+        .px(if compact { 6.0 } else { 12.0 })
+        .gap(if compact { 4.0 } else { 10.0 })
         .center_y()
         .fill(th::sidebar().alpha(0.0))
         .border(1.0, th::border_subtle())
@@ -414,32 +454,40 @@ pub fn topbar(s: &State) -> El {
                 .size(24.0, 24.0)
                 .pixels_fit(&s.logo, rune::SurfaceFit::Fit),
         )
-        .child(
+        .children((!compact).then(|| {
             text("Hive")
                 .font(type_::BODY.lh(20.0))
                 .color(th::foreground())
                 .w(30.0)
                 .min_w(30.0)
-                .truncate(),
-        )
+                .truncate()
+        }))
         // El logo de Rust (CC-BY), porque la app está hecha con Rune: negro sobre crema, blanco sobre oscuro.
-        .child(rune::el().key("topbar/rust").size(20.0, 20.0).pixels_fit(
-            if th::is_light() {
-                &s.rust_dark
-            } else {
-                &s.rust_light
-            },
-            rune::SurfaceFit::Fit,
-        ))
+        .children((!compact).then(|| {
+            rune::el().key("topbar/rust").size(20.0, 20.0).pixels_fit(
+                if th::is_light() {
+                    &s.rust_dark
+                } else {
+                    &s.rust_light
+                },
+                rune::SurfaceFit::Fit,
+            )
+        }))
         .child(col().grow(1.0))
-        .child(rune::el().size(8.0, 8.0).radius(4.0).fill(dot))
         .child(
+            rune::el()
+                .size(8.0, 8.0)
+                .radius(4.0)
+                .fill(dot)
+                .help(label.clone()),
+        )
+        .children((s.content_width() >= 370.0).then(|| {
             text(label.clone())
                 .font(type_::LABEL)
                 .color(th::muted_foreground())
                 .truncate()
-                .help(label),
-        )
+                .help(label.clone())
+        }))
         .child(
             row()
                 .key("theme/toggle")
@@ -462,6 +510,7 @@ pub fn topbar(s: &State) -> El {
                     th::save();
                 }),
         )
+        .children(cfg!(target_os = "linux").then(window_controls))
 }
 
 /// Pantalla completa: barra lateral a la izquierda y, a la derecha, la cabecera sobre la página.

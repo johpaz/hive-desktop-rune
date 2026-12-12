@@ -1,4 +1,7 @@
 {
+ "window.minimize": "Minimize",
+ "window.maximize": "Maximize or restore",
+ "window.close": "Close window",
  "a2ui.audio_codec": "unsupported audio codec",
  "a2ui.audio_empty": "the audio is empty or could not be decoded",
  "a2ui.audio_no_rate": "the audio does not declare its sample rate",

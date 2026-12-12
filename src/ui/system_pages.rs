@@ -226,8 +226,8 @@ fn dashboard_agents(s: &State) -> &[crate::settings::api::Agent] {
 
 fn stat_card(name: &str, value: String, icon: &'static rune::Icon, tone: Color, trend: &str) -> El {
     cardx()
-        .w(300.0)
-        .min_w(260.0)
+        .w(236.0)
+        .min_w(220.0)
         .grow(1.0)
         .padding(22.0)
         .gap(14.0)
@@ -294,25 +294,19 @@ fn metric(
         .child(
             row()
                 .w_full()
-                .justify_between()
+                .gap(8.0)
                 .center_y()
+                .child(rune::icon(icon, 14.0).color(tone))
                 .child(
-                    row()
-                        .gap(8.0)
-                        .center_y()
-                        .child(rune::icon(icon, 14.0).color(tone))
-                        .child(
-                            text(name.to_string())
-                                .font(TextStyle::new(11.5, 400.0))
-                                .color(th::muted_foreground())
-                                .wrap(),
-                        ),
-                )
-                .child(
-                    text(value)
-                        .font(TextStyle::new(17.0, 700.0).mono())
-                        .color(tone),
+                    text(name)
+                        .font(TextStyle::new(11.5, 400.0))
+                        .color(th::muted_foreground()),
                 ),
+        )
+        .child(
+            text(value)
+                .font(TextStyle::new(17.0, 700.0).mono())
+                .color(tone),
         )
         .child(meter(frac, tone))
         .child(
@@ -438,8 +432,9 @@ pub fn dashboard(s: &State) -> El {
     let total_msgs: u64 = d.activity.iter().map(|a| a.1).sum();
 
     // Cabecera: logo, título y el estado y la versión a la derecha.
+    let compact = s.content_width() < 420.0;
     let version = match &d.version {
-        Some(v) => row()
+        Some(v) => (if compact { col() } else { row() })
             .gap(10.0)
             .center_y()
             .child(if v.status == "local" {
@@ -479,7 +474,7 @@ pub fn dashboard(s: &State) -> El {
                     .shrink()
                     .gap(16.0)
                     .center_y()
-                    .child(
+                    .children((!compact).then(|| {
                         row()
                             .size(96.0, 96.0)
                             .radius(16.0)
@@ -490,8 +485,8 @@ pub fn dashboard(s: &State) -> El {
                                 rune::el()
                                     .size(80.0, 80.0)
                                     .pixels_fit(&s.logo, rune::SurfaceFit::Fit),
-                            ),
-                    )
+                            )
+                    }))
                     .child(
                         col()
                             .shrink()
@@ -531,8 +526,8 @@ pub fn dashboard(s: &State) -> El {
                     ),
             )
             .child(
-                row()
-                    .gap(22.0)
+                (if compact { col() } else { row() })
+                    .gap(if compact { 10.0 } else { 22.0 })
                     .center_y()
                     .child(
                         col()
@@ -559,7 +554,7 @@ pub fn dashboard(s: &State) -> El {
                                     ),
                             ),
                     )
-                    .child(col().w(1.0).h(40.0).fill(th::border_subtle()))
+                    .children((!compact).then(|| col().w(1.0).h(40.0).fill(th::border_subtle())))
                     .child(
                         col()
                             .gap(5.0)
@@ -667,7 +662,10 @@ pub fn dashboard(s: &State) -> El {
                         format!("{} MB", stats.heap_used.round()),
                         th::blue(),
                         (stats.heap_used / (stats.heap_used + stats.external).max(1.0)) as f32,
-                        crate::i18n::tf("system.external_mb", &[("mb", &stats.external.round().to_string())]),
+                        crate::i18n::tf(
+                            "system.external_mb",
+                            &[("mb", &stats.external.round().to_string())],
+                        ),
                     )
                 })
                 .child(metric(
@@ -693,7 +691,7 @@ pub fn dashboard(s: &State) -> El {
                     text(name.to_uppercase())
                         .font(mono(10.0, 0.8))
                         .color(th::muted_foreground())
-                        .w(110.0),
+                        .w(if compact { 72.0 } else { 110.0 }),
                 )
                 .child(col().grow(1.0).child(meter(
                     *tokens as f32 / usage.tokens.max(1) as f32,
@@ -709,15 +707,16 @@ pub fn dashboard(s: &State) -> El {
                     text(money(*cost))
                         .font(TextStyle::new(11.5, 600.0).mono())
                         .color(th::amber())
-                        .w(60.0),
+                        .w(68.0),
                 ),
         );
     }
     let tile = |name: &str, value: String, tone: Color| {
         col()
             .grow(1.0)
-            .w(120.0)
-            .px(14.0)
+            .w(138.0)
+            .min_w(128.0)
+            .px(12.0)
             .py(10.0)
             .gap(4.0)
             .child(label(name))
@@ -733,8 +732,10 @@ pub fn dashboard(s: &State) -> El {
         .padding(20.0)
         .gap(14.0)
         .child(
-            row().w_full().justify_between().center_y().child(
+            row().w_full().shrink().gap(10.0).center_y().child(
                 row()
+                    .shrink()
+                    .w_full()
                     .gap(10.0)
                     .center_y()
                     .child(
@@ -744,6 +745,7 @@ pub fn dashboard(s: &State) -> El {
                     )
                     .child(
                         col()
+                            .shrink()
                             .gap(1.0)
                             .child(
                                 text(crate::i18n::t("dashboard.usage_title"))
@@ -849,7 +851,7 @@ pub fn dashboard(s: &State) -> El {
     let mut health = cardx()
         .key("dash/health")
         .w(300.0)
-        .min_w(260.0)
+        .min_w(240.0)
         .grow(1.0)
         .padding(20.0)
         .gap(12.0)
@@ -858,7 +860,12 @@ pub fn dashboard(s: &State) -> El {
                 .font(mono(11.5, 2.0))
                 .color(th::blue()),
         )
-        .child(health_bar(crate::i18n::t("system.idle"), idle, total, th::muted_foreground()))
+        .child(health_bar(
+            crate::i18n::t("system.idle"),
+            idle,
+            total,
+            th::muted_foreground(),
+        ))
         .child(health_bar(
             crate::i18n::t("dashboard.working"),
             working,
@@ -894,15 +901,19 @@ pub fn dashboard(s: &State) -> El {
                         ),
                 )
                 .child(
-                    col().grow(1.0).gap(4.0).child(label(crate::i18n::t("system.uptime"))).child(
-                        text(if stats.uptime.is_empty() {
-                            "—".to_string()
-                        } else {
-                            stats.uptime.clone()
-                        })
-                        .font(TextStyle::new(20.0, 700.0).mono())
-                        .color(th::blue()),
-                    ),
+                    col()
+                        .grow(1.0)
+                        .gap(4.0)
+                        .child(label(crate::i18n::t("system.uptime")))
+                        .child(
+                            text(if stats.uptime.is_empty() {
+                                "—".to_string()
+                            } else {
+                                stats.uptime.clone()
+                            })
+                            .font(TextStyle::new(20.0, 700.0).mono())
+                            .color(th::blue()),
+                        ),
                 ),
         );
     for p in d.proposals.iter().take(4) {
@@ -931,7 +942,7 @@ pub fn dashboard(s: &State) -> El {
             .w_full()
             .gap(22.0)
             .child(head)
-            .child(banner(s))
+            .children((d.error.is_some() || d.notice.is_some()).then(|| banner(s)))
             .child(cards)
             .child(monitor)
             .child(usage_card)
@@ -1088,7 +1099,13 @@ pub fn ethics(s: &State) -> El {
                                 .font(TextStyle::new(15.0, 800.0).tracking(2.4))
                                 .color(th::blue()),
                         )
-                        .child(chip(&crate::i18n::tf("system.records", &[("count", &list.len().to_string())]), th::blue())),
+                        .child(chip(
+                            &crate::i18n::tf(
+                                "system.records",
+                                &[("count", &list.len().to_string())],
+                            ),
+                            th::blue(),
+                        )),
                 ),
             )
             .child(
@@ -1258,7 +1275,25 @@ fn google_card(s: &State) -> El {
             .collect();
         body = body
             .child(line(
-                crate::i18n::tf("google.connected_as", &[("account", status.and_then(|v| v["email"].as_str()).unwrap_or(crate::i18n::t("google.your_account"))), ("services", &if services.is_empty() { crate::i18n::t("google.no_services").to_string() } else { services.join(", ") })]),
+                crate::i18n::tf(
+                    "google.connected_as",
+                    &[
+                        (
+                            "account",
+                            status
+                                .and_then(|v| v["email"].as_str())
+                                .unwrap_or(crate::i18n::t("google.your_account")),
+                        ),
+                        (
+                            "services",
+                            &if services.is_empty() {
+                                crate::i18n::t("google.no_services").to_string()
+                            } else {
+                                services.join(", ")
+                            },
+                        ),
+                    ],
+                ),
                 th::green(),
             ))
             .child(line(

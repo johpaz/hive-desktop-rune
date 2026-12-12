@@ -14,7 +14,7 @@ const BLIT: &str = include_str!("../office/shaders/blit.wgsl");
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const PORTRAIT: &[u8] = include_bytes!("../../assets/bia.webp");
 /// Partículas de polen en el aire.
-pub const POLLEN: u32 = 140;
+pub const POLLEN: u32 = 90;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -760,7 +760,6 @@ mod tests {
             }
         }
         assert!(count > 1_000, "el torso está dentro de la zona medida: {count}");
-        eprintln!("luminosidad media del torso: {}", sum / count);
         assert!(
             sum / count > 60,
             "el traje conserva detalle sobre el fondo: luminosidad media {}",

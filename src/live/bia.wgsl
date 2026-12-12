@@ -72,7 +72,7 @@ fn aces(x: vec3<f32>) -> vec3<f32> {
     rough = mr.g;
     // Sin mapa de entorno (como en la web) lo metálico solo refleja las luces puntuales y se ve negro: se suaviza
     // para que las líneas doradas del traje y las alas sigan legibles.
-    metal = mr.b * 0.6;
+    metal = mr.b * 0.25;
     // Normal mapeada con la base tangente sacada de las derivadas de la pantalla (el GLB no trae tangentes).
     let dp1 = dpdx(i.world);
     let dp2 = dpdy(i.world);

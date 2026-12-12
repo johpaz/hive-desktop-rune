@@ -1,4 +1,7 @@
 {
+ "window.minimize": "Minimizar",
+ "window.maximize": "Maximizar o restaurar",
+ "window.close": "Cerrar ventana",
  "a2ui.audio_codec": "códec de audio no soportado",
  "a2ui.audio_empty": "el audio está vacío o no se pudo decodificar",
  "a2ui.audio_no_rate": "el audio no declara su frecuencia",

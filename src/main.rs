@@ -10227,6 +10227,45 @@ mod ui_tests {
     }
 
     #[test]
+    fn a_compact_hivelive_stacks_the_header_and_keeps_call_controls_inside_the_stage() {
+        let mut st = State::offline();
+        st.win = (390.0, 844.0);
+        demo_live_call(&mut st);
+        let mut rt = Runtime::new(
+            st,
+            view,
+            (390.0, 844.0),
+            Env {
+                system_dark: true,
+                scale: 1.0,
+            },
+        );
+        rt.frame(0.0);
+        let (stage, _) = rt.presented(live::stage::SLOT_KEY).unwrap();
+        let (state, _) = rt.presented("live/state").unwrap();
+        let (subtitle, _) = rt.presented("live/subtitle").unwrap();
+        assert!(
+            state[1] + state[3] <= subtitle[1] + 1.0,
+            "el estado queda sobre el subtítulo: {state:?} {subtitle:?}"
+        );
+        let (title, _) = rt.presented("live/title").unwrap();
+        assert!(
+            title[3] < 25.0 && state[3] < 25.0,
+            "el título y el estado corto ocupan una línea: {title:?} {state:?}"
+        );
+        let (dock, _) = rt.presented("live/dock").unwrap();
+        assert!(
+            dock[0] >= stage[0] && dock[0] + dock[2] <= stage[0] + stage[2] + 1.0,
+            "los controles de la llamada caben en el escenario: {dock:?} {stage:?}"
+        );
+        let (transcript, _) = rt.presented("live/transcript").unwrap();
+        assert!(
+            transcript[2] <= stage[2] - 32.0 + 1.0,
+            "la transcripción usa el ancho disponible sin salirse: {transcript:?}"
+        );
+    }
+
+    #[test]
     fn a_narrow_office_drops_the_extra_panels_and_folds_the_roster() {
         let mut rt = office_rt(3);
         rt.update_if(|s: &mut State, _| {

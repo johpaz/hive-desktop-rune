@@ -91,7 +91,7 @@ struct P { @builtin(position) p: vec4<f32>, @location(0) q: vec2<f32>, @location
 
 @vertex fn vs_pollen(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> P {
   let id = f32(ii);
-  let speed = 0.012 + hash(id + 1.0) * 0.03;
+  let speed = 0.008 + hash(id + 1.0) * 0.02;
   let x = hash(id + 2.0) + 0.02 * sin(u.t * (0.4 + hash(id + 3.0)) + id);
   let y = 1.0 - fract(hash(id + 4.0) - u.t * speed);
   let size = (1.2 + hash(id + 5.0) * 3.2) * u.stage.z * (1.0 + 0.5 * u.level);

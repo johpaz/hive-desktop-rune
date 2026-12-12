@@ -170,7 +170,7 @@ pub fn view(s: &State) -> El {
         .min_h(480.0)
         .radius(16.0)
         .fill(vx::ink())
-        // Como la web (OrbitControls): arrastrar desplaza la vista, la rueda acerca o aleja, con Shift gira, y doble clic recentra.
+        // Arrastrar desplaza la vista; Ctrl + rueda acerca, Mayús + rueda gira y doble clic recentra.
         // Con el retrato (que no es 3D) los gestos no hacen nada.
         .on_drag(|s: &mut State, d: &mut rune::Drag, _| {
             let l = &mut s.live;
@@ -200,10 +200,10 @@ pub fn view(s: &State) -> El {
                 return false;
             }
             if s.live.avatar_model {
-                if e.mods.shift {
-                    s.live.drag_yaw(-(e.dx + e.dy));
-                } else {
+                if e.mods.ctrl || e.mods.primary() {
                     s.live.zoom_by((e.dy / 40.0).clamp(-3.0, 3.0));
+                } else if e.mods.shift {
+                    s.live.drag_yaw(-(e.dx + e.dy));
                 }
             }
             true
@@ -229,26 +229,74 @@ fn header(s: &State, w: f32) -> El {
         Bia::Speaking => vx::cyan(),
         Bia::Error => super::theme::red(),
     };
-    let mut state = col().shrink().max_w(w * 0.38).gap(4.0).child(
-        row()
-            .gap(9.0)
-            .center_y()
-            .child(rune::el().size(7.0, 7.0).radius(3.5).fill(tone))
-            .child(
-                text(bia.label("BIA").to_uppercase())
-                    .font(mono(10.5, 2.1))
-                    .color(tone),
-            ),
-    );
-    if s.voice_live
-        && let Some(m) = &s.live.model
-    {
+    let compact = w < 600.0;
+    let state_text = if compact && bia == Bia::Working {
+        "TRABAJANDO".to_string()
+    } else {
+        bia.label("BIA").to_uppercase()
+    };
+    let mut state = col()
+        .key("live/state")
+        .shrink()
+        .max_w(w * if compact { 0.55 } else { 0.38 })
+        .gap(4.0)
+        .child(
+            row()
+                .gap(9.0)
+                .center_y()
+                .child(rune::el().size(7.0, 7.0).radius(3.5).fill(tone))
+                .child(
+                    text(state_text)
+                        .font(mono(10.5, if compact { 1.2 } else { 2.1 }))
+                        .color(tone),
+                ),
+        );
+    if !compact && s.voice_live && let Some(m) = &s.live.model {
         state = state.child(
             text(format!("{} · {}", short_model(m), s.live.voice_id()))
                 .font(mono(10.0, 0.5))
                 .color(vx::dim()),
         );
     }
+    let title = text("HIVELIVE")
+        .key("live/title")
+        .font(mono(10.5, 3.6))
+        .color(vx::gold());
+    let subtitle = text(crate::i18n::t("live.sub"))
+        .key("live/subtitle")
+        .font(TextStyle::new(14.5, 400.0).mono())
+        .color(vx::fg(0.86))
+        .wrap();
+    let content = if compact {
+        col()
+            .w_full()
+            .gap(7.0)
+            .child(
+                row()
+                    .w_full()
+                    .gap(8.0)
+                    .justify_between()
+                    .center_y()
+                    .child(title)
+                    .child(state),
+            )
+            .child(subtitle)
+    } else {
+        row()
+            .w_full()
+            .gap(12.0)
+            .justify_between()
+            .center_y()
+            .child(
+                col()
+                    .shrink()
+                    .grow(1.0)
+                    .gap(5.0)
+                    .child(title)
+                    .child(subtitle),
+            )
+            .child(state)
+    };
     glass()
         .key("live/head")
         .absolute(16.0, 16.0)
@@ -257,26 +305,7 @@ fn header(s: &State, w: f32) -> El {
         .px(18.0)
         .py(12.0)
         .gap(2.0)
-        .child(
-            row()
-                .w_full()
-                .gap(12.0)
-                .justify_between()
-                .center_y()
-                .child(
-                    col()
-                        .shrink()
-                        .grow(1.0)
-                        .gap(5.0)
-                        .child(text("HIVELIVE").font(mono(10.5, 3.6)).color(vx::gold()))
-                        .child(
-                            text(crate::i18n::t("live.sub"))
-                                .font(TextStyle::new(14.5, 400.0).mono())
-                                .color(vx::fg(0.86)),
-                        ),
-                )
-                .child(state),
-        )
+        .child(content)
 }
 
 fn cell(name: &str, value: String) -> El {
@@ -651,7 +680,11 @@ fn transcript(s: &State, w: f32, h: f32) -> El {
     glass()
         .key("live/transcript")
         .absolute(16.0, h - 16.0 - 60.0)
-        .w((w * 0.3).clamp(200.0, 416.0))
+        .w(if w < 600.0 {
+            w - 32.0
+        } else {
+            (w * 0.3).clamp(200.0, 416.0)
+        })
         .h(60.0)
         .px(18.0)
         .py(8.0)
@@ -670,6 +703,7 @@ fn aux(
     ico: &'static rune::Icon,
     on: bool,
     enabled: bool,
+    size: f32,
     press: fn(&mut State),
 ) -> El {
     let c = if on {
@@ -679,8 +713,8 @@ fn aux(
     };
     let b = row()
         .key(key)
-        .size(42.0, 42.0)
-        .radius(21.0)
+        .size(size, size)
+        .radius(size * 0.5)
         .center()
         .fill(vx::ink().alpha(0.8))
         .border(
@@ -691,7 +725,7 @@ fn aux(
                 vx::faint()
             },
         )
-        .child(rune::icon(ico, 17.0).color(c));
+        .child(rune::icon(ico, size * 0.4).color(c));
     if enabled { b.tap(press) } else { b }
 }
 
@@ -710,18 +744,22 @@ fn dock(s: &State, w: f32, h: f32) -> El {
     } else {
         vx::cyan()
     };
+    let compact = w < 600.0;
+    let call_size = if compact { 60.0 } else { 72.0 };
+    let aux_size = if compact { 36.0 } else { 42.0 };
+    let gap = if compact { 8.0 } else { 12.0 };
     let call = row()
         .key("voice")
-        .size(72.0, 72.0)
-        .radius(36.0)
+        .size(call_size, call_size)
+        .radius(call_size * 0.5)
         .center()
         .fill(vx::ink().alpha(0.85))
         .border(1.5, call_tone.alpha(0.7))
         .shadow(0.0, 18.0, call_tone.alpha(if live { 0.35 } else { 0.2 }))
-        .child(rune::icon(call_icon, 26.0).color(call_tone))
+        .child(rune::icon(call_icon, if compact { 22.0 } else { 26.0 }).color(call_tone))
         .tap(|s: &mut State| crate::toggle_voice(s));
     let mut buttons = row()
-        .gap(12.0)
+        .gap(gap)
         .center_y()
         .child(call)
         .child(aux(
@@ -733,6 +771,7 @@ fn dock(s: &State, w: f32, h: f32) -> El {
             },
             cam,
             live,
+            aux_size,
             |s| crate::toggle_media(s, false),
         ))
         .child(aux(
@@ -744,24 +783,33 @@ fn dock(s: &State, w: f32, h: f32) -> El {
             },
             scr,
             live,
+            aux_size,
             |s| crate::toggle_media(s, true),
         ))
         // Elegir micrófono, cámara y salida: abre «Pantalla y audio», y lo que se cambie allí se aplica a la llamada en curso.
-        .child(aux("voice/devices", &icons::SLIDERS, false, true, |s| {
+        .child(aux("voice/devices", &icons::SLIDERS, false, true, aux_size, |s| {
             crate::open_screen(s, crate::Screen::Settings);
             crate::settings::view::select_tab(s, crate::settings::Tab::Display);
         }));
     let mut n = 4.0;
     if live {
-        buttons = buttons.child(aux("voice/interrupt", &icons::VOLUME_X, false, true, |s| {
-            crate::interrupt_voice(s)
-        }));
+        buttons = buttons.child(aux(
+            "voice/interrupt",
+            &icons::VOLUME_X,
+            false,
+            true,
+            aux_size,
+            |s| crate::interrupt_voice(s),
+        ));
         n += 1.0;
     }
-    let row_w = 72.0 + (n - 1.0) * 42.0 + (n - 1.0) * 12.0;
+    let row_w = call_size + (n - 1.0) * aux_size + (n - 1.0) * gap;
     let mut c = col()
         .key("live/dock")
-        .absolute((w - row_w) / 2.0, h - 16.0 - 62.0 - 12.0 - 72.0)
+        .absolute(
+            (w - row_w) / 2.0,
+            h - 16.0 - 62.0 - 12.0 - call_size,
+        )
         .w(row_w)
         .gap(12.0)
         .child(buttons);
@@ -796,9 +844,9 @@ fn view_controls(s: &State, h: f32) -> El {
     if !s.live.avatar_model {
         return c;
     }
-    c.child(btn("live/zoom-in", &icons::PLUS, |s| s.live.zoom_by(2.0)))
+    c.child(btn("live/zoom-in", &icons::PLUS, |s| s.live.zoom_by(1.0)))
         .child(btn("live/zoom-out", &icons::MINUS, |s| {
-            s.live.zoom_by(-2.0)
+            s.live.zoom_by(-1.0)
         }))
         .child(btn("live/rot-l", &icons::ARROW_LEFT, |s| {
             s.live.drag_yaw(-25.0)

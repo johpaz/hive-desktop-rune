@@ -134,7 +134,7 @@ fn uniforms(p: &Params, aspect: f32, model: Mat4, flat: [f32; 4], textured: bool
             let d = norm([3.0, 5.0, 6.0]);
             [d[0], d[1], d[2], 0.0]
         },
-        l1c: [l1[0] * 0.7, l1[1] * 0.7, l1[2] * 0.7, 0.0],
+        l1c: [l1[0], l1[1], l1[2], 0.0],
         l2d: {
             let d = norm([-4.0, 2.0, 3.0]);
             [d[0], d[1], d[2], 0.0]
@@ -142,7 +142,7 @@ fn uniforms(p: &Params, aspect: f32, model: Mat4, flat: [f32; 4], textured: bool
         l2c: [l2[0] * 0.35, l2[1] * 0.35, l2[2] * 0.35, 0.0],
         pl_pos: [pl[0], pl[1], pl[2], 7.0],
         pl_col: [tint[0] * power, tint[1] * power, tint[2] * power, 1.7],
-        ambient: [0.85, 0.85, 0.85, 0.0],
+        ambient: [1.6, 1.6, 1.6, 0.0],
         flat_col: flat,
         flags: [
             if textured { 1.0 } else { 0.0 },
