@@ -1378,7 +1378,7 @@ mod tests {
         assert_eq!(build(&a).draws, build(&b).draws);
     }
 
-    // ── paquetes, oráculo y hologramas ──
+    // ── paquetes y hologramas ──
 
     fn count_shape(f: &SceneFrame, m: Material, shape: Shape) -> usize {
         f.draws

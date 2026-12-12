@@ -1088,7 +1088,7 @@ mod tests {
         assert_eq!(
             std::mem::size_of::<Globals>(),
             64 + 11 * 16,
-            "matriz + 11 vectores (con la luz del oráculo)"
+            "matriz + 11 vectores"
         );
         assert_eq!(std::mem::size_of::<PostParams>(), 32);
     }

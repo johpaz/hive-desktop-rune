@@ -15,7 +15,6 @@ mod meeting;
 mod meeting_ui;
 mod ocr;
 mod office;
-mod oracle;
 mod realtime;
 mod remote;
 mod runs;
@@ -177,7 +176,6 @@ struct Msg {
 struct State {
     ocr: ocr::Ocr,
     computer: computer::Computer,
-    oracle: oracle::Oracle,
     shared: Arc<Mutex<Shared>>,
     shown: Shared,
     chat_ready: bool,
@@ -288,7 +286,6 @@ impl State {
         State {
             ocr: Default::default(),
             computer: Default::default(),
-            oracle: Default::default(),
             webchat: Default::default(),
             shared,
             shown: Shared::default(),
@@ -3703,7 +3700,6 @@ fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
         }
         changed |= s.ocr.sync();
         changed |= s.computer.sync();
-        changed |= s.oracle.sync();
         let synced = s.sys.sync();
         if synced {
             let user = s.sys.shown.user.clone();
@@ -9227,11 +9223,11 @@ mod ui_tests {
     fn pump_remote(rt: &mut Runtime<State>, done: fn(&State) -> bool) {
         let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !done(&rt.state) && std::time::Instant::now() < end {
-            rt.update_if(|s: &mut State, _| s.computer.sync() | s.oracle.sync());
+            rt.update_if(|s: &mut State, _| s.computer.sync());
             rt.frame(1.0 / 60.0);
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        rt.update_if(|s: &mut State, _| s.computer.sync() | s.oracle.sync());
+        rt.update_if(|s: &mut State, _| s.computer.sync());
         for _ in 0..5 {
             rt.frame(1.0 / 60.0);
         }
@@ -9310,61 +9306,6 @@ mod ui_tests {
         );
     }
 
-    #[test]
-    fn the_oracle_tab_sends_the_key_only_when_one_is_typed_and_never_shows_it_back() {
-        let status = |enabled: bool| json!({"settings":{"enabled":enabled,"endpoint":"https://oraculo.example/v1","model":"m","self_hosted":false,"timeout_ms":5000,"max_corrections":2,"min_confidence":0.8,"support_threshold":0.5},"has_api_key":true,"status":null});
-        let (port, server) = fake_http(
-            move |m, p, _, body| match (m, p) {
-                ("GET", "/api/oracle") => (200, status(false)),
-                ("PUT", "/api/oracle") => {
-                    let sent: Value = serde_json::from_str(body).unwrap();
-                    match sent["enabled"] == json!(true)
-                        && sent["max_corrections"] == json!(3)
-                        && sent.get("api_key").is_none()
-                    {
-                        true => (200, status(true)),
-                        false => (400, json!({"error":format!("inesperado: {sent}")})),
-                    }
-                }
-                _ => (404, json!({})),
-            },
-            3,
-        );
-        let mut rt = settings_rt_sized(port, Tab::Oracle, (1100.0, 2600.0));
-        click(&mut rt, "oracle/refresh");
-        pump_remote(&mut rt, |s| s.oracle.remote.shown.loaded);
-        assert_eq!(
-            (
-                rt.state.oracle.endpoint.text.as_str(),
-                rt.state.oracle.has_key(),
-                rt.state.oracle.key.text.as_str()
-            ),
-            ("https://oraculo.example/v1", true, ""),
-            "the saved key is not shown back"
-        );
-        assert!(!rt.state.oracle.dirty());
-        click(&mut rt, "oracle/enabled");
-        click(&mut rt, "oracle/corr/3");
-        assert!(
-            rt.state.oracle.body().get("api_key").is_none(),
-            "no key typed, none sent"
-        );
-        click(&mut rt, "oracle/save");
-        pump_remote(&mut rt, |s| {
-            s.oracle.remote.shown.value["settings"]["enabled"] == json!(true)
-        });
-        assert!(
-            !rt.state.oracle.dirty() && rt.state.oracle.remote.shown.error.is_none(),
-            "{:?}",
-            rt.state.oracle.remote.shown.error
-        );
-        // Typing a key makes the form dirty and the key travels once, then the field is empty again.
-        rt.state.oracle.key = rune::TextEdit::new("sk-nueva").secure();
-        assert!(rt.state.oracle.dirty());
-        assert_eq!(rt.state.oracle.body()["api_key"], "sk-nueva");
-        drop(server);
-    }
-
     /// Contrato real: el escritorio contra el gateway del SDK, sin servidores falsos.
     /// Necesita una copia aislada de un perfil Hive (`hive-gateway-rust --prepare-test-home ORIGEN DESTINO`):
     /// `HIVE_RUNE_PROFILE=<copia> HIVE_GATEWAY_BIN=<gateway> cargo test -- --ignored real_gateway_contract`
@@ -9405,7 +9346,6 @@ mod ui_tests {
             "/api/system-stats",
             "/api/activity-stats?hours=12",
             "/api/setup/status",
-            "/api/oracle",
             "/api/ocr",
             "/api/computer",
             "/api/notes",
@@ -9522,31 +9462,24 @@ mod ui_tests {
 
         st.ocr.refresh(&conn);
         st.computer.load(&conn);
-        st.oracle.load(&conn);
         let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
         while std::time::Instant::now() < end {
             st.ocr.sync();
             st.computer.sync();
-            st.oracle.sync();
-            if st.ocr.shown.loaded
-                && st.computer.remote.shown.loaded
-                && st.oracle.remote.shown.loaded
-            {
+            if st.ocr.shown.loaded && st.computer.remote.shown.loaded {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         assert!(
             st.ocr.shown.error.is_none()
-                && st.computer.remote.shown.error.is_none()
-                && st.oracle.remote.shown.error.is_none(),
-            "{:?} {:?} {:?}",
+                && st.computer.remote.shown.error.is_none(),
+            "{:?} {:?}",
             st.ocr.shown.error,
-            st.computer.remote.shown.error,
-            st.oracle.remote.shown.error
+            st.computer.remote.shown.error
         );
         assert!(
-            !st.ocr.shown.settings.enabled && !st.computer.enabled && !st.oracle.enabled,
+            !st.ocr.shown.settings.enabled && !st.computer.enabled,
             "lo peligroso viene apagado"
         );
         assert!(
@@ -10166,15 +10099,21 @@ mod ui_tests {
     }
 
     #[test]
-    fn the_wheel_zooms_bia_shift_turns_it_and_the_buttons_and_double_click_recentre() {
+    fn ctrl_wheel_and_buttons_zoom_bia_while_plain_wheel_does_not_move_the_view() {
         let mut rt = live_rt();
         let (x, y) = rt.find(live::stage::SLOT_KEY).unwrap();
         let d0 = rt.state.live.dist;
         rt.wheel_event(rune::WheelEvent::new(0.0, 80.0).at(x, y));
         rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.live.dist, d0, "la rueda normal no acerca");
+        assert_eq!(rt.state.live.yaw, 0.0, "la rueda normal tampoco gira");
+        let mut zoom = rune::WheelEvent::new(0.0, 80.0).at(x, y);
+        zoom.mods.ctrl = true;
+        rt.wheel_event(zoom);
+        rt.frame(1.0 / 60.0);
         assert!(
             rt.state.live.dist < d0,
-            "rueda hacia arriba acerca: {} → {}",
+            "Ctrl + rueda hacia arriba acerca: {} → {}",
             d0,
             rt.state.live.dist
         );

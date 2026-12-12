@@ -1,5 +1,5 @@
 //! Lectura y guardado de un documento de ajustes del gateway desde un hilo, para las pestañas que lo edita
-//! una persona (Control del equipo, Oráculo). Quien lo usa guarda el JSON tal como llegó y construye su formulario.
+//! una persona (Control del equipo). Quien lo usa guarda el JSON tal como llegó y construye su formulario.
 use crate::settings::api::{ApiError, Conn, request};
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};

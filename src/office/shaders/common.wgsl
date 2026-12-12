@@ -8,7 +8,7 @@ struct Globals {
   dir_color: vec4<f32>,    // rgb * intensidad
   pl_pos: vec4<f32>,       // xyz, w = distancia
   pl_color: vec4<f32>,     // rgb * intensidad, w = decaimiento
-  ol_pos: vec4<f32>,       // luz del oráculo: xyz, w = distancia (0 = apagada)
+  ol_pos: vec4<f32>,       // segunda luz puntual: xyz, w = distancia (0 = apagada)
   ol_color: vec4<f32>,     // rgb * intensidad, w = decaimiento
   view: vec4<f32>,         // ancho y alto en píxeles, densidad de píxeles
 };

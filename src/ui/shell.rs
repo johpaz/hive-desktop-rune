@@ -143,7 +143,6 @@ fn is_active(s: &State, item: &Item) -> bool {
                         | Tab::Mcp
                         | Tab::Ocr
                         | Tab::Computer
-                        | Tab::Oracle
                         | Tab::Ethics
                         | Tab::Profile
                         | Tab::Display
@@ -275,7 +274,6 @@ pub fn sidebar(s: &State) -> El {
                         &icons::MONITOR_COG,
                         Tab::Computer,
                     ),
-                    ("nav/oracle", "nav.oracle", &icons::SHIELD, Tab::Oracle),
                     (
                         "nav/ethics",
                         "nav.ethics",

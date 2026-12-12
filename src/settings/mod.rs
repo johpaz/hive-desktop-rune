@@ -27,7 +27,6 @@ pub enum Tab {
     Mcp,
     Ocr,
     Computer,
-    Oracle,
     Ethics,
     Profile,
     Display,

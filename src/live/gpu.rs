@@ -760,8 +760,9 @@ mod tests {
             }
         }
         assert!(count > 1_000, "el torso está dentro de la zona medida: {count}");
+        eprintln!("luminosidad media del torso: {}", sum / count);
         assert!(
-            sum / count > 45,
+            sum / count > 60,
             "el traje conserva detalle sobre el fondo: luminosidad media {}",
             sum / count
         );

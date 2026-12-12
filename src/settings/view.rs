@@ -60,7 +60,6 @@ pub fn select_tab(s: &mut State, tab: Tab) {
         }
         (Tab::Ocr, Some(c)) if !s.ocr.shown.loaded => s.ocr.refresh(&c),
         (Tab::Computer, Some(c)) if !s.computer.remote.shown.loaded => s.computer.load(&c),
-        (Tab::Oracle, Some(c)) if !s.oracle.remote.shown.loaded => s.oracle.load(&c),
         _ => {}
     }
     if tab == Tab::Display {
@@ -316,7 +315,6 @@ pub fn settings_view(s: &State) -> El {
     match s.settings.tab {
         Tab::Ocr => return crate::ocr::page(s),
         Tab::Computer => return crate::computer::page(s),
-        Tab::Oracle => return crate::oracle::page(s),
         Tab::Ethics => return crate::ui::system_pages::ethics(s),
         Tab::Profile => return crate::ui::system_pages::profile(s),
         Tab::Display => return crate::ui::system_pages::display(s),
