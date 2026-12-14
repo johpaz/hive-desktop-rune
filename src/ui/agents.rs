@@ -137,6 +137,15 @@ fn caption(t: &str, color: Color) -> El {
         .color(color)
 }
 
+fn actions(s: &State, first: El, second: El) -> El {
+    let buttons = if s.content_width() < 380.0 {
+        col().w_full()
+    } else {
+        row()
+    };
+    buttons.gap(10.0).child(first).child(second)
+}
+
 fn hero(s: &State) -> El {
     let agents = &s.settings.shown.agents;
     let active = agents.iter().filter(|a| a.enabled).count();
@@ -242,18 +251,21 @@ fn hero(s: &State) -> El {
     card()
         .key("agents/hero")
         .w_full()
-        .px(24.0)
+        .px(if s.content_width() < 380.0 {
+            14.0
+        } else {
+            24.0
+        })
         .py(20.0)
         .gap(8.0)
         .child(
             (if s.content_width() < 920.0 {
                 col()
             } else {
-                row()
+                row().flex_wrap()
             })
             .w_full()
             .gap(16.0)
-            .flex_wrap()
             .justify_between()
             .child(
                 col()
@@ -296,7 +308,11 @@ fn hero(s: &State) -> El {
             )
             .child(
                 (if s.content_width() < 920.0 {
-                    row().w_full().flex_wrap().justify_between().center_y()
+                    if s.content_width() < 380.0 {
+                        col().w_full()
+                    } else {
+                        row().w_full().flex_wrap().justify_between().center_y()
+                    }
                 } else {
                     col().items_end()
                 })
@@ -307,7 +323,7 @@ fn hero(s: &State) -> El {
                         .child(stat(active, "activos", th::green()))
                         .child(stat(specialists, "especialistas", th::blue())),
                 )
-                .child(row().gap(10.0).child(sync).child(deploy)),
+                .child(actions(s, sync, deploy)),
             ),
         )
         .children(warning)
@@ -630,9 +646,15 @@ fn node_hex(a: &Agent, coord: bool, selected: bool, x: f32, y: f32) -> El {
                 .font(TextStyle::new(8.0, 600.0).tracking(1.4))
                 .color(th::amber().alpha(0.7))
         } else {
-            text(crate::i18n::tf("agents.tools_skills", &[("tools", &tools.to_string()), ("skills", &skills.to_string())]))
-                .font(TextStyle::new(8.0, 500.0))
-                .color(th::text_muted())
+            text(crate::i18n::tf(
+                "agents.tools_skills",
+                &[
+                    ("tools", &tools.to_string()),
+                    ("skills", &skills.to_string()),
+                ],
+            ))
+            .font(TextStyle::new(8.0, 500.0))
+            .color(th::text_muted())
         });
     col()
         .key(key)
@@ -730,6 +752,7 @@ fn hive_map(s: &State, current_id: Option<&str>) -> El {
         .border(1.0, th::border_subtle())
         .child(
             row()
+                .shrink()
                 .gap(12.0)
                 .center_y()
                 .child(
@@ -743,6 +766,7 @@ fn hive_map(s: &State, current_id: Option<&str>) -> El {
                 )
                 .child(
                     col()
+                        .shrink()
                         .gap(2.0)
                         .child(
                             text(crate::i18n::t("agents.map_caps"))
@@ -773,7 +797,11 @@ fn hive_map(s: &State, current_id: Option<&str>) -> El {
         .w_full()
         .grow(1.0)
         .min_w(0.0)
-        .min_h(540.0)
+        .min_h(if s.content_width() < 920.0 {
+            0.0
+        } else {
+            540.0
+        })
         .child(head)
         .child(col().w_full().padding(12.0).items_center().child(fitted))
 }
@@ -875,7 +903,11 @@ fn editor(s: &State) -> El {
         .key("agents/editor")
         .grow(1.0)
         .min_w(0.0)
-        .padding(22.0)
+        .padding(if s.content_width() < 380.0 {
+            14.0
+        } else {
+            22.0
+        })
         .gap(14.0)
         .child(
             row()
@@ -932,9 +964,10 @@ fn editor(s: &State) -> El {
         ))
         .child(
             row()
+                .flex_wrap()
                 .w_full()
                 .gap(14.0)
-                .child(col().grow(1.0).w(0.0).child(labelled(
+                .child(col().grow(1.0).min_w(160.0).child(labelled(
                     crate::i18n::t("agents.tone"),
                     field(
                         &f.tone,
@@ -945,7 +978,7 @@ fn editor(s: &State) -> El {
                         },
                     ),
                 )))
-                .child(col().grow(1.0).w(0.0).child(labelled(
+                .child(col().grow(1.0).min_w(160.0).child(labelled(
                     crate::i18n::t("agents.max_iterations_short"),
                     field(
                         &f.iters,
@@ -958,7 +991,7 @@ fn editor(s: &State) -> El {
                 ))),
         )
         .child(toggle)
-        .child(row().gap(10.0).child(save).child(cancel));
+        .child(actions(s, save, cancel));
     if let Some(e) = &s.settings.shown.error {
         c = c.child(text(e.clone()).font(type_::LABEL).color(th::red()).wrap());
     }
@@ -1092,7 +1125,11 @@ fn create_form(s: &State) -> El {
     let mut c = card()
         .key("agents/new")
         .w(640.0_f32.min((s.content_width() - 32.0).max(0.0)))
-        .padding(26.0)
+        .padding(if s.content_width() < 380.0 {
+            14.0
+        } else {
+            26.0
+        })
         .gap(16.0)
         .child(
             row()
@@ -1109,6 +1146,7 @@ fn create_form(s: &State) -> El {
                 )
                 .child(
                     col()
+                        .shrink()
                         .gap(2.0)
                         .child(
                             text(crate::i18n::t("agents.new.title"))
@@ -1136,7 +1174,11 @@ fn create_form(s: &State) -> El {
             field(
                 &f.desc,
                 "agents/n/desc".into(),
-                crate::i18n::t("agents.new.description_hint"),
+                crate::i18n::t(if s.content_width() < 600.0 {
+                    "agents.what_it_does"
+                } else {
+                    "agents.new.description_hint"
+                }),
                 |s: &mut State| &mut s.settings.new_agent.as_mut().expect("formulario").desc,
             ),
         ))
@@ -1222,11 +1264,17 @@ fn create_form(s: &State) -> El {
     if let Some(e) = &s.settings.shown.error {
         c = c.child(text(e.clone()).font(type_::LABEL).color(th::red()).wrap());
     }
-    c.child(row().gap(10.0).child(create).child(cancel))
+    c.child(actions(s, create, cancel))
 }
 
 /// El perfil de un agente: identidad y lo que tiene asignado (la «loadout» de la web).
 fn detail(s: &State, a: &Agent) -> El {
+    let stacked = s.content_width() < 720.0;
+    let padding = if s.content_width() < 400.0 {
+        14.0
+    } else {
+        22.0
+    };
     let coord = core_id(&s.settings.shown.agents) == Some(a.id.as_str());
     let accent = if coord { th::amber() } else { th::blue() };
     let provider = s
@@ -1261,35 +1309,37 @@ fn detail(s: &State, a: &Agent) -> El {
             .unwrap_or_else(|| "herramienta".into())
     };
     let info = |icon: &'static rune::Icon, label: &str, value: String, sub: Option<String>| {
-        col()
-            .grow(1.0)
-            .w(0.0)
-            .px(16.0)
-            .py(12.0)
-            .gap(5.0)
-            .radius(12.0)
-            .fill(th::glass())
-            .border(1.0, th::border_base())
-            .child(
-                row()
-                    .gap(7.0)
-                    .center_y()
-                    .child(rune::icon(icon, 12.0).color(th::muted_foreground()))
-                    .child(caption(label, th::text_muted())),
-            )
-            .child(
-                text(value)
-                    .font(TextStyle::new(14.0, 600.0))
-                    .color(th::foreground())
-                    .wrap(),
-            )
-            .child(match sub {
-                Some(t) => text(t)
-                    .font(TextStyle::new(10.5, 400.0).mono())
-                    .color(th::text_muted())
-                    .wrap(),
-                None => col(),
-            })
+        (if stacked {
+            col().w_full()
+        } else {
+            col().grow(1.0).w(0.0)
+        })
+        .px(16.0)
+        .py(12.0)
+        .gap(5.0)
+        .radius(12.0)
+        .fill(th::glass())
+        .border(1.0, th::border_base())
+        .child(
+            row()
+                .gap(7.0)
+                .center_y()
+                .child(rune::icon(icon, 12.0).color(th::muted_foreground()))
+                .child(caption(label, th::text_muted())),
+        )
+        .child(
+            text(value)
+                .font(TextStyle::new(14.0, 600.0))
+                .color(th::foreground())
+                .wrap(),
+        )
+        .child(match sub {
+            Some(t) => text(t)
+                .font(TextStyle::new(10.5, 400.0).mono())
+                .color(th::text_muted())
+                .wrap(),
+            None => col(),
+        })
     };
     let back = row()
         .key("agents/back")
@@ -1305,13 +1355,12 @@ fn detail(s: &State, a: &Agent) -> El {
     let identity = card()
         .key("agents/identity")
         .w_full()
-        .padding(24.0)
+        .padding(padding)
         .gap(14.0)
         .child(
-            row()
+            (if stacked { col() } else { row() })
                 .w_full()
                 .gap(14.0)
-                .flex_wrap()
                 .justify_between()
                 .child(
                     row()
@@ -1335,7 +1384,10 @@ fn detail(s: &State, a: &Agent) -> El {
                                 .child(caption(crate::i18n::t("agents.node_identity"), accent))
                                 .child(
                                     text(a.name.clone())
-                                        .font(TextStyle::new(28.0, 800.0))
+                                        .font(TextStyle::new(
+                                            if stacked { 22.0 } else { 28.0 },
+                                            800.0,
+                                        ))
                                         .color(th::foreground())
                                         .wrap(),
                                 ),
@@ -1375,7 +1427,7 @@ fn detail(s: &State, a: &Agent) -> El {
             .wrap(),
         )
         .child(
-            row()
+            (if stacked { col() } else { row() })
                 .w_full()
                 .gap(14.0)
                 .child(info(
@@ -1421,6 +1473,7 @@ fn detail(s: &State, a: &Agent) -> El {
         grid = grid.child(
             row()
                 .key(format!("agents/tool/{t}"))
+                .min_w(196.0)
                 .w(250.0)
                 .grow(1.0)
                 .px(14.0)
@@ -1469,47 +1522,50 @@ fn detail(s: &State, a: &Agent) -> El {
     let loadout = card()
         .key("agents/loadout")
         .w_full()
-        .padding(22.0)
+        .padding(padding)
         .gap(14.0)
         .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .child(
-                    row()
-                        .gap(12.0)
-                        .center_y()
-                        .child(
-                            row()
-                                .size(34.0, 34.0)
-                                .radius(9.0)
-                                .center()
-                                .fill(th::green().alpha(0.12))
-                                .border(1.0, th::green().alpha(0.3))
-                                .child(rune::icon(&icons::WRENCH, 16.0).color(th::green())),
-                        )
-                        .child(
-                            col()
-                                .gap(2.0)
-                                .child(
-                                    text(crate::i18n::t("agents.loadout_caps"))
-                                        .font(TextStyle::new(13.0, 700.0).tracking(2.0))
-                                        .color(th::foreground()),
-                                )
-                                .child(
-                                    text(crate::i18n::t("agents.loadout_sub"))
-                                        .font(TextStyle::new(11.0, 400.0))
-                                        .color(th::text_muted()),
-                                ),
-                        ),
-                )
-                .child(
-                    row()
-                        .gap(22.0)
-                        .child(count(tools.len(), "Tools", th::green()))
-                        .child(count(skills.len(), "Skills", th::amber())),
-                ),
+            (if stacked {
+                col().gap(12.0)
+            } else {
+                row().justify_between().center_y()
+            })
+            .w_full()
+            .child(
+                row()
+                    .gap(12.0)
+                    .center_y()
+                    .child(
+                        row()
+                            .size(34.0, 34.0)
+                            .radius(9.0)
+                            .center()
+                            .fill(th::green().alpha(0.12))
+                            .border(1.0, th::green().alpha(0.3))
+                            .child(rune::icon(&icons::WRENCH, 16.0).color(th::green())),
+                    )
+                    .child(
+                        col()
+                            .shrink()
+                            .gap(2.0)
+                            .child(
+                                text(crate::i18n::t("agents.loadout_caps"))
+                                    .font(TextStyle::new(13.0, 700.0).tracking(2.0))
+                                    .color(th::foreground()),
+                            )
+                            .child(
+                                text(crate::i18n::t("agents.loadout_sub"))
+                                    .font(TextStyle::new(11.0, 400.0))
+                                    .color(th::text_muted()),
+                            ),
+                    ),
+            )
+            .child(
+                row()
+                    .gap(22.0)
+                    .child(count(tools.len(), "Tools", th::green()))
+                    .child(count(skills.len(), "Skills", th::amber())),
+            ),
         )
         .child(caption(
             crate::i18n::t("agents.tools_available"),
@@ -1566,6 +1622,14 @@ pub fn view(s: &State) -> El {
             .scroll(ScrollSpec {
                 stick_bottom: false,
             });
+    }
+    if s.agents_editing && s.content_width() < 920.0 && cur.is_some() {
+        return col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .padding(16.0)
+            .child(editor(s).w_full().min_h(0.0));
     }
     let body = match cur {
         None => col()

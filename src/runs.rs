@@ -204,6 +204,7 @@ pub struct Runs {
     pub status: String,
     pub kind: String,
     pub fixed_agent: Option<String>,
+    pub filters_open: bool,
     pub open_id: Option<String>,
 }
 

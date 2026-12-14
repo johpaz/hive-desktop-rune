@@ -13,7 +13,9 @@ use crate::ui::{icons, theme as th};
 /// Filas que se pintan como máximo en las listas largas (hay cientos de herramientas).
 const MAX_ROWS: usize = 60;
 /// Ancho mínimo de una tarjeta de la rejilla: tres por fila en una ventana normal.
-const CARD_W: f32 = 340.0;
+const CARD_W: f32 = 280.0;
+/// Tope al que crece una tarjeta cuando sobra espacio en su fila (evita tarjetas gigantes con 1–2 por fila).
+const CARD_MAX_W: f32 = 380.0;
 
 pub(crate) fn button(
     label: &str,
@@ -113,7 +115,7 @@ pub(crate) fn grid() -> El {
 pub(crate) fn header(eyebrow: &str, pre: &str, accent: &str, sub: &str, right: Option<El>) -> El {
     let left = col()
         .shrink()
-        .min_w(280.0)
+        .min_w(232.0)
         .grow(1.0)
         .gap(8.0)
         .child(
@@ -332,7 +334,7 @@ pub fn settings_view(s: &State) -> El {
     col().w_full().grow(1.0).min_h(0.0).child(
         col()
             .w_full()
-            .padding(28.0)
+            .padding(settings_margin(s))
             .gap(20.0)
             .child(banners(s))
             .child(page)
@@ -407,6 +409,8 @@ fn providers(s: &State) -> El {
         .child(
             row()
                 .w_full()
+                .gap(8.0)
+                .flex_wrap()
                 .justify_between()
                 .center_y()
                 .child(
@@ -505,8 +509,9 @@ fn provider_card(s: &State, p: &Provider) -> El {
     let cfg_id = id.clone();
     let mut c = cardx()
         .key(format!("prov/{id}"))
-        .w(CARD_W.min(s.content_width() - 56.0))
-        .min_w(CARD_W.min(s.content_width() - 56.0))
+        .w(CARD_W.min(s.content_width() - 2.0 * settings_margin(s)))
+        .min_w(CARD_W.min(s.content_width() - 2.0 * settings_margin(s)))
+        .max_w(CARD_MAX_W)
         .grow(1.0)
         .padding(18.0)
         .gap(12.0)
@@ -521,10 +526,13 @@ fn provider_card(s: &State, p: &Provider) -> El {
         .child(
             row()
                 .w_full()
+                .flex_wrap()
+                .gap(8.0)
                 .justify_between()
                 .center_y()
                 .child(
                     row()
+                        .min_w(158.0)
                         .shrink()
                         .grow(1.0)
                         .gap(12.0)
@@ -993,6 +1001,27 @@ fn provider_models(s: &State, p: &Provider) -> El {
 
 // ─── Canales ─────────────────────────────────────────────────────────────────
 
+fn settings_margin(s: &State) -> f32 {
+    if s.content_width() < 440.0 {
+        14.0
+    } else {
+        28.0
+    }
+}
+
+fn channel_field(
+    edit: &TextEdit,
+    key: String,
+    label: &str,
+    pick: impl for<'a> Fn(&'a mut State) -> &'a mut TextEdit + 'static,
+) -> El {
+    col()
+        .w_full()
+        .gap(4.0)
+        .child(text(label).font(type_::LABEL).color(th::muted_foreground()))
+        .child(field(edit, key, "", pick))
+}
+
 fn channels(s: &State) -> El {
     let all = &s.settings.shown.channels;
     let is_active = |c: &super::api::Channel| c.enabled && c.active;
@@ -1006,7 +1035,7 @@ fn channels(s: &State) -> El {
             _ => true,
         })
         .collect();
-    let mut tabs = row().gap(6.0);
+    let mut tabs = row().w_full().gap(6.0).flex_wrap();
     for (i, (name, n)) in [
         (crate::i18n::t("common.all"), n_all),
         (crate::i18n::t("common.active_pl"), n_act),
@@ -1039,93 +1068,91 @@ fn channels(s: &State) -> El {
                 .color(Color::WHITE),
         )
         .tap(|s: &mut State| s.settings.add_open = !s.settings.add_open);
-    let top = row()
-        .w_full()
-        .gap(16.0)
-        .flex_wrap()
-        .justify_between()
-        .items_end()
-        .child(
-            row()
-                .shrink()
-                .grow(1.0)
-                .gap(14.0)
-                .items_end()
-                .child(icon_box(&icons::LAYERS, th::blue(), 44.0))
-                .child(
-                    col()
-                        .shrink()
-                        .gap(6.0)
-                        .child(
-                            text(crate::i18n::t("settings.channels.title_caps"))
-                                .font(TextStyle::new(32.0, 800.0))
-                                .color(th::foreground()),
-                        )
-                        .child(
-                            text(crate::i18n::t("settings.channels.sub"))
-                                .font(type_::BODY.lh(20.0))
-                                .color(th::muted_foreground()),
-                        ),
-                ),
-        )
-        .child(
-            row()
-                .gap(12.0)
-                .child(refresh_button(s, crate::i18n::t("settings.providers.sync")))
-                .child(new_btn),
-        );
-    let status = cardx().w_full().px(20.0).py(14.0).child(
+    let compact = s.content_width() < 370.0;
+    let top = (if s.content_width() < 700.0 {
+        col()
+    } else {
+        row().justify_between().items_end()
+    })
+    .w_full()
+    .gap(16.0)
+    .child(
         row()
-            .w_full()
-            .justify_between()
-            .center_y()
+            .shrink()
+            .grow(1.0)
+            .gap(14.0)
+            .items_end()
+            .child(icon_box(&icons::LAYERS, th::blue(), 44.0))
             .child(
-                row()
-                    .gap(14.0)
-                    .center_y()
-                    .child(icon_box(&icons::ZAP, th::blue(), 36.0))
+                col()
+                    .shrink()
+                    .gap(6.0)
                     .child(
-                        col()
-                            .gap(3.0)
-                            .child(
-                                text(crate::i18n::t("settings.channels.status_caps"))
-                                    .font(mono(9.5, 1.8))
-                                    .color(th::blue()),
-                            )
-                            .child(
-                                row()
-                                    .gap(0.0)
-                                    .child(
-                                        text(crate::i18n::t("settings.channels.you_have"))
-                                            .font(type_::BODY)
-                                            .color(th::foreground()),
-                                    )
-                                    .child(
-                                        text(n_act.to_string())
-                                            .font(TextStyle::new(13.0, 700.0))
-                                            .color(th::blue()),
-                                    )
-                                    .child(
-                                        text(crate::i18n::t("settings.channels.processing"))
-                                            .font(type_::BODY)
-                                            .color(th::foreground()),
-                                    ),
-                            ),
+                        text(crate::i18n::t("settings.channels.title_caps"))
+                            .font(TextStyle::new(32.0, 800.0))
+                            .color(th::foreground()),
+                    )
+                    .child(
+                        text(crate::i18n::t("settings.channels.sub"))
+                            .font(type_::BODY.lh(20.0))
+                            .color(th::muted_foreground()),
                     ),
-            )
-            .child(
-                text("HIVE NODE SECURE")
-                    .font(mono(9.5, 1.6))
-                    .color(th::text_muted()),
             ),
+    )
+    .child(
+        (if compact { col().w_full() } else { row() })
+            .gap(10.0)
+            .child(refresh_button(s, crate::i18n::t("settings.providers.sync")))
+            .child(new_btn),
     );
+    let status = cardx()
+        .w_full()
+        .padding(if compact { 12.0 } else { 16.0 })
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .gap(10.0)
+                .center_y()
+                .flex_wrap()
+                .child(
+                    row()
+                        .shrink()
+                        .gap(12.0)
+                        .center_y()
+                        .child(icon_box(&icons::ZAP, th::blue(), 36.0))
+                        .child(
+                            col()
+                                .shrink()
+                                .gap(3.0)
+                                .child(
+                                    text(crate::i18n::t("settings.channels.status_caps"))
+                                        .font(mono(9.5, 1.8))
+                                        .color(th::blue()),
+                                )
+                                .child(
+                                    text(crate::i18n::tn(
+                                        "settings.channels.processing",
+                                        n_act as u64,
+                                    ))
+                                    .font(type_::BODY)
+                                    .color(th::foreground()),
+                                ),
+                        ),
+                )
+                .child(
+                    text("HIVE NODE SECURE")
+                        .font(mono(9.5, 1.6))
+                        .color(th::text_muted()),
+                ),
+        );
     let mut g = grid();
     for ch in shown {
         g = g.child(channel_card(s, ch));
     }
     col()
         .w_full()
-        .gap(20.0)
+        .gap(if compact { 12.0 } else { 20.0 })
         .child(top)
         .child(status)
         .child(tabs)
@@ -1152,7 +1179,9 @@ fn channel_card(s: &State, ch: &super::api::Channel) -> El {
     let tone = if connected { th::green() } else { th::blue() };
     let open = s.settings.config_open.as_deref() == Some(id.as_str());
     let open_id = id.clone();
-    let mut tags = row().gap(10.0);
+    let width = CARD_W.min((s.content_width() - 2.0 * settings_margin(s)).max(0.0));
+    let padding = if width < 300.0 { 14.0 } else { 20.0 };
+    let mut tags = row().shrink().flex_wrap().gap(8.0);
     if connected {
         tags = tags.child(
             text(crate::i18n::t("common.connected_caps"))
@@ -1171,10 +1200,11 @@ fn channel_card(s: &State, ch: &super::api::Channel) -> El {
     );
     let mut c = cardx()
         .key(format!("chan/card/{id}"))
-        .w(CARD_W.min(s.content_width() - 56.0))
-        .min_w(CARD_W.min(s.content_width() - 56.0))
+        .w(width)
+        .min_w(width)
+        .max_w(CARD_MAX_W.max(width))
         .grow(1.0)
-        .padding(20.0)
+        .padding(padding)
         .gap(14.0)
         .border(
             1.0,
@@ -1227,13 +1257,13 @@ fn channel_card(s: &State, ch: &super::api::Channel) -> El {
             }
         });
     if open {
-        c = c.child(channel_config(s, ch));
+        c = c.child(channel_config(s, ch, width - 2.0 * padding));
     }
     c
 }
 
 /// La configuración de un canal: activarlo, los datos que pide su tipo y, en WhatsApp por QR, vincular con QR.
-fn channel_config(s: &State, ch: &super::api::Channel) -> El {
+fn channel_config(s: &State, ch: &super::api::Channel, inner_width: f32) -> El {
     let accent = th::amber();
     let id = ch.id.clone();
     let active = ch.enabled && ch.active;
@@ -1287,7 +1317,7 @@ fn channel_config(s: &State, ch: &super::api::Channel) -> El {
             .and_then(|all| all.get(f.key))
             .unwrap_or(&temp);
         let (pick_id, pick_key, secret) = (id.clone(), f.key, f.secret);
-        c = c.child(field(
+        c = c.child(channel_field(
             edit,
             format!("chan/{id}/field/{}", f.key),
             crate::i18n::t(f.hint),
@@ -1356,12 +1386,13 @@ fn channel_config(s: &State, ch: &super::api::Channel) -> El {
         ));
         if let Some(w) = wa {
             let dim = th::muted_foreground();
+            let side = inner_width.clamp(0.0, 240.0);
             c = match (w.status.as_str(), &w.qr) {
                 ("qr", Some(_)) => c
                     .child(
                         rune::el()
                             .key(format!("chan/{}/qr", ch.id))
-                            .size(240.0, 240.0)
+                            .size(side, side)
                             .radius(6.0)
                             .pixels_fit(&s.settings.qr_pixels, rune::SurfaceFit::Fit),
                     )
@@ -1409,7 +1440,7 @@ fn channel_config(s: &State, ch: &super::api::Channel) -> El {
 fn add_channel(s: &State) -> El {
     let accent = th::amber();
     let chosen = s.settings.add_kind.as_deref();
-    let mut kinds = row().gap(6.0).flex_wrap();
+    let mut kinds = row().w_full().gap(6.0).flex_wrap();
     for (kind, label) in super::CHANNEL_KINDS {
         kinds = kinds.child(pill(
             label.to_string(),
@@ -1441,7 +1472,7 @@ fn add_channel(s: &State) -> El {
             let temp = super::blank(f.secret);
             let edit = s.settings.add_fields.get(f.key).unwrap_or(&temp);
             let (pick_key, secret) = (f.key, f.secret);
-            c = c.child(field(
+            c = c.child(channel_field(
                 edit,
                 format!("chan/add/field/{}", f.key),
                 crate::i18n::t(f.hint),
@@ -1473,7 +1504,7 @@ fn needle(s: &State) -> String {
 fn search_box(s: &State, hint: &str) -> El {
     row()
         .w(260.0)
-        .max_w((s.content_width() - 56.0).max(0.0))
+        .max_w((s.content_width() - 2.0 * settings_margin(s)).max(0.0))
         .shrink()
         .child(field(
             &s.settings.filter,
@@ -1541,8 +1572,9 @@ fn tools(s: &State) -> El {
             g.child(
                 cardx()
                     .key(format!("tool/{}", x.id))
-                    .w(CARD_W.min(s.content_width() - 56.0))
-                    .min_w(CARD_W.min(s.content_width() - 56.0))
+                    .w(CARD_W.min(s.content_width() - 2.0 * settings_margin(s)))
+                    .min_w(CARD_W.min(s.content_width() - 2.0 * settings_margin(s)))
+        .max_w(CARD_MAX_W)
                     .grow(1.0)
                     .padding(18.0)
                     .gap(12.0)
@@ -1659,10 +1691,14 @@ fn tools(s: &State) -> El {
         .child(
             row()
                 .w_full()
+                .gap(10.0)
+                .flex_wrap()
                 .justify_between()
                 .center_y()
                 .child(
                     row()
+                        .shrink()
+                        .flex_wrap()
                         .gap(10.0)
                         .center_y()
                         .child(
@@ -1740,8 +1776,9 @@ fn skills(s: &State) -> El {
         g = g.child(
             cardx()
                 .key(format!("skill/{}", x.id))
-                .w(CARD_W.min(s.content_width() - 56.0))
-                .min_w(CARD_W.min(s.content_width() - 56.0))
+                .w(CARD_W.min(s.content_width() - 2.0 * settings_margin(s)))
+                .min_w(CARD_W.min(s.content_width() - 2.0 * settings_margin(s)))
+        .max_w(CARD_MAX_W)
                 .grow(1.0)
                 .padding(18.0)
                 .gap(12.0)
@@ -1832,10 +1869,14 @@ fn skills(s: &State) -> El {
         .child(
             row()
                 .w_full()
+                .gap(10.0)
+                .flex_wrap()
                 .justify_between()
                 .center_y()
                 .child(
                     row()
+                        .shrink()
+                        .flex_wrap()
                         .gap(10.0)
                         .center_y()
                         .child(
@@ -1915,8 +1956,8 @@ fn mcp(s: &State) -> El {
         g = g.child(
             cardx()
                 .key(format!("mcp/{}", m.id))
-                .w((CARD_W + 40.0).min(s.content_width() - 56.0))
-                .min_w((CARD_W + 40.0).min(s.content_width() - 56.0))
+                .w((CARD_W + 40.0).min(s.content_width() - 2.0 * settings_margin(s)))
+                .min_w((CARD_W + 40.0).min(s.content_width() - 2.0 * settings_margin(s)))
                 .grow(1.0)
                 .clip_rounded(14.0)
                 .border(1.0, tone.alpha(0.25))
@@ -2028,10 +2069,14 @@ fn mcp(s: &State) -> El {
         .child(
             row()
                 .w_full()
+                .gap(10.0)
+                .flex_wrap()
                 .justify_between()
                 .center_y()
                 .child(
                     row()
+                        .shrink()
+                        .flex_wrap()
                         .gap(12.0)
                         .center_y()
                         .child(icon_box(&icons::NETWORK, th::blue(), 36.0))

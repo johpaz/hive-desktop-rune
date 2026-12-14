@@ -166,7 +166,7 @@ pub fn page(s: &State) -> El {
     let status = row().w_full().gap(12.0).center_y().flex_wrap()
         .child(icon_box(&icons::MONITOR_COG, tone, 40.0))
         .child(col().gap(3.0).grow(1.0).shrink()
-            .child(row().gap(8.0).center_y().child(text("Control del equipo").font(TextStyle::new(15.0, 700.0)).color(th::foreground())).child(chip(label, tone)))
+            .child(row().w_full().flex_wrap().gap(8.0).center_y().child(text("Control del equipo").font(TextStyle::new(15.0, 700.0)).color(th::foreground())).child(chip(label, tone)))
             .child(text(format!("{actions} acciones en esta sesión.")).font(type_::LABEL).color(th::muted_foreground()))
             .children(no_vision.then(|| text("El modelo del coordinador no ve imágenes: sin visión no puede usar la pantalla. Elige uno con visión en Agentes.").font(type_::LABEL).color(th::amber()).wrap())));
     let stop = row()

@@ -664,10 +664,15 @@ fn new_reel(s: &State) -> El {
             |s| &mut s.video_ui.new_title,
         ))
         .child(label(crate::i18n::t("video.f.idea_optional_caps")))
+        .children((s.content_width() < 440.0).then(|| hint(crate::i18n::t("video.f.idea_hint"))))
         .child(field(
             &u.new_brief,
             "video/new/brief".into(),
-            crate::i18n::t("video.f.idea_hint"),
+            if s.content_width() < 440.0 {
+                ""
+            } else {
+                crate::i18n::t("video.f.idea_hint")
+            },
             |s| &mut s.video_ui.new_brief,
         ))
         .child(label(crate::i18n::t("video.f.resolution_caps")))
@@ -922,6 +927,7 @@ fn editor(s: &State, p: &Value) -> El {
             .justify_between()
             .child(
                 col()
+                    .shrink()
                     .gap(3.0)
                     .child(
                         text(
@@ -1018,12 +1024,15 @@ fn editor(s: &State, p: &Value) -> El {
             th::glass_strong(),
             move |s: &mut State| ask_ai(s, &pj_a, false),
         ))
-        .child(button(
-            crate::i18n::t("video.ai.script"),
-            format!("video/{id}/ai/script"),
-            th::glass_strong(),
-            move |s: &mut State| ask_ai(s, &pj_b, true),
-        ));
+        .child(
+            button(
+                crate::i18n::t("video.ai.script"),
+                format!("video/{id}/ai/script"),
+                th::glass_strong(),
+                move |s: &mut State| ask_ai(s, &pj_b, true),
+            )
+            .max_w((s.content_width() - 96.0).max(0.0)),
+        );
     idea = idea
         .child(label(crate::i18n::t("video.ai.caps")))
         .child(writer)
@@ -1327,6 +1336,7 @@ fn scene_card(s: &State, id: &str, i: usize, sc: &SceneEdit, p: &Value) -> El {
     let mut c = cardx().w_full().padding(14.0).gap(10.0).fill(th::glass());
     c = c.child(
         row()
+            .flex_wrap()
             .w_full()
             .gap(10.0)
             .center_y()
@@ -1679,7 +1689,7 @@ fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
             .as_ref()
             .and_then(|cid| server.iter().find(|c| c["id"] == cid.as_str()).copied());
         let mut c = cardx().w_full().padding(14.0).gap(10.0).fill(th::glass());
-        let mut head = row().w_full().gap(10.0).center_y().child(
+        let mut head = row().w_full().flex_wrap().gap(10.0).center_y().child(
             text(crate::i18n::tf("video.character_n", &[("n", &(i + 1).to_string())]))
                 .font(TextStyle::new(13.5, 700.0))
                 .color(th::foreground()),

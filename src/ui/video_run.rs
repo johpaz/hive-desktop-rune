@@ -254,17 +254,13 @@ pub fn cost_panel(s: &State, id: &str, p: &Value, producing: bool, dirty: bool) 
         let frac = done as f32 / scenes as f32;
         r = r.child(
             row()
-                .w(360.0)
+                .w_full()
+                .max_w(360.0)
                 .h(8.0)
                 .radius(4.0)
                 .fill(th::glass_strong())
-                .child(
-                    rune::el()
-                        .w((360.0 * frac).max(if done > 0 { 8.0 } else { 0.0 }))
-                        .h(8.0)
-                        .radius(4.0)
-                        .fill(th::blue()),
-                ),
+                .child(rune::el().grow(frac).h(8.0).radius(4.0).fill(th::blue()))
+                .child(rune::el().grow(1.0 - frac)),
         );
         r = r.child(hint(&crate::i18n::tf("video.run.clips_ready", &[("done", &done.to_string()), ("scenes", &scenes.to_string()), ("pct", &(frac * 100.0).round().to_string()), ("note", if producing { crate::i18n::t("video.run.producing_note") } else { "" })])));
     }

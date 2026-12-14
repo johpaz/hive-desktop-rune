@@ -71,23 +71,29 @@ pub fn step_card(step: u32, title: &str, sub: &str, action: Option<El>, body: El
                 .font(mono(11.0, 0.0))
                 .color(th::blue()),
         );
-    let mut head = row().w_full().gap(10.0).center_y().child(badge).child(
-        col()
-            .grow(1.0)
-            .min_w(0.0)
-            .gap(2.0)
-            .child(
-                text(title.to_string())
-                    .font(TextStyle::new(15.0, 700.0))
-                    .color(th::foreground()),
-            )
-            .child(
-                text(sub.to_string())
-                    .font(TextStyle::new(12.0, 400.0))
-                    .color(th::muted_foreground())
-                    .wrap(),
-            ),
-    );
+    let mut head = row()
+        .w_full()
+        .flex_wrap()
+        .gap(10.0)
+        .center_y()
+        .child(badge)
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(122.0)
+                .gap(2.0)
+                .child(
+                    text(title.to_string())
+                        .font(TextStyle::new(15.0, 700.0))
+                        .color(th::foreground()),
+                )
+                .child(
+                    text(sub.to_string())
+                        .font(TextStyle::new(12.0, 400.0))
+                        .color(th::muted_foreground())
+                        .wrap(),
+                ),
+        );
     if let Some(a) = action {
         head = head.child(a);
     }
@@ -158,16 +164,19 @@ pub fn slider(
     let track = row()
         .key(format!("{key}/track"))
         .w(TRACK_W)
+        .shrink()
         .h(20.0)
         .radius(10.0)
         .fill(th::glass_strong())
         .child(
             rune::el()
-                .w((TRACK_W * frac).max(10.0))
+                .grow(frac)
+                .min_w(8.0)
                 .h(20.0)
                 .radius(10.0)
                 .fill(th::blue().alpha(0.6)),
         )
+        .child(rune::el().grow(1.0 - frac))
         .on_drag(move |s: &mut State, d: &mut rune::Drag, _| {
             if d.phase == rune::Phase::Up && !d.cancelled() {
                 drag(s, crate::a2ui::view::slider_value(d.x, d.w, min, max, step));
@@ -236,6 +245,8 @@ pub fn swatches(
         );
     }
     let custom = row()
+        .w_full()
+        .flex_wrap()
         .gap(8.0)
         .center_y()
         .child(row().w(150.0).child(crate::settings::view::field(

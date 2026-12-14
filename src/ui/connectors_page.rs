@@ -229,6 +229,7 @@ fn card(s: &State, c: &Connector) -> El {
     let mut body = col()
         .key(format!("connector/{}", c.id))
         .w(330.0)
+        .max_w((s.content_width() - 56.0).max(0.0))
         .padding(16.0)
         .gap(12.0)
         .radius(14.0)
@@ -337,12 +338,15 @@ fn card(s: &State, c: &Connector) -> El {
         let mut modes_row = row().w_full().gap(6.0).flex_wrap();
         for m in CONFIRM_MODES {
             let id = c.id.clone();
-            modes_row = modes_row.child(pill(
-                t(&format!("connectors.confirm.modes.{}", m.code())).to_string(),
-                format!("connector/{}/confirm/{}", c.id, m.code()),
-                c.confirm == m,
-                move |s: &mut State| set_confirm(s, &id, m),
-            ));
+            modes_row = modes_row.child(
+                pill(
+                    t(&format!("connectors.confirm.modes.{}", m.code())).to_string(),
+                    format!("connector/{}/confirm/{}", c.id, m.code()),
+                    c.confirm == m,
+                    move |s: &mut State| set_confirm(s, &id, m),
+                )
+                .max_w((s.content_width() - 88.0).clamp(0.0, 298.0)),
+            );
         }
         modes = modes.child(modes_row);
         body = body.child(modes);

@@ -406,10 +406,10 @@ fn queen(b: &mut Builder, o: &OfficeState, processing: bool, active: bool) -> Ve
         b.solid(
             Shape::torus(0.5 - i as f32 * 0.035, 0.075, 8, 28),
             at(chain(&[translate([0.0, *y, 0.0]), rot_x(FRAC_PI_2)])),
-            0x251807,
-            0x000000,
-            0.0,
-            0.52,
+            0x6b4518,
+            AMBER,
+            0.15,
+            0.18,
             0.48,
         );
     }
@@ -430,10 +430,10 @@ fn queen(b: &mut Builder, o: &OfficeState, processing: bool, active: bool) -> Ve
             translate([0.0, 2.25, 0.0]),
             scale([0.7, 0.7 * 0.9, 0.7 * 0.82]),
         ])),
-        0x593c12,
+        0xb87718,
         AMBER,
-        pick(0.24, 0.55),
-        0.48,
+        pick(0.6, 0.9),
+        0.18,
         0.42,
     );
     b.solid(

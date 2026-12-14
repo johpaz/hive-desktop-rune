@@ -429,7 +429,12 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
         .w_full()
         .gap(18.0)
         .flex_wrap()
-        .child(col().grow(1.0).min_w(300.0).child(r))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w((s.content_width() - 96.0).clamp(0.0, 300.0))
+                .child(r),
+        )
         .child(
             col()
                 .gap(6.0)

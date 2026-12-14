@@ -68,7 +68,6 @@ struct Shared {
     login_error: Option<String>,
     logging_in: bool,
     /// La cuenta tiene Google vinculado: la pantalla de acceso ofrece «Continuar con Google».
-    google_login: bool,
     capabilities: Option<Vec<String>>,
 }
 
@@ -359,10 +358,8 @@ fn boot(shared: Arc<Mutex<Shared>>) {
                 match boot_chat(port, &*vault::current()) {
                     Ok(chat) => *CHAT.lock().unwrap() = Some(chat),
                     Err(BootError::NeedsLogin) => {
-                        let google_login = chat::google_login_available(port);
                         let mut sh = shared.lock().unwrap();
                         sh.needs_login = true;
-                        sh.google_login = google_login;
                     }
                     Err(e) => shared.lock().unwrap().chat_error = Some(e.to_string()),
                 }
@@ -423,14 +420,6 @@ fn sign_out(s: &mut State) {
     s.live.catalog = Default::default();
     s.screen = Screen::Chat;
     s.shared.lock().unwrap().needs_login = true;
-    // La pantalla de acceso ofrece «Continuar con Google» si la cuenta lo tiene vinculado.
-    if let Some(Status::Ready { port, .. }) = s.shown.status.clone() {
-        let shared = s.shared.clone();
-        std::thread::spawn(move || {
-            let available = chat::google_login_available(port);
-            shared.lock().unwrap().google_login = available;
-        });
-    }
 }
 
 /// Inicia sesión en un hilo y, con el token, abre el chat. La contraseña no se guarda: se borra
@@ -490,32 +479,6 @@ fn finish_login(shared: &Arc<Mutex<Shared>>, result: Result<Chat, String>) {
         }
         Err(e) => sh.login_error = Some(e),
     }
-}
-
-/// «Continuar con Google»: el gateway da la dirección, la app abre el navegador del sistema y espera el resultado.
-fn do_google_login(s: &mut State, _: &mut Tx) {
-    let Some(Status::Ready { port, .. }) = s.shown.status.clone() else {
-        return;
-    };
-    if s.shown.logging_in {
-        return;
-    }
-    let shared = s.shared.clone();
-    let remember = s.remember;
-    {
-        let mut sh = shared.lock().unwrap();
-        sh.logging_in = true;
-        sh.login_error = Some("Esperando a Google en tu navegador…".into());
-    }
-    std::thread::spawn(move || {
-        let base = format!("http://127.0.0.1:{port}");
-        let result =
-            google::sign_in(&base).and_then(|token| open_session(&shared, port, token, remember));
-        if result.is_ok() {
-            shared.lock().unwrap().login_error = None;
-        }
-        finish_login(&shared, result);
-    });
 }
 
 fn login_card(s: &State) -> El {
@@ -595,19 +558,6 @@ fn login_card(s: &State) -> El {
                 )
                 .tap(|s: &mut State| do_login(s, &mut Tx::default())),
         );
-    if s.shown.google_login {
-        card = card.child(
-            row()
-                .key("login-google")
-                .px(14.0)
-                .py(8.0)
-                .radius(radius::SM)
-                .fill(t.control_off)
-                .center()
-                .child(text("Continuar con Google").font(type_::BODY).color(t.text))
-                .tap(|s: &mut State| do_google_login(s, &mut Tx::default())),
-        );
-    }
     if let Some(e) = &s.shown.login_error {
         card = card.child(
             text(e.clone())
@@ -1544,6 +1494,13 @@ fn demo_agent_new(s: &mut State) {
     s.settings.new_agent = Some(settings::NewAgent::default());
 }
 
+fn demo_agent_edit(s: &mut State) {
+    demo_agents(s);
+    let a = &s.settings.shown.agents[0];
+    s.settings.agent_form = Some(settings::AgentForm::from(a));
+    s.agents_editing = true;
+}
+
 /// Escena `--snap --scene agent-detail`: el perfil del agente elegido.
 fn demo_agent_detail(s: &mut State) {
     demo_agents(s);
@@ -1955,6 +1912,41 @@ fn demo_channels(s: &mut State) {
             ch("whatsapp_qr", "whatsapp_qr", false, "", false)
         ]))
         .unwrap();
+    }
+    s.settings.sync();
+}
+
+fn demo_ocr(s: &mut State) {
+    demo_chat(s);
+    s.screen = Screen::Settings;
+    s.settings.tab = settings::Tab::Ocr;
+}
+
+fn demo_computer(s: &mut State) {
+    demo_chat(s);
+    s.screen = Screen::Settings;
+    s.settings.tab = settings::Tab::Computer;
+}
+
+fn demo_channel_form(s: &mut State) {
+    demo_channels(s);
+    s.settings.add_open = true;
+    s.settings.add_kind = Some("whatsapp".into());
+    s.settings.config_open = Some("discord".into());
+}
+
+fn demo_channel_qr(s: &mut State) {
+    demo_channels(s);
+    s.settings.config_open = Some("whatsapp_qr".into());
+    {
+        let mut data = s.settings.data.lock().unwrap();
+        data.channels.retain(|ch| ch.kind == "whatsapp_qr");
+        data.whatsapp = Some(settings::WhatsApp {
+            channel: "whatsapp_qr".into(),
+            status: "qr".into(),
+            qr: Some("Hive Rune demo".into()),
+            reason: None,
+        });
     }
     s.settings.sync();
 }
@@ -4603,9 +4595,14 @@ fn main() {
             ("display", demo_display),
             ("updates", demo_updates),
             ("channels", demo_channels),
+            ("channel-form", demo_channel_form),
+            ("channel-qr", demo_channel_qr),
             ("skills", demo_skills),
             ("mcp", demo_mcp),
+            ("ocr", demo_ocr),
+            ("computer", demo_computer),
             ("agent-new", demo_agent_new),
+            ("agent-edit", demo_agent_edit),
             ("agent-detail", demo_agent_detail),
             ("agents", demo_agents),
             ("panel", demo_panel),
@@ -4837,33 +4834,6 @@ mod ui_tests {
     }
 
     #[test]
-    fn the_google_button_only_appears_when_the_account_has_google_linked() {
-        let card = |google_login: bool| {
-            let mut st = State::offline();
-            st.shown.status = Some(Status::Ready {
-                port: 1,
-                external: false,
-            });
-            st.shown.needs_login = true;
-            st.shown.google_login = google_login;
-            let mut rt = Runtime::new(
-                st,
-                view,
-                (1100.0, 700.0),
-                Env {
-                    system_dark: true,
-                    scale: 1.0,
-                },
-            );
-            rt.frame(0.0);
-            rt
-        };
-        assert!(card(true).find("login-google").is_some());
-        let without = card(false);
-        assert!(without.find("login-google").is_none() && without.find("login-go").is_some());
-    }
-
-    #[test]
     fn the_google_card_in_the_profile_follows_what_the_gateway_says() {
         fn profile_with(
             status: Option<serde_json::Value>,
@@ -4927,6 +4897,65 @@ mod ui_tests {
             Some("Cancelaste la autorización en Google."),
         );
         assert!(rt.find("google/connect").is_some());
+    }
+
+    #[test]
+    fn the_google_card_lists_the_services_with_their_agents_and_a_copyable_redirect() {
+        let mut st = State::offline();
+        demo_profile(&mut st);
+        {
+            let mut d = st.google.data.lock().unwrap();
+            d.loaded = true;
+            d.status = Some(json!({
+                "configured": true, "connected": true, "email": "ana@example.com",
+                "services": ["gmail"], "availableServices": ["gmail", "calendar", "drive"],
+                "redirectUri": "http://127.0.0.1:18790/api/google/oauth/callback",
+                "agents": {
+                    "gmail": {"id": "google_mail_agent", "name": "Correo", "enabled": true},
+                    "calendar": {"id": "google_calendar_agent", "name": "Agenda", "enabled": false},
+                    "drive": {"id": "google_drive_agent", "name": "Archivos", "enabled": false}
+                }
+            }));
+        }
+        st.google.sync();
+        assert_eq!(st.google.selected, ["gmail", "calendar", "drive"], "arrancan todos marcados");
+        let mut rt = Runtime::new(
+            st,
+            view,
+            (1300.0, 1600.0),
+            Env {
+                system_dark: true,
+                scale: 1.0,
+            },
+        );
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        for key in ["google/svc/gmail", "google/svc/calendar", "google/svc/drive", "google/copy-uri", "google/connect", "google/disconnect"] {
+            assert!(rt.find(key).is_some(), "falta {key}");
+        }
+        click(&mut rt, "google/svc/calendar");
+        assert_eq!(rt.state.google.selected, ["gmail", "drive"]);
+        click(&mut rt, "google/copy-uri");
+        assert!(rt.state.google.copied);
+    }
+
+    #[test]
+    fn enabling_a_google_specialist_without_a_connection_explains_what_to_do() {
+        let (port, server) = fake_http(
+            |_, _, _, _| (409, json!({"needs_google": true})),
+            1,
+        );
+        let conn = Conn {
+            base: format!("http://127.0.0.1:{port}"),
+            token: None,
+        };
+        let error = settings::api::update_agent(&conn, "google_mail_agent", json!({"enabled": true}))
+            .unwrap_err()
+            .to_string();
+        server.join().unwrap();
+        assert_eq!(error, crate::i18n::t("google.needs_google"));
+        assert!(error.contains("Google"));
     }
 
     #[test]
@@ -6220,6 +6249,49 @@ mod ui_tests {
     }
 
     #[test]
+    fn narrow_agent_pages_keep_actions_and_fields_usable() {
+        type Scene = (fn(&mut State), &'static str, &'static str);
+        let scenes: [Scene; 4] = [
+            (demo_agents, "agents/sync", "agents/deploy"),
+            (demo_agent_new, "agents/create", "agents/new-cancel"),
+            (demo_agent_edit, "agents/f/tone", "agents/f/iters"),
+            (demo_agent_detail, "agents/tool/t0", "agents/tool/t1"),
+        ];
+        for (demo, first, second) in scenes {
+            let mut st = State::offline();
+            demo(&mut st);
+            st.win = (360.0, 640.0);
+            let size = st.win;
+            let mut rt = Runtime::new(
+                st,
+                view,
+                size,
+                Env {
+                    system_dark: true,
+                    scale: 1.0,
+                },
+            );
+            rt.reduced_motion = true;
+            rt.frame(0.0);
+            let elements = rt.elements();
+            let mut bottom = 0.0;
+            for key in [first, second] {
+                let item = elements
+                    .iter()
+                    .find(|e| e.key.as_deref() == Some(key))
+                    .unwrap();
+                let [x, y, w, h] = item.rect;
+                assert!(
+                    x >= 0.0 && x + w <= size.0 && w >= 160.0 && y >= bottom && h > 0.0,
+                    "{key} {:?}",
+                    item.rect
+                );
+                bottom = y + h;
+            }
+        }
+    }
+
+    #[test]
     fn the_agents_screen_shows_the_coordinator_first_and_selecting_a_hexagon_swaps_the_card() {
         let mut rt = agents_rt(1);
         assert!(
@@ -6709,12 +6781,6 @@ mod ui_tests {
             s.live.camera_preview.active = true;
             s.live.screen_preview.active = true;
         }
-        fn agent_edit(s: &mut State) {
-            demo_agents(s);
-            let a = &s.settings.shown.agents[0];
-            s.settings.agent_form = Some(settings::AgentForm::from(a));
-            s.agents_editing = true;
-        }
         fn profile_edit(s: &mut State) {
             demo_profile(s);
             s.profile.editing = true;
@@ -6736,7 +6802,7 @@ mod ui_tests {
             s.sidebar_open_narrow = true;
         }
         type Scene = (&'static str, fn(&mut State));
-        let scenes: [Scene; 35] = [
+        let scenes: [Scene; 39] = [
             ("dashboard", demo_dashboard),
             ("chat", demo_webchat),
             ("live", demo_live_call),
@@ -6745,6 +6811,8 @@ mod ui_tests {
             ("agent-detail", demo_agent_detail),
             ("providers", demo_settings),
             ("channels", demo_channels),
+            ("channel-form", demo_channel_form),
+            ("channel-qr", demo_channel_qr),
             ("panel", demo_panel),
             ("meeting", demo_meeting),
             ("notes", demo_notes),
@@ -6756,6 +6824,8 @@ mod ui_tests {
             ("tools", demo_tools),
             ("skills", demo_skills),
             ("mcp", demo_mcp),
+            ("ocr", demo_ocr),
+            ("computer", demo_computer),
             ("ethics", demo_ethics),
             ("profile", demo_profile),
             ("display", demo_display),
@@ -6767,7 +6837,7 @@ mod ui_tests {
             ("kitten", kitten),
             ("live-open", live_open),
             ("previews", previews),
-            ("agent-edit", agent_edit),
+            ("agent-edit", demo_agent_edit),
             ("profile-edit", profile_edit),
             ("api-headers", api_headers),
             ("sidebar-open", sidebar_open),
@@ -6775,6 +6845,7 @@ mod ui_tests {
         ];
         let mut issues = Vec::new();
         for size in [
+            (360.0, 640.0),
             (480.0, 640.0),
             (640.0, 360.0),
             (640.0, 480.0),
@@ -6805,6 +6876,24 @@ mod ui_tests {
                 rt.settle_all();
                 rt.frame(0.0);
                 let elements = rt.elements();
+                if matches!(name, "channel-qr" | "panel") {
+                    let bounds = |key: &str| {
+                        elements.iter().find(|e| e.key.as_deref() == Some(key))
+                            .unwrap_or_else(|| panic!("Falta {key} en {size:?}")).rect
+                    };
+                    let (container, child) = if name == "channel-qr" {
+                        ("chan/card/whatsapp_qr", "chan/whatsapp_qr/qr")
+                    } else {
+                        ("a2:demo", "demo/root>tabs>form>seats+")
+                    };
+                    let [left, _, width, _] = bounds(container);
+                    let [x, _, w, h] = bounds(child);
+                    assert!(w > 0.0 && x >= left && x + w <= left + width + 1.0,
+                        "{child} fuera de {container} en {size:?}");
+                    if name == "channel-qr" {
+                        assert_eq!(w, h);
+                    }
+                }
                 if name == "previews" {
                     let dock = elements
                         .iter()
@@ -11681,6 +11770,74 @@ mod ui_tests {
         assert!(!state.chat_ready);
         assert_eq!(state.office.graph.nodes[0].status, "error");
         assert!(state.shown.chat_error.is_some());
+    }
+
+    #[test]
+    fn compact_runs_keep_filters_and_details_accessible() {
+        for fixed in [false, true] {
+            let mut st = State::offline();
+            demo_runs(&mut st);
+            st.win = (360.0, 640.0);
+            st.runs.fixed_agent = fixed.then(|| "a2".to_string());
+            st.runs.status = "failed".into();
+            st.runs.open_id = Some("r2".into());
+            let long = "procesar_informe_".repeat(12);
+            st.runs.shown.detail = Some(runs::Detail {
+                run: st.runs.shown.runs[1].clone(),
+                traces: vec![runs::Trace {
+                    id: "trace".into(),
+                    tool: Some(long.clone()),
+                    error: Some(long.clone()),
+                    ..Default::default()
+                }],
+                tasks: vec![runs::Task {
+                    name: long.clone(),
+                    status: "failed".into(),
+                    error: Some(long),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            });
+            let size = (if fixed { 272.0 } else { st.content_width() }, st.win.1);
+            let mut rt = Runtime::new(
+                st,
+                |s, _| {
+                    if s.runs.fixed_agent.is_some() {
+                        ui::runs_page::agent_section(s)
+                    } else {
+                        ui::runs_page::view(s)
+                    }
+                },
+                size,
+                Env {
+                    system_dark: true,
+                    scale: 1.0,
+                },
+            );
+            rt.reduced_motion = true;
+            rt.frame(0.0);
+            assert!(rt.find("runs/status/failed").is_none());
+            click(&mut rt, "runs/filters");
+            assert!(rt.find("runs/status/failed").is_some());
+            assert_eq!(rt.find("runs/agent/all").is_none(), fixed);
+            click(&mut rt, "runs/filters");
+            assert_eq!(rt.state.runs.status, "failed");
+            let elements = rt.elements();
+            assert!(
+                elements
+                    .iter()
+                    .any(|e| e.key.as_deref() == Some("runs/trace/trace"))
+            );
+            for e in elements.iter().filter(|e| e.text.is_some() && !e.exiting) {
+                let [x, _, w, _] = e.rect;
+                assert!(
+                    x >= -1.0 && x + w <= size.0 + 1.0,
+                    "{:?} {:?}",
+                    e.text,
+                    e.rect
+                );
+            }
+        }
     }
 
     #[test]

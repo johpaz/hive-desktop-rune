@@ -601,6 +601,7 @@ fn build(
             let (p1, s1) = (model_path.clone(), sid.clone());
             let mut field = text_input(edit, type_::BODY.lh(26.0))
                 .key(edit_key.clone())
+                .min_w(0.0)
                 .grow(1.0)
                 .color(t.text)
                 .placeholder(placeholder, t.text_secondary)
@@ -890,15 +891,18 @@ fn build(
             let track = row()
                 .key(ek("track"))
                 .w(TRACK_W)
+                .shrink()
                 .h(20.0)
                 .radius(10.0)
                 .fill(t.control_off)
                 .child(
-                    el().w((TRACK_W * frac).max(10.0))
+                    el().grow(frac)
+                        .min_w(8.0)
                         .h(20.0)
                         .radius(10.0)
                         .fill(accent.alpha(0.6)),
                 )
+                .child(rune::el().grow(1.0 - frac))
                 .on_drag(move |s: &mut State, d: &mut rune::Drag, _| {
                     if d.phase == rune::Phase::Up && d.cancelled() {
                         return;
@@ -913,17 +917,29 @@ fn build(
                         s.a2.fire(&s2, &this2, name, json!({"value": next}));
                     }
                 });
-            row()
-                .gap(10.0)
-                .center_y()
-                .child(text(label).font(type_::BODY).color(t.text))
-                .child(make(-1.0, "−", "-"))
-                .child(track)
-                .child(make(1.0, "+", "+"))
+            col()
+                .w_full()
+                .gap(6.0)
                 .child(
-                    text(js_string(&json!(value)))
-                        .font(type_::BODY)
-                        .color(t.text),
+                    row()
+                        .w_full()
+                        .justify_between()
+                        .gap(8.0)
+                        .child(text(label).font(type_::BODY).color(t.text))
+                        .child(
+                            text(js_string(&json!(value)))
+                                .font(type_::BODY)
+                                .color(t.text),
+                        ),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .center_y()
+                        .child(make(-1.0, "−", "-"))
+                        .child(track)
+                        .child(make(1.0, "+", "+")),
                 )
         }
         "Tabs" => {
@@ -944,7 +960,7 @@ fn build(
                     .cloned()
                     .or_else(|| titles.first().cloned())
                     .unwrap_or_default();
-            let mut bar = row().gap(6.0);
+            let mut bar = row().w_full().gap(6.0).flex_wrap();
             for (n, title) in titles.iter().enumerate() {
                 let (tk, tt) = (tab_key.clone(), title.clone());
                 bar = bar.child(
@@ -968,7 +984,7 @@ fn build(
                 .iter()
                 .position(|x| *x == active)
                 .and_then(|n| list[n].get("child")?.as_str().map(str::to_string));
-            let c = col().gap(8.0).child(bar);
+            let c = col().w_full().min_w(0.0).gap(8.0).child(bar);
             match body {
                 Some(b) => c.child(node(r, &b, scope, anc, &format!("{key}>{b}"))),
                 None => c,

@@ -960,8 +960,8 @@ pub fn ethics(s: &State) -> El {
         let id = e.id.clone();
         let mut c = cardx()
             .key(format!("ethic/{}", e.id))
-            .w(360.0)
-            .min_w(300.0)
+            .w(360.0_f32.min(s.content_width() - 56.0))
+            .min_w(220.0)
             .padding(20.0)
             .gap(12.0)
             .border(
@@ -1092,6 +1092,8 @@ pub fn ethics(s: &State) -> El {
             .child(
                 row().w_full().justify_between().center_y().child(
                     row()
+                        .w_full()
+                        .flex_wrap()
                         .gap(10.0)
                         .center_y()
                         .child(
@@ -1191,6 +1193,7 @@ fn profile_field(
     };
     col()
         .grow(1.0)
+        .min_w(150.0)
         .w(0.0)
         .gap(5.0)
         .child(
@@ -1201,6 +1204,138 @@ fn profile_field(
                 .child(label(name)),
         )
         .child(shown)
+}
+
+/// Los servicios que la cuenta puede dar (Gmail, Calendar, Drive): se marcan los que se van a conectar y cada uno
+/// muestra si su agente está activo (`agents[servicio].enabled` del estado).
+fn google_services(s: &State) -> El {
+    let status = s.google.shown.status.as_ref();
+    let available: Vec<String> = status
+        .and_then(|v| v["availableServices"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.as_str().map(str::to_owned))
+        .collect();
+    let granted: Vec<&str> = status
+        .and_then(|v| v["services"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.as_str())
+        .collect();
+    let busy = s.google.shown.working.is_some();
+    let mut list = col().w_full().gap(4.0);
+    for svc in available {
+        let agent = status.map(|v| &v["agents"][svc.as_str()]);
+        let on = granted.contains(&svc.as_str())
+            && agent.is_some_and(|a| a["enabled"] == true);
+        let name = agent
+            .and_then(|a| a["name"].as_str())
+            .unwrap_or(crate::i18n::t("google.agent_default"))
+            .to_string();
+        let label = match svc.as_str() {
+            "gmail" => "Gmail",
+            "calendar" => "Calendar",
+            "drive" => "Drive",
+            other => other,
+        }
+        .to_string();
+        let hint_key = format!("google.hint.{svc}");
+        let hint = if crate::i18n::has(&hint_key) {
+            format!(" — {}", crate::i18n::t(&hint_key))
+        } else {
+            String::new()
+        };
+        let checked = s.google.selected.contains(&svc);
+        let chip = crate::i18n::tf(
+            if on { "google.agent_active" } else { "google.agent_inactive" },
+            &[("agent", &name)],
+        );
+        let id = svc.clone();
+        let mut r = row()
+            .key(format!("google/svc/{svc}"))
+            .w_full()
+            .gap(8.0)
+            .px(8.0)
+            .py(6.0)
+            .radius(8.0)
+            .center_y()
+            .child(
+                text(if checked { "☑" } else { "☐" })
+                    .font(TextStyle::new(13.0, 400.0))
+                    .color(th::foreground()),
+            )
+            .child(
+                text(format!("{label}{hint}"))
+                    .font(TextStyle::new(11.0, 400.0))
+                    .color(th::foreground())
+                    .grow(1.0)
+                    .wrap(),
+            )
+            .child(
+                text(chip)
+                    .font(TextStyle::new(10.0, 700.0))
+                    .color(if on { th::green() } else { th::muted_foreground() }),
+            );
+        if !busy {
+            r = r.tap(move |s: &mut State| s.google.toggle_service(&id));
+        }
+        list = list.child(r);
+    }
+    list
+}
+
+/// El redirect URI que el gateway espera, por si Google responde `redirect_uri_mismatch`; se copia con un toque.
+fn google_redirect(s: &State) -> El {
+    let Some(uri) = s
+        .google
+        .shown
+        .status
+        .as_ref()
+        .and_then(|v| v["redirectUri"].as_str())
+        .filter(|u| !u.is_empty())
+        .map(str::to_owned)
+    else {
+        return col();
+    };
+    let copied = s.google.copied;
+    col()
+        .w_full()
+        .gap(4.0)
+        .child(
+            text(crate::i18n::t("google.redirect_help"))
+                .font(TextStyle::new(10.0, 400.0))
+                .color(th::muted_foreground())
+                .wrap(),
+        )
+        .child(
+            row()
+                .key("google/copy-uri")
+                .gap(8.0)
+                .px(8.0)
+                .py(5.0)
+                .radius(6.0)
+                .fill(th::glass_strong())
+                .center_y()
+                .child(
+                    text(uri.clone())
+                        .font(TextStyle::new(10.0, 400.0))
+                        .color(th::foreground())
+                        .wrap(),
+                )
+                .child(
+                    text(if copied {
+                        crate::i18n::t("google.copied")
+                    } else {
+                        crate::i18n::t("google.copy_uri")
+                    })
+                    .font(TextStyle::new(10.0, 700.0))
+                    .color(th::amber()),
+                )
+                .on_press_tx(move |s: &mut State, tx: &mut rune::Tx| {
+                    tx.copy(uri.clone());
+                    s.google.copied = true;
+                }),
+        )
 }
 
 /// La cuenta de Google: estado, conectar y desconectar. Conectarla da al agente principal sus herramientas de
@@ -1239,6 +1374,9 @@ fn google_card(s: &State) -> El {
     let mut body = col().gap(6.0).grow(1.0).min_w(0.0);
     let mut actions = row().gap(8.0).flex_wrap();
     let status = g.status.as_ref();
+    // Sin lista de servicios (gateway antiguo) se conecta con los de siempre; con lista, hace falta marcar alguno.
+    let can_connect = !s.google.selected.is_empty()
+        || status.is_none_or(|v| v["availableServices"].as_array().is_none_or(|a| a.is_empty()));
     let configured = status.is_some_and(|v| v["configured"] == true);
     let connected = status.is_some_and(|v| v["connected"] == true);
     body = body.child(
@@ -1300,6 +1438,17 @@ fn google_card(s: &State) -> El {
                 crate::i18n::t("google.connected_help").into(),
                 th::muted_foreground(),
             ));
+        if g.working.is_none() && !s.google.selected.is_empty() {
+            actions = actions.child(
+                button("google/connect", crate::i18n::t("google.change_perms"), true).tap(
+                    |s: &mut State| {
+                        if let Some(conn) = s.settings.conn.clone() {
+                            s.google.connect(&conn);
+                        }
+                    },
+                ),
+            );
+        }
         actions = actions.child(
             button(
                 "google/disconnect",
@@ -1317,7 +1466,7 @@ fn google_card(s: &State) -> El {
             crate::i18n::t("google.not_connected_help").into(),
             th::muted_foreground(),
         ));
-        if !g.working.is_some() {
+        if g.working.is_none() && can_connect {
             actions = actions.child(
                 button("google/connect", crate::i18n::t("google.connect"), true).tap(
                     |s: &mut State| {
@@ -1328,6 +1477,9 @@ fn google_card(s: &State) -> El {
                 ),
             );
         }
+    }
+    if configured {
+        body = body.child(google_services(s));
     }
     if let Some(working) = &g.working {
         body = body.child(line(working.clone(), th::amber()));
@@ -1347,7 +1499,7 @@ fn google_card(s: &State) -> El {
         .fill(th::glass())
         .border(1.0, th::border_base())
         .child(icon_box(&icons::GLOBE, th::amber(), 36.0))
-        .child(body.child(actions))
+        .child(body.child(actions).child(google_redirect(s)))
 }
 
 pub fn profile(s: &State) -> El {
@@ -1488,6 +1640,7 @@ pub fn profile(s: &State) -> El {
                 .border(1.0, th::border_subtle())
                 .child(
                     row()
+                        .min_w(190.0)
                         .shrink()
                         .grow(1.0)
                         .gap(12.0)
@@ -1519,6 +1672,7 @@ pub fn profile(s: &State) -> El {
                 .child(section_title(crate::i18n::t("profile.identity")))
                 .child(
                     row()
+                        .flex_wrap()
                         .w_full()
                         .gap(12.0)
                         .child(profile_field(
@@ -1556,6 +1710,7 @@ pub fn profile(s: &State) -> El {
                 .child(section_title(crate::i18n::t("profile.localization")))
                 .child(
                     row()
+                        .flex_wrap()
                         .w_full()
                         .gap(12.0)
                         .child(profile_field(

@@ -1401,6 +1401,58 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_coordinator_body_remains_readable_instead_of_turning_black() {
+        let Some((device, queue)) = headless() else {
+            return;
+        };
+        let o = crate::office::state::OfficeState::default();
+        let scene = crate::office::scene::build(&o);
+        let thorax = *scene
+            .draws
+            .iter()
+            .find(|d| d.material == Material::Solid && d.p1[1] == 0.42)
+            .expect("tórax del coordinador");
+        let frame = SceneFrame {
+            draws: vec![thorax],
+            queen_light: scene.queen_light,
+        };
+        let camera = crate::office::camera::Camera {
+            target: [0.0, 3.3, 0.0],
+            distance: 9.0,
+            elevation: 0.35,
+            ..crate::office::camera::Camera::default()
+        };
+        let mut gpu = OfficeGpu::new(&device, None);
+        let mut enc = device.create_command_encoder(&Default::default());
+        gpu.render(
+            &device,
+            &queue,
+            &mut enc,
+            &frame,
+            &camera,
+            0.0,
+            (320, 320),
+            1.0,
+            true,
+        );
+        queue.submit([enc.finish()]);
+        let (w, h, px) = gpu.read_out(&device, &queue).expect("lectura");
+        let warm: Vec<u64> = (h / 2 - 70..h / 2 + 70)
+            .flat_map(|y| (w / 2 - 70..w / 2 + 70).map(move |x| (x, y)))
+            .map(|(x, y)| &px[((y * w + x) * 4) as usize..][..4])
+            .filter(|p| p[0] as i16 - p[1] as i16 > 20 && p[1] as i16 - p[2] as i16 > 10)
+            .map(|p| (p[0] as u64 * 2126 + p[1] as u64 * 7152 + p[2] as u64 * 722) / 10000)
+            .collect();
+        assert!(warm.len() > 400, "el tórax ocupa el centro de la imagen");
+        let mean = warm.iter().sum::<u64>() / warm.len() as u64;
+        let dark = warm.iter().filter(|&&l| l < 60).count() * 100 / warm.len();
+        assert!(
+            mean > 110 && dark < 25,
+            "tórax ámbar legible: luminosidad media {mean}, {dark}% de píxeles oscuros"
+        );
+    }
+
     /// Medida (no es una prueba de corrección): `cargo test -- --ignored --nocapture frame_time`.
     #[test]
     #[ignore]

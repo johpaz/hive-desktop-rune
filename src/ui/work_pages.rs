@@ -763,6 +763,8 @@ pub fn cron(s: &State) -> El {
         .collect();
     let f = s.work.cron_filter;
     let filters = row()
+        .w_full()
+        .flex_wrap()
         .gap(8.0)
         .child(pill(
             crate::i18n::t("common.all_f").into(),
@@ -953,19 +955,24 @@ pub fn api_client(s: &State) -> El {
             let conn = s.settings.conn.clone();
             s.work.api.send(conn.as_ref());
         });
-    let url_row = row()
-        .w_full()
-        .gap(10.0)
-        .center_y()
-        .child(row().grow(1.0).child(field(
-            &a.url,
-            "api/url".into(),
-            "https://api.ejemplo.com/recurso",
-            |s: &mut State| &mut s.work.api.url,
-        )))
-        .child(send);
+    let url_row = (if s.content_width() < 520.0 {
+        col()
+    } else {
+        row().center_y()
+    })
+    .w_full()
+    .gap(10.0)
+    .child(row().grow(1.0).min_w(0.0).child(field(
+        &a.url,
+        "api/url".into(),
+        "https://api.ejemplo.com/recurso",
+        |s: &mut State| &mut s.work.api.url,
+    )))
+    .child(send);
     let rt = a.req_tab;
     let req_tabs = row()
+        .w_full()
+        .flex_wrap()
         .gap(8.0)
         .child(pill(
             crate::i18n::t("api.headers").into(),
@@ -1088,6 +1095,8 @@ fn response_view(a: &ApiUi, r: &HttpReply, ms: u128) -> El {
     let bad = r.error.clone();
     let rt = a.res_tab;
     let tabs = row()
+        .w_full()
+        .flex_wrap()
         .gap(8.0)
         .child(pill(
             crate::i18n::t("api.body").into(),
@@ -1170,6 +1179,7 @@ fn response_view(a: &ApiUi, r: &HttpReply, ms: u128) -> El {
                 .child(icon_box(&icons::ACTIVITY, tone, 40.0))
                 .child(
                     col()
+                        .shrink()
                         .grow(1.0)
                         .gap(2.0)
                         .child(
@@ -1178,11 +1188,17 @@ fn response_view(a: &ApiUi, r: &HttpReply, ms: u128) -> El {
                                 .color(th::foreground()),
                         )
                         .child(
-                            row().gap(10.0).center_y().child(chip(&code, tone)).child(
-                                text(format!("{ms} ms"))
-                                    .font(TextStyle::new(11.0, 400.0).mono())
-                                    .color(th::muted_foreground()),
-                            ),
+                            row()
+                                .w_full()
+                                .gap(10.0)
+                                .flex_wrap()
+                                .center_y()
+                                .child(chip(&code, tone).shrink())
+                                .child(
+                                    text(format!("{ms} ms"))
+                                        .font(TextStyle::new(11.0, 400.0).mono())
+                                        .color(th::muted_foreground()),
+                                ),
                         ),
                 ),
         )

@@ -162,15 +162,6 @@ pub fn login(base: &str, email: &str, password: &str) -> Result<String, String> 
     }
 }
 
-/// ¿La cuenta tiene Google vinculado y configurado? (`googleLogin` de `/api/auth/status`; un gateway sin Google dice que no).
-pub fn google_login_available(port: u16) -> bool {
-    ureq::get(&format!("http://127.0.0.1:{port}/api/auth/status"))
-        .call()
-        .ok()
-        .and_then(|r| r.into_json::<Value>().ok())
-        .is_some_and(|v| v["googleLogin"] == true)
-}
-
 /// Estado, credenciales, usuario y conversación nueva. Sin tocar el WebSocket.
 pub fn prepare(base: &str, token: Option<&str>) -> Result<Prepared, BootError> {
     prepare_mode(base, token, true)

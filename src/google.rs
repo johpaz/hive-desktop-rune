@@ -1,7 +1,7 @@
-//! La cuenta de Google desde la app: «Continuar con Google» y la conexión de Gmail, Calendar y Drive.
+//! La cuenta de Google desde la app: la conexión de Gmail, Calendar y Drive.
 //!
 //! Google rechaza OAuth dentro de una ventana embebida, así que la app **no** abre el flujo en sí: pide al gateway la
-//! URL de autorización (`POST /api/google/connect` o `/api/auth/google/start-external`), la abre en el navegador del
+//! URL de autorización (`POST /api/google/connect`), la abre en el navegador del
 //! sistema y consulta un *ticket* hasta que el gateway cierra el flujo (`GET /api/google/ticket`). El navegador vuelve
 //! al gateway por loopback; la app nunca ve el código de Google ni sus tokens.
 //!
@@ -35,6 +35,11 @@ pub struct Google {
     pub data: Arc<Mutex<Data>>,
     pub shown: Data,
     busy: Arc<AtomicBool>,
+    /// Servicios marcados para conectar (arrancan con todos los disponibles, como la web).
+    pub selected: Vec<String>,
+    selected_init: bool,
+    /// El redirect URI se acaba de copiar.
+    pub copied: bool,
 }
 
 /// El motivo de un fallo del flujo, en palabras de la persona.
@@ -91,44 +96,6 @@ fn wait_for_ticket(
     Err(crate::i18n::t("google.err.timeout").into())
 }
 
-/// «Continuar con Google» desde la pantalla de acceso (sin sesión): devuelve el token del gateway.
-pub fn sign_in(base: &str) -> Result<String, String> {
-    sign_in_with(base, TICKET_POLL, TICKET_LIMIT, open_google)
-}
-
-fn sign_in_with(
-    base: &str,
-    pause: Duration,
-    limit: Duration,
-    open: impl Fn(&str) -> Result<(), String>,
-) -> Result<String, String> {
-    let conn = Conn {
-        base: base.to_owned(),
-        token: None,
-    };
-    let started = request(
-        &conn,
-        "POST",
-        "/api/auth/google/start-external",
-        Some(json!({})),
-    )
-    .map_err(|e| e.to_string())?;
-    let (url, ticket) = (
-        started["url"]
-            .as_str()
-            .ok_or(crate::i18n::t("google.err.no_url"))?,
-        started["ticket"]
-            .as_str()
-            .ok_or(crate::i18n::t("google.err.no_ticket"))?,
-    );
-    open(url)?;
-    let done = wait_for_ticket(&conn, ticket, pause, limit)?;
-    done["authToken"]
-        .as_str()
-        .map(str::to_owned)
-        .ok_or_else(|| "El gateway no devolvió un token".into())
-}
-
 impl Google {
     /// Copia lo que dejaron los hilos; devuelve si cambió algo visible.
     pub fn sync(&mut self) -> bool {
@@ -137,7 +104,24 @@ impl Google {
             return false;
         }
         self.shown = now;
+        if !self.selected_init
+            && let Some(av) = self.shown.status.as_ref().and_then(|v| v["availableServices"].as_array())
+        {
+            self.selected = av.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect();
+            self.selected_init = true;
+        }
         true
+    }
+
+    /// Marca o desmarca un servicio de la lista a conectar.
+    pub fn toggle_service(&mut self, service: &str) {
+        self.selected_init = true;
+        match self.selected.iter().position(|x| x == service) {
+            Some(i) => {
+                self.selected.remove(i);
+            }
+            None => self.selected.push(service.to_owned()),
+        }
     }
 
     pub fn is_busy(&self) -> bool {
@@ -161,12 +145,17 @@ impl Google {
 
     /// Conecta la cuenta: abre Google en el navegador y espera a que el gateway cierre el flujo.
     pub fn connect(&self, conn: &Conn) {
-        self.spawn(conn, |conn, data| {
+        let services = self.selected.clone();
+        self.spawn(conn, move |conn, data| {
             let started = match request(
                 conn,
                 "POST",
                 "/api/google/connect",
-                Some(json!({"external": true})),
+                Some(if services.is_empty() {
+                    json!({"external": true})
+                } else {
+                    json!({"external": true, "services": services})
+                }),
             ) {
                 Ok(v) => v,
                 Err(error) => return fail(data, error),
@@ -329,98 +318,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn signing_in_opens_google_polls_the_ticket_and_returns_the_gateways_token() {
-        let polls = Arc::new(Mutex::new(0));
-        let counter = polls.clone();
-        let (port, server) = fake_http(
-            move |m, p, a, _| match (m, p) {
-                // No session yet: neither call carries a token.
-                ("POST", "/api/auth/google/start-external") => {
-                    assert!(a.is_none());
-                    (
-                        200,
-                        json!({"url":"https://accounts.google.com/o/oauth2/v2/auth?x=1","ticket":"tk"}),
-                    )
-                }
-                ("GET", "/api/google/ticket?id=tk") => {
-                    let mut n = counter.lock().unwrap();
-                    *n += 1;
-                    if *n < 3 {
-                        (200, json!({"status":"pending"}))
-                    } else {
-                        (
-                            200,
-                            json!({"status":"done","purpose":"login","authToken":"gateway-token"}),
-                        )
-                    }
-                }
-                _ => (404, json!({})),
-            },
-            4,
-        );
-        let opened = Arc::new(Mutex::new(vec![]));
-        let record = opened.clone();
-        let token = sign_in_with(
-            &format!("http://127.0.0.1:{port}"),
-            Duration::from_millis(5),
-            Duration::from_secs(5),
-            move |url| {
-                record.lock().unwrap().push(url.to_owned());
-                Ok(())
-            },
-        )
-        .unwrap();
-        assert_eq!(token, "gateway-token");
-        assert_eq!(
-            *opened.lock().unwrap(),
-            vec!["https://accounts.google.com/o/oauth2/v2/auth?x=1".to_owned()]
-        );
-        assert_eq!(server.join().unwrap().len(), 4);
-    }
-
-    #[test]
-    fn a_refused_account_or_a_non_google_address_never_yields_a_token() {
-        let (port, _server) = fake_http(
-            |m, p, _, _| match (m, p) {
-                ("POST", "/api/auth/google/start-external") => (
-                    200,
-                    json!({"url":"https://accounts.google.com/x","ticket":"tk"}),
-                ),
-                ("GET", "/api/google/ticket?id=tk") => {
-                    (200, json!({"status":"error","error":"not_linked"}))
-                }
-                _ => (404, json!({})),
-            },
-            2,
-        );
-        let base = format!("http://127.0.0.1:{port}");
-        let error = sign_in_with(
-            &base,
-            Duration::from_millis(5),
-            Duration::from_secs(5),
-            |_| Ok(()),
-        )
-        .unwrap_err();
-        assert!(error.contains("no está vinculada"));
-
-        let (port, _server) = fake_http(
-            |_, _, _, _| {
-                (
-                    200,
-                    json!({"url":"https://evil.example.com/phish","ticket":"tk"}),
-                )
-            },
-            1,
-        );
-        // The real opener refuses it before anything leaves the app.
-        let error = sign_in_with(
-            &format!("http://127.0.0.1:{port}"),
-            Duration::from_millis(5),
-            Duration::from_secs(1),
-            open_google,
-        )
-        .unwrap_err();
-        assert!(error.contains("no es de Google"));
-    }
 }

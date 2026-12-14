@@ -37,6 +37,8 @@ impl fmt::Display for ApiError {
 /// Texto legible de un cuerpo de error: `{"error":".."}`, `{"message":".."}` o texto plano.
 fn error_text(body: &str) -> String {
     match serde_json::from_str::<Value>(body) {
+        // 409 `{needs_google: true}`: el especialista necesita la cuenta de Google conectada.
+        Ok(v) if v["needs_google"] == true => crate::i18n::t("google.needs_google").to_string(),
         Ok(v) => v["error"]
             .as_str()
             .or_else(|| v["message"].as_str())

@@ -37,8 +37,8 @@ fn stat(key: &str, label: &str, value: String) -> El {
     cardx()
         .key(key.to_string())
         .grow(1.0)
-        .min_w(150.0)
-        .padding(14.0)
+        .w(0.0)
+        .padding(10.0)
         .gap(4.0)
         .child(
             text(label.to_string())
@@ -171,6 +171,7 @@ fn detail_view(s: &State, run: &Run) -> El {
             .border(1.0, th::border_subtle())
             .child(
                 row()
+                    .w_full()
                     .gap(8.0)
                     .center_y()
                     .flex_wrap()
@@ -220,10 +221,10 @@ fn detail_view(s: &State, run: &Run) -> El {
         let mut l = col().gap(4.0).child(title("runs.detail.tasks"));
         for k in &det.tasks {
             l = l.child(
-                row()
-                    .gap(8.0)
-                    .center_y()
-                    .child(chip(&k.status.to_uppercase(), th::muted_foreground()))
+                col()
+                    .w_full()
+                    .gap(4.0)
+                    .child(row().child(chip(&k.status.to_uppercase(), th::muted_foreground())))
                     .child(body(k.name.clone()))
                     .children(
                         k.error
@@ -252,46 +253,72 @@ fn detail_view(s: &State, run: &Run) -> El {
 fn run_card(s: &State, r: &Run) -> El {
     let open = s.runs.open_id.as_deref() == Some(r.id.as_str());
     let id = r.id.clone();
-    let head = row()
-        .key(format!("runs/card/{}", r.id))
-        .w_full()
-        .gap(12.0)
-        .center_y()
-        .flex_wrap()
-        .padding(12.0)
-        .child(chip(
-            &t(&format!("runs.status.{}", r.status)).to_uppercase(),
-            status_tone(&r.status),
-        ))
-        .child(
-            text(agent_name(s, &r.agent_id))
-                .font(TextStyle::new(13.0, 600.0))
-                .color(th::foreground()),
-        )
-        .child(
-            text(t(&format!("runs.kind.{}", r.kind)))
-                .font(type_::LABEL)
-                .color(th::muted_foreground()),
-        )
-        .child(col().grow(1.0))
-        .child(
-            text(format!(
-                "{} · {} · {} · {}",
-                when(r.created_at),
-                format_duration(r.duration_ms),
-                tf("runs.tok", &[("count", &r.tokens_used.to_string())]),
-                tf(
-                    "runs.it",
-                    &[
-                        ("used", &r.iterations_used.to_string()),
-                        ("max", &r.max_iterations.to_string())
-                    ]
-                ),
-            ))
-            .font(TextStyle::new(11.0, 400.0))
-            .color(th::muted_foreground()),
-        )
-        .tap(move |s: &mut State| with_conn(s, |r, c| r.toggle(c, &id)));
+    let compact = s.content_width() < 760.0;
+    let meta = text(format!(
+        "{} · {} · {} · {}",
+        when(r.created_at),
+        format_duration(r.duration_ms),
+        tf("runs.tok", &[("count", &r.tokens_used.to_string())]),
+        tf(
+            "runs.it",
+            &[
+                ("used", &r.iterations_used.to_string()),
+                ("max", &r.max_iterations.to_string())
+            ]
+        ),
+    ))
+    .font(TextStyle::new(11.0, 400.0))
+    .color(th::muted_foreground());
+    let status = chip(
+        &t(&format!("runs.status.{}", r.status)).to_uppercase(),
+        status_tone(&r.status),
+    );
+    let agent = text(agent_name(s, &r.agent_id))
+        .font(TextStyle::new(13.0, 600.0))
+        .color(th::foreground());
+    let kind = text(t(&format!("runs.kind.{}", r.kind)))
+        .font(type_::LABEL)
+        .color(th::muted_foreground());
+    let arrow = rune::icon(
+        if open {
+            &icons::CHEVRON_UP
+        } else {
+            &icons::CHEVRON_DOWN
+        },
+        14.0,
+    )
+    .color(th::muted_foreground());
+    let head = (if compact {
+        col()
+            .gap(6.0)
+            .child(
+                row()
+                    .w_full()
+                    .gap(8.0)
+                    .center_y()
+                    .child(status)
+                    .child(kind)
+                    .child(col().grow(1.0))
+                    .child(arrow),
+            )
+            .child(agent)
+            .child(meta)
+    } else {
+        row()
+            .gap(12.0)
+            .center_y()
+            .flex_wrap()
+            .child(status)
+            .child(agent)
+            .child(kind)
+            .child(col().grow(1.0))
+            .child(meta)
+            .child(arrow)
+    })
+    .key(format!("runs/card/{}", r.id))
+    .w_full()
+    .padding(12.0)
+    .tap(move |s: &mut State| with_conn(s, |r, c| r.toggle(c, &id)));
     let mut card = cardx().w_full().child(head);
     if open {
         card = card.child(detail_view(s, r));
@@ -299,42 +326,8 @@ fn run_card(s: &State, r: &Run) -> El {
     card
 }
 
-/// Estadísticas + filtros + lista. Con `fixed` queda atada al agente del detalle (sin filtro de agente).
-pub fn panel(s: &State, fixed: bool) -> El {
-    let d = &s.runs.shown;
-    let mut c = col().w_full().gap(14.0);
-    if let Some(st) = &d.stats {
-        c = c.child(
-            row()
-                .w_full()
-                .gap(12.0)
-                .flex_wrap()
-                .child(stat(
-                    "runs/stat/total",
-                    t("runs.stats.total"),
-                    st.total.to_string(),
-                ))
-                .child(stat(
-                    "runs/stat/completed",
-                    t("runs.stats.completed"),
-                    st.completed.to_string(),
-                ))
-                .child(stat(
-                    "runs/stat/failed",
-                    t("runs.stats.failed"),
-                    st.failed.to_string(),
-                ))
-                .child(stat(
-                    "runs/stat/avg",
-                    t("runs.stats.avgDuration"),
-                    if st.avg_duration_ms > 0 {
-                        format_duration(st.avg_duration_ms)
-                    } else {
-                        "—".into()
-                    },
-                )),
-        );
-    }
+fn filters(s: &State, fixed: bool) -> El {
+    let mut c = col().w_full().gap(12.0);
     if !fixed {
         let mut agents = vec![pill(
             t("runs.filters.allAgents").to_string(),
@@ -344,12 +337,17 @@ pub fn panel(s: &State, fixed: bool) -> El {
         )];
         for a in &s.settings.shown.agents {
             let id = a.id.clone();
-            agents.push(pill(
-                agent_name(s, &a.id),
-                format!("runs/agent/{}", a.id),
-                s.runs.agent == a.id,
-                move |s: &mut State| with_conn(s, |r, c| r.set_filter(c, None, None, Some(&id))),
-            ));
+            agents.push(
+                pill(
+                    agent_name(s, &a.id),
+                    format!("runs/agent/{}", a.id),
+                    s.runs.agent == a.id,
+                    move |s: &mut State| {
+                        with_conn(s, |r, c| r.set_filter(c, None, None, Some(&id)))
+                    },
+                )
+                .max_w((s.content_width() - 56.0).max(0.0)),
+            );
         }
         c = c.child(filter_row(t("runs.filters.agent"), agents));
     }
@@ -381,9 +379,108 @@ pub fn panel(s: &State, fixed: bool) -> El {
             move |s: &mut State| with_conn(s, |r, c| r.set_filter(c, None, Some(k), None)),
         ));
     }
-    c = c
-        .child(filter_row(t("runs.filters.status"), statuses))
-        .child(filter_row(t("runs.filters.kind"), kinds));
+    c.child(filter_row(t("runs.filters.status"), statuses))
+        .child(filter_row(t("runs.filters.kind"), kinds))
+}
+
+/// Estadísticas + filtros + lista. Con `fixed` queda atada al agente del detalle (sin filtro de agente).
+pub fn panel(s: &State, fixed: bool) -> El {
+    let d = &s.runs.shown;
+    let mut c = col().w_full().gap(14.0);
+    if let Some(st) = &d.stats {
+        c = c.child(
+            (if s.content_width() < 580.0 {
+                col()
+            } else {
+                row()
+            })
+            .w_full()
+            .gap(10.0)
+            .child(
+                row()
+                    .grow(1.0)
+                    .gap(10.0)
+                    .child(stat(
+                        "runs/stat/total",
+                        t("runs.stats.total"),
+                        st.total.to_string(),
+                    ))
+                    .child(stat(
+                        "runs/stat/completed",
+                        t("runs.stats.completed"),
+                        st.completed.to_string(),
+                    )),
+            )
+            .child(
+                row()
+                    .grow(1.0)
+                    .gap(10.0)
+                    .child(stat(
+                        "runs/stat/failed",
+                        t("runs.stats.failed"),
+                        st.failed.to_string(),
+                    ))
+                    .child(stat(
+                        "runs/stat/avg",
+                        t("runs.stats.avgDuration"),
+                        if st.avg_duration_ms > 0 {
+                            format_duration(st.avg_duration_ms)
+                        } else {
+                            "—".into()
+                        },
+                    )),
+            ),
+        );
+    }
+    let compact = s.content_width() < 760.0 || s.win.1 < 500.0;
+    if compact {
+        let mut active = Vec::new();
+        if !fixed && !s.runs.agent.is_empty() {
+            active.push(agent_name(s, &s.runs.agent));
+        }
+        if !s.runs.status.is_empty() {
+            active.push(t(&format!("runs.status.{}", s.runs.status)).to_owned());
+        }
+        if !s.runs.kind.is_empty() {
+            active.push(t(&format!("runs.kind.{}", s.runs.kind)).to_owned());
+        }
+        c = c.child(
+            row()
+                .key("runs/filters")
+                .w_full()
+                .center_y()
+                .gap(8.0)
+                .padding(10.0)
+                .radius(10.0)
+                .fill(th::glass_strong())
+                .child(
+                    text(t("runs.filters.title"))
+                        .font(type_::BODY)
+                        .color(th::foreground()),
+                )
+                .child(
+                    text(active.join(" · "))
+                        .grow(1.0)
+                        .font(type_::LABEL)
+                        .color(th::blue()),
+                )
+                .child(
+                    rune::icon(
+                        if s.runs.filters_open {
+                            &icons::CHEVRON_UP
+                        } else {
+                            &icons::CHEVRON_DOWN
+                        },
+                        14.0,
+                    )
+                    .color(th::foreground()),
+                )
+                .tap(|s: &mut State| s.runs.filters_open = !s.runs.filters_open),
+        );
+    }
+    if !compact || s.runs.filters_open {
+        c = c.child(filters(s, fixed));
+    }
     c = c.child(super::work_pages::refresh_row(
         "runs/refresh",
         &t("runs.refresh"),
@@ -418,17 +515,34 @@ pub fn panel(s: &State, fixed: bool) -> El {
 }
 
 pub fn view(s: &State) -> El {
+    let short = s.win.1 < 500.0;
+    let heading = if short || s.content_width() < 360.0 {
+        let title = text(t("runs.title"))
+            .font(TextStyle::new(26.0, 800.0))
+            .color(th::foreground());
+        col()
+            .w_full()
+            .gap(6.0)
+            .child(title)
+            .children((!short).then(|| {
+                text(t("runs.subtitle"))
+                    .font(type_::BODY)
+                    .color(th::muted_foreground())
+            }))
+    } else {
+        header(
+            &t("nav.runs").to_uppercase(),
+            t("runs.title"),
+            "",
+            t("runs.subtitle"),
+            None,
+        )
+    };
     super::work_pages::page(
         col()
             .w_full()
-            .gap(22.0)
-            .child(header(
-                &t("nav.runs").to_uppercase(),
-                &t("runs.title"),
-                "",
-                &t("runs.subtitle"),
-                None,
-            ))
+            .gap(if short { 10.0 } else { 22.0 })
+            .child(heading)
             .child(panel(s, false)),
     )
 }
@@ -438,7 +552,11 @@ pub fn agent_section(s: &State) -> El {
     cardx()
         .key("agents/runs")
         .w_full()
-        .padding(22.0)
+        .padding(if s.content_width() < 420.0 {
+            12.0
+        } else {
+            22.0
+        })
         .gap(14.0)
         .child(
             row()

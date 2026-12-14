@@ -300,6 +300,7 @@ pub fn view(s: &State) -> El {
         )
         .child(
             col()
+                .shrink()
                 .gap(2.0)
                 .child(
                     text(crate::i18n::t("meeting.title"))
@@ -393,17 +394,20 @@ pub fn view(s: &State) -> El {
         .gap(10.0)
         .border(1.0, th::border_subtle())
         .child(
-            row()
-                .w_full()
-                .gap(10.0)
-                .center_y()
-                .child(col().grow(1.0).min_w(0.0).child(field(
-                    &m.title,
-                    "meet/title".into(),
-                    crate::i18n::t("meeting.name_hint"),
-                    |s: &mut State| &mut s.meeting.title,
-                )))
-                .child(action),
+            (if s.content_width() < 440.0 {
+                col()
+            } else {
+                row().center_y()
+            })
+            .w_full()
+            .gap(10.0)
+            .child(col().grow(1.0).min_w(0.0).child(field(
+                &m.title,
+                "meet/title".into(),
+                crate::i18n::t("meeting.name_hint"),
+                |s: &mut State| &mut s.meeting.title,
+            )))
+            .child(action),
         )
         .child(system);
     if d.live {

@@ -71,9 +71,10 @@ fn live_chip(connected: bool) -> El {
 pub fn view(s: &State) -> El {
     let surfaces = &s.a2.store.surfaces;
     let session = crate::session_id().unwrap_or_default();
+    let inset = if s.content_width() < 480.0 { 8.0 } else { 24.0 };
     let header = row()
         .w_full()
-        .px(24.0)
+        .px(inset)
         .py(16.0)
         .justify_between()
         .center_y()
@@ -81,6 +82,7 @@ pub fn view(s: &State) -> El {
         .border(1.0, th::border_subtle())
         .child(
             row()
+                .shrink()
                 .gap(12.0)
                 .center_y()
                 .child(
@@ -94,6 +96,7 @@ pub fn view(s: &State) -> El {
                 )
                 .child(
                     col()
+                        .shrink()
                         .gap(3.0)
                         .child(
                             text(crate::i18n::t("nav.panel"))
@@ -140,7 +143,8 @@ pub fn view(s: &State) -> El {
         grid = grid.child(
             col()
                 .key(format!("panel/surface/{}", sf.id))
-                .w(480.0)
+                .w(480.0_f32.min(s.content_width() - 32.0 - 2.0 * inset))
+                .min_w(220.0)
                 .grow(1.0)
                 .padding(16.0)
                 .gap(10.0)
@@ -171,7 +175,7 @@ pub fn view(s: &State) -> El {
     } else {
         col()
             .w_full()
-            .padding(24.0)
+            .padding(inset)
             .child(grid)
             .scroll(ScrollSpec {
                 stick_bottom: false,
@@ -181,7 +185,7 @@ pub fn view(s: &State) -> El {
     };
     let footer = row()
         .w_full()
-        .px(24.0)
+        .px(inset)
         .py(10.0)
         .gap(8.0)
         .center_y()

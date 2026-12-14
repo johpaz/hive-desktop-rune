@@ -471,6 +471,8 @@ pub fn page(s: &State) -> El {
                 .shrink()
                 .child(
                     row()
+                        .w_full()
+                        .flex_wrap()
                         .gap(8.0)
                         .center_y()
                         .child(
