@@ -6,4 +6,4 @@ Exec=hive-agents
 Icon=hive-agents
 Terminal=false
 Categories=Network;
-StartupWMClass=hive-desktop-rune
+StartupWMClass=hive-agents

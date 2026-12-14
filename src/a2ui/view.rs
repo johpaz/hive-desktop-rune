@@ -21,6 +21,12 @@ pub struct A2State {
     pub open: HashSet<String>,
     /// Frames `a2ui:action` por enviar al gateway.
     pub outbox: Vec<Value>,
+    /// Nombre de la última acción que se pulsó en una superficie (el panel avisa de que se envió).
+    pub last_action: Option<String>,
+    /// Desde cuándo se espera a que el agente actualice la superficie tras una acción (loader del panel).
+    pub waiting_since: Option<std::time::Instant>,
+    /// El agente ya empezó a trabajar en esa acción.
+    pub worked: bool,
     pub images: super::images::Images,
     pub audio: super::audio::Audio,
     /// Posición de la conversación (cantidad de mensajes) en la que nació cada superficie, para
@@ -95,6 +101,9 @@ impl A2State {
     }
 
     pub fn fire(&mut self, surface: &str, source: &str, name: &str, context: Value) {
+        self.last_action = Some(name.to_string());
+        self.waiting_since = Some(std::time::Instant::now());
+        self.worked = false;
         self.outbox
             .push(action_frame(name, surface, source, context));
     }
@@ -206,6 +215,13 @@ fn build(
 ) -> El {
     let t = crate::ui::theme::tok();
     let accent = crate::ui::theme::accent_tok();
+    // Superficie de tarjetas y controles: el gris de `rune::tok` está pensado para el tema oscuro y en el
+    // claro queda pesado; con el crema de la app se integra.
+    let soft = if crate::ui::theme::is_light() {
+        crate::ui::theme::muted()
+    } else {
+        t.control_off
+    };
     let red = hex("#E5484D").unwrap_or(accent);
     let ctx = Ctx::new(&r.s.data, scope);
     let sid = r.s.id.clone();
@@ -239,7 +255,7 @@ fn build(
                     .px(8.0)
                     .py(6.0)
                     .radius(radius::SM)
-                    .fill(t.control_off)
+                    .fill(soft)
                     .child(text(content).font(type_::BODY).color(t.text)),
                 "caption" | "label" => text(content)
                     .font(type_::LABEL)
@@ -298,11 +314,14 @@ fn build(
                 .px(12.0)
                 .py(10.0)
                 .radius(radius::SM)
-                .fill(t.control_off)
+                .fill(soft)
                 .border(1.0, t.separator);
             match inner {
                 Some(c) => card.child(c),
-                None => card,
+                // Los agentes también dan una lista (`children`) en vez de un solo `child`: se apila.
+                None => kids(r, def, scope, anc, key)
+                    .into_iter()
+                    .fold(card.gap(8.0), |card, c| card.child(c)),
             }
         }
         "List" => {
@@ -350,7 +369,7 @@ fn build(
                 Status::Loading => col()
                     .size(width.min(120.0), 48.0)
                     .radius(radius::SM)
-                    .fill(t.control_off)
+                    .fill(soft)
                     .center()
                     .child(
                         text(crate::i18n::t("a2ui.loading"))
@@ -361,7 +380,7 @@ fn build(
                     .px(10.0)
                     .py(8.0)
                     .radius(radius::SM)
-                    .fill(t.control_off)
+                    .fill(soft)
                     .child(
                         text(format!("[{alt}] {e}"))
                             .font(type_::LABEL)
@@ -417,7 +436,7 @@ fn build(
                     .px(10.0)
                     .py(8.0)
                     .radius(radius::SM)
-                    .fill(t.control_off)
+                    .fill(soft)
                     .child(
                         row()
                             .key(ek(""))
@@ -464,7 +483,7 @@ fn build(
                     .px(10.0)
                     .py(8.0)
                     .radius(radius::SM)
-                    .fill(t.control_off)
+                    .fill(soft)
                     .child(
                         row()
                             .key(ek(""))
@@ -498,7 +517,7 @@ fn build(
                     .px(10.0)
                     .py(8.0)
                     .radius(radius::SM)
-                    .fill(t.control_off)
+                    .fill(soft)
                     .child(
                         text(crate::i18n::tf(
                             "a2ui.video_unavailable",
@@ -516,24 +535,39 @@ fn build(
                 .and_then(Value::as_bool)
                 .unwrap_or(false)
                 || !run_checks(def.get("checks"), &ctx).is_empty();
-            let label = match def.get("child").and_then(Value::as_str) {
-                Some(c) => node(r, c, scope, anc, &format!("{key}>{c}")),
-                None => text(if def.get("text").is_some() {
+            let variant = def
+                .get("variant")
+                .and_then(Value::as_str)
+                .unwrap_or("primary");
+            // Sobre el azul sólido el texto va en blanco, no en el color de texto del tema.
+            let on_accent = variant == "primary" && !disabled;
+            let plain_label = def
+                .get("child")
+                .and_then(Value::as_str)
+                .and_then(|c| r.s.component(c))
+                .filter(|c| c.get("component").and_then(Value::as_str) == Some("Text"))
+                .map(|c| dyn_string(c.get("text"), &ctx));
+            let label = match (def.get("child").and_then(Value::as_str), plain_label) {
+                (Some(_), Some(content)) if on_accent => text(content)
+                    .font(type_::BODY)
+                    .color(crate::ui::theme::hsl(0.0, 0.0, 100.0)),
+                (Some(c), _) => node(r, c, scope, anc, &format!("{key}>{c}")),
+                (None, _) => text(if def.get("text").is_some() {
                     str_of("text")
                 } else {
                     "Button".into()
                 })
                 .font(type_::BODY)
-                .color(t.text),
+                .color(if on_accent {
+                    crate::ui::theme::hsl(0.0, 0.0, 100.0)
+                } else {
+                    t.text
+                }),
             };
-            let variant = def
-                .get("variant")
-                .and_then(Value::as_str)
-                .unwrap_or("primary");
             let fill = match variant {
                 "primary" => accent.alpha(if disabled { 0.25 } else { 0.9 }),
                 "borderless" => t.card.alpha(0.0),
-                _ => t.control_off,
+                _ => soft,
             };
             let b = row()
                 .key(ek(""))
@@ -669,7 +703,7 @@ fn build(
                 .px(10.0)
                 .py(6.0)
                 .radius(radius::SM)
-                .fill(t.control_off)
+                .fill(soft)
                 .child(field);
             if let (true, Some(p)) = (is_date, model_path.clone()) {
                 let s3 = sid.clone();
@@ -705,7 +739,7 @@ fn build(
             let mark = el()
                 .size(18.0, 18.0)
                 .radius(4.0)
-                .fill(if on { accent } else { t.control_off })
+                .fill(if on { accent } else { soft })
                 .center()
                 .child(if on {
                     text("✓").font(type_::LABEL).color(t.text)
@@ -779,7 +813,7 @@ fn build(
                         .fill(if on {
                             accent.alpha(0.35)
                         } else {
-                            t.control_off
+                            soft
                         })
                         .child(text(letter).font(type_::LABEL).color(t.text_secondary))
                         .child(text(title).font(type_::BODY).color(t.text))
@@ -850,7 +884,7 @@ fn build(
                     .key(ek(suffix))
                     .size(28.0, 28.0)
                     .radius(radius::SM)
-                    .fill(t.control_off)
+                    .fill(soft)
                     .center()
                     .child(text(glyph.to_string()).font(type_::BODY).color(t.text))
                     .tap(move |s: &mut State| {
@@ -894,7 +928,7 @@ fn build(
                 .shrink()
                 .h(20.0)
                 .radius(10.0)
-                .fill(t.control_off)
+                .fill(soft)
                 .child(
                     el().grow(frac)
                         .min_w(8.0)
@@ -972,7 +1006,7 @@ fn build(
                         .fill(if *title == active {
                             accent.alpha(0.35)
                         } else {
-                            t.control_off
+                            soft
                         })
                         .child(text(title.clone()).font(type_::LABEL).color(t.text))
                         .tap(move |s: &mut State| {
@@ -1020,7 +1054,7 @@ fn build(
                         .gap(8.0)
                         .padding(12.0)
                         .radius(radius::SM)
-                        .fill(t.control_off)
+                        .fill(soft)
                         .border(1.0, t.separator)
                         .child(node(r, co, scope, anc, &format!("{key}>{co}")))
                         .child(

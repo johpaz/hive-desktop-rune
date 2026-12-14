@@ -183,6 +183,40 @@ pub fn view(s: &State) -> El {
             .grow(1.0)
             .min_h(0.0)
     };
+    let working = s.busy || s.webchat.remote_active;
+    let sent = s.a2.last_action.as_ref().map(|name| {
+        let mut line = row()
+            .key("panel/action-sent")
+            .w_full()
+            .px(inset)
+            .py(10.0)
+            .gap(10.0)
+            .center_y()
+            .fill(th::blue().alpha(0.08))
+            .border(1.0, th::border_subtle())
+            .child(
+                text(crate::i18n::tf(
+                    if working {
+                        "panel.action_working"
+                    } else {
+                        "panel.action_done"
+                    },
+                    &[("name", name)],
+                ))
+                .font(type_::LABEL)
+                .color(th::foreground()),
+            );
+        if !working {
+            line = line.child(
+                text(crate::i18n::t("panel.action_open_chat"))
+                    .key("panel/open-chat")
+                    .font(TextStyle::new(12.0, 600.0))
+                    .color(th::blue())
+                    .tap(|s: &mut State| crate::open_screen(s, crate::Screen::Chat)),
+            );
+        }
+        line
+    });
     let footer = row()
         .w_full()
         .px(inset)
@@ -207,6 +241,7 @@ pub fn view(s: &State) -> El {
             .border(1.0, th::border_subtle())
             .child(header)
             .child(body)
+            .children(sent)
             .child(footer),
     )
 }

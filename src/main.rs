@@ -1812,8 +1812,47 @@ fn demo_runs(s: &mut State) {
         error: None,
         created_at: 1790280173000,
         duration_ms: ms,
+        finished_at: Some(1790280173000 + ms as i64),
+        channel: Some("telegram".into()),
+        turns_used: 2,
+        thread_id: Some("u1/telegram/777".into()),
+    };
+    s.runs.open_id = Some("r1".into());
+    let detail = runs::Detail {
+        run: run("r1", "a1", "chat", "completed", 12_000),
+        acceptance: vec![],
+        traces: vec![
+            runs::Trace {
+                id: "t1".into(),
+                agent_name: "Ingeniero de software".into(),
+                tool: Some("gmail_search".into()),
+                input: "{\"query\":\"is:unread\"}".into(),
+                output: "12 correos sin leer".into(),
+                success: true,
+                error: None,
+                duration_ms: Some(840),
+                tokens: Some(120),
+            },
+            runs::Trace {
+                id: "t2".into(),
+                agent_name: "Ingeniero de software".into(),
+                tool: Some("calendar_list".into()),
+                input: "{}".into(),
+                output: String::new(),
+                success: false,
+                error: Some("permiso denegado".into()),
+                duration_ms: Some(210),
+                tokens: None,
+            },
+        ],
+        tasks: vec![],
+        narration: vec![
+            runs::Narration { id: "n1".into(), agent_name: "Ingeniero de software".into(), label: "Revisando correos".into(), created_at: 1790280173000 },
+            runs::Narration { id: "n2".into(), agent_name: "Ingeniero de software".into(), label: "Redactando resumen".into(), created_at: 1790280180000 },
+        ],
     };
     s.runs.seed(runs::Data {
+        detail: Some(detail),
         runs: vec![
             run("r1", "a1", "chat", "completed", 12_000),
             run("r2", "a2", "worker", "failed", 65_000),
@@ -1963,6 +2002,7 @@ fn demo_channel_connecting(s: &mut State) {
             ch.active = true;
             ch.status = "connecting".into();
         }
+        data.loader = Some(crate::i18n::t("settings.channels.connecting").to_string());
     }
     s.settings.sync();
 }
@@ -2354,7 +2394,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
             .padding(16.0)
             .gap(8.0)
             .child(office_view(s))
-            .child(office_chat(s, field)),
+            .child(office_activity(s)),
         Screen::Meeting => col()
             .w_full()
             .grow(1.0)
@@ -3314,47 +3354,20 @@ fn process_view(s: &State) -> El {
     panel
 }
 
-fn office_chat(s: &State, field: El) -> El {
+/// Bajo la oficina solo se ve qué está haciendo el equipo (los pasos del turno en curso o el último);
+/// aquí no se escribe: la oficina es para mirar cómo trabajan los agentes. Sin actividad no ocupa sitio.
+fn office_activity(s: &State) -> El {
     use ui::theme as th;
-    let mut panel = col()
-        .key("office/chat")
+    if s.processes.is_empty() {
+        return col().key("office/activity").w(0.0).h(0.0);
+    }
+    col()
+        .key("office/activity")
         .w_full()
-        .gap(4.0)
         .fill(th::card())
         .radius(12.0)
         .padding(10.0)
-        .child(process_view(s));
-    if let Some(message) = s.msgs.iter().rev().find(|m| !m.mine) {
-        panel = panel.child(
-            text(message.text.chars().take(500).collect::<String>())
-                .font(type_::BODY)
-                .color(th::foreground())
-                .wrap()
-                .h(52.0)
-                .scroll(ScrollSpec { stick_bottom: true }),
-        );
-    }
-    let action = if s.busy {
-        text("Detener")
-            .key("office/stop")
-            .font(type_::LABEL)
-            .color(th::red())
-            .tap(stop_turn)
-    } else {
-        text("Enviar")
-            .key("office/send")
-            .font(type_::LABEL)
-            .color(th::blue())
-            .tap(|s: &mut State| send(s, &mut Tx::default()))
-    };
-    panel.child(
-        row()
-            .w_full()
-            .gap(12.0)
-            .center_y()
-            .child(field)
-            .child(action),
-    )
+        .child(process_view(s))
 }
 
 /// La oficina 3D: órbita al arrastrar y zoom con Ctrl + rueda o con los botones del HUD.
@@ -3531,6 +3544,27 @@ fn open_screen(s: &mut State, target: Screen) {
     }
 }
 
+/// El loader del panel dura lo que tarda el agente en responder a la acción: se apaga cuando terminó
+/// de trabajar, o si ni empezó en unos segundos (la acción no llegó) o se alarga demasiado.
+fn settle_panel_wait(s: &mut State) -> bool {
+    let Some(since) = s.a2.waiting_since else {
+        return false;
+    };
+    let working = s.busy || s.webchat.remote_active;
+    let elapsed = since.elapsed();
+    if working {
+        s.a2.worked = true;
+    }
+    let done = (s.a2.worked && !working && elapsed > std::time::Duration::from_millis(600))
+        || (!s.a2.worked && elapsed > std::time::Duration::from_secs(12))
+        || elapsed > std::time::Duration::from_secs(120);
+    if done {
+        s.a2.waiting_since = None;
+        s.a2.worked = false;
+    }
+    true
+}
+
 fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
     let office = s.screen == Screen::Office;
     // Con la oficina abierta la vista se reconstruye a unos 30 fps para que las placas sigan a las abejas.
@@ -3540,6 +3574,7 @@ fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
         100
     }));
     let mut changed = office;
+    changed |= settle_panel_wait(s);
     changed |= s.google.sync();
     changed |= s.video.sync();
     changed |= s.runs.sync();
@@ -4563,6 +4598,36 @@ fn cli(args: &[String]) -> i32 {
     code
 }
 
+/// Candado de «una sola app» en HIVE_HOME: lo toma la primera y lo suelta el sistema al cerrarse
+/// (aunque se caiga). `None` si otra app ya lo tiene; si no se puede ni crear, se deja abrir.
+fn single_instance() -> Option<std::fs::File> {
+    let Ok(home) = gateway::resolve_hive_home() else {
+        return Some(tempfile_fallback());
+    };
+    let _ = std::fs::create_dir_all(&home);
+    lock_file(&home.join("desktop.lock"))
+}
+
+fn lock_file(path: &std::path::Path) -> Option<std::fs::File> {
+    use std::os::unix::io::AsRawFd;
+    let Ok(file) = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(path)
+    else {
+        return Some(tempfile_fallback());
+    };
+    // SAFETY: flock sobre un descriptor que acabamos de abrir y seguimos teniendo.
+    let taken = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
+    taken.then_some(file)
+}
+
+/// Sin poder crear el candado no se bloquea la app: se abre un archivo cualquiera y listo.
+fn tempfile_fallback() -> std::fs::File {
+    std::fs::File::open("/dev/null").expect("/dev/null")
+}
+
 fn main() {
     i18n::init();
     let args: Vec<String> = std::env::args().collect();
@@ -4597,6 +4662,15 @@ fn main() {
         std::process::exit(cli(&args));
     }
     let no_tray = args.iter().any(|a| a == "--no-tray");
+    // Una sola app a la vez: dos ventanas compartirían el mismo gateway y se pisarían (canales,
+    // sesión de WhatsApp, puerto). Las capturas y pruebas sin ventana no cuentan.
+    let _single = if is_headless(&args) { None } else { single_instance() };
+    if !is_headless(&args) && _single.is_none() {
+        eprintln!("Hive ya está abierto: usa esa ventana (o el icono de la bandeja).");
+        std::process::exit(0);
+    }
+    // Wayland app_id / X11 WM_CLASS: GNOME lo cruza con hive-agents.desktop para el nombre y el icono.
+    rune::set_app_id("hive-agents");
     let mut app = rune::App::new(AppSpec::<State> {
         scenes: &[
             ("notes", demo_notes),
@@ -4666,6 +4740,21 @@ fn main() {
     app.run();
     if let Some(gw) = GATEWAY.lock().unwrap().take() {
         gw.stop();
+    }
+}
+
+#[cfg(test)]
+mod single_instance_tests {
+    #[test]
+    fn a_second_app_cannot_take_the_lock_until_the_first_closes() {
+        let dir = std::env::temp_dir().join(format!("hive-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("desktop.lock");
+        let first = super::lock_file(&path).expect("the first app gets the lock");
+        assert!(super::lock_file(&path).is_none(), "the second app is refused");
+        drop(first);
+        assert!(super::lock_file(&path).is_some(), "free again once the first closes");
+        let _ = std::fs::remove_file(&path);
     }
 }
 
@@ -5646,6 +5735,10 @@ mod ui_tests {
             "y el campo se conserva"
         );
         rt.update_if(|s: &mut State, _| {
+            s.settings.add_fields.insert(
+                "bot_token",
+                rune::TextEdit::new("discord-token-123456").secure(),
+            );
             s.settings.add_fields.insert(
                 "allowed_channel_ids",
                 rune::TextEdit::new(" 998877, 112233 "),
@@ -7670,10 +7763,10 @@ mod ui_tests {
         for _ in 0..30 {
             rt.frame(1.0 / 60.0);
         }
-        // the page: the form, the two reels and the editor of the selected one
+        // the page: the list with the two reels and the editor of the selected one (the new-reel form opens on demand)
+        assert!(rt.find("video/new/create").is_none(), "el formulario no estorba al editar");
         for key in [
-            "video/new/create",
-            "video/new/title",
+            "video/new/open",
             "video/project/p1",
             "video/project/p2",
             "video/p1/title",
@@ -7689,6 +7782,11 @@ mod ui_tests {
             assert!(rt.find(key).is_some(), "falta {key}");
         }
         // the title is required; with one, creating posts the choices and selects the new reel
+        click(&mut rt, "video/new/open");
+        assert!(rt.state.video_ui.creating);
+        for key in ["video/new/create", "video/new/title"] {
+            assert!(rt.find(key).is_some(), "falta {key}");
+        }
         click(&mut rt, "video/new/create");
         assert_eq!(
             rt.state.video.shown.error.as_deref(),
@@ -7711,7 +7809,63 @@ mod ui_tests {
             true
         });
         assert_eq!(rt.state.video_ui.selected.as_deref(), Some("nuevo"));
+        assert!(!rt.state.video_ui.creating, "al crearlo se abre su editor");
         server.join().unwrap();
+    }
+
+    #[test]
+    fn a_finished_reel_with_a_missing_voice_offers_to_put_it_on_without_regenerating_video() {
+        fn finished() -> Value {
+            json!({"id": "r1", "title": "Listo", "status": "done", "final_path": "/tmp/r1.mp4",
+                "scenes": [{"id": "a", "seconds": 4, "source": "clip", "prompt": "un paisaje", "dialogue": "Hola", "status": "done"}],
+                "cost": {"total_usd": 0.0, "pending_scenes": 0, "voice_pending": 1, "redub_available": 1},
+                "approved_cost_usd": 0.0, "identity": {"preset": "swiss"},
+                "style": {"transition": {"type": "fade"}, "music": {"enabled": false}}, "subtitles": true})
+        }
+        let log: Arc<Mutex<Vec<(String, String)>>> = Default::default();
+        let seen = log.clone();
+        let (port, _server) = fake_http(
+            move |m, p, _, _| {
+                seen.lock().unwrap().push((m.to_string(), p.to_string()));
+                match (m, p.split('?').next().unwrap()) {
+                    ("POST", "/api/video/projects/r1/voice") => (202, json!({"project": finished()})),
+                    ("GET", "/api/video/status") => (200, json!({"enabled": true, "voice_enabled": true})),
+                    ("GET", "/api/video/projects") => (200, json!({"projects": [finished()]})),
+                    _ => (404, json!({})),
+                }
+            },
+            8,
+        );
+        let mut rt = work_rt_sized(
+            port,
+            |s| {
+                demo_video(s);
+                let done = finished();
+                let mut d = s.video.shown.clone();
+                d.projects = vec![done.clone()];
+                s.video.seed(d);
+                s.video_ui.selected = Some("r1".into());
+                s.video_ui.sync_with(Some(&done));
+            },
+            (1440.0, 8000.0),
+        );
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.find("video/r1/voice").is_some(), "con voz pendiente se ofrece ponerla");
+        click(&mut rt, "video/r1/voice");
+        settle_video(&mut rt, |_| {
+            log.lock().unwrap().iter().any(|(_, p)| p == "/api/video/projects/r1/voice")
+        });
+        let calls = log.lock().unwrap().clone();
+        assert!(
+            calls.iter().any(|(m, p)| m == "POST" && p == "/api/video/projects/r1/voice"),
+            "{calls:?}"
+        );
+        assert!(
+            !calls.iter().any(|(_, p)| p.ends_with("/produce") || p.ends_with("/redub")),
+            "no se vuelve a generar video ni se rehace toda la voz: {calls:?}"
+        );
     }
 
     #[test]
@@ -8332,6 +8486,57 @@ mod ui_tests {
             "la voz nueva aparece en la lista"
         );
         let _ = std::fs::remove_file(&sample);
+    }
+
+    #[test]
+    fn the_new_reel_form_can_ask_the_ai_to_improve_what_is_written() {
+        let log: Arc<Mutex<Vec<(String, String, String)>>> = Default::default();
+        let seen = log.clone();
+        let (port, _server) = fake_http(
+            move |m, p, _, body| {
+                seen.lock().unwrap().push((m.to_string(), p.to_string(), body.to_string()));
+                match (m, p.split('?').next().unwrap()) {
+                    ("GET", "/api/video/status") => (200, json!({"enabled": true, "voice_enabled": false})),
+                    ("GET", "/api/video/projects") => (200, json!({"projects": []})),
+                    ("POST", "/api/video/improve") => (200, json!({"ok": true, "title": "Aprende IA hoy", "brief": "Una idea clara."})),
+                    _ => (200, json!({})),
+                }
+            },
+            12,
+        );
+        let mut rt = work_rt_sized(port, demo_video, (1440.0, 2400.0));
+        rt.update_if(|s: &mut State, _| {
+            s.video_ui.creating = true;
+            s.video_ui.selected = None;
+            true
+        });
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        // nothing written: it asks to write something first and calls nothing
+        click(&mut rt, "video/new/ai/improve");
+        assert_eq!(
+            rt.state.video.shown.error.as_deref(),
+            Some("Escribe unas palabras del tema (título o idea) para que la IA las mejore.")
+        );
+        assert!(!log.lock().unwrap().iter().any(|(_, p, _)| p == "/api/video/improve"));
+        rt.update_if(|s: &mut State, _| {
+            s.video_ui.new_title = TextEdit::new("ia para estudiar");
+            true
+        });
+        click(&mut rt, "video/new/ai/improve");
+        settle_video(&mut rt, |s| {
+            s.video.shown.notice.as_deref().is_some_and(|n| n.starts_with("Título e idea"))
+        });
+        rt.update_if(|s: &mut State, _| {
+            s.video_ui.sync_with(None);
+            true
+        });
+        assert_eq!(rt.state.video_ui.new_title.text, "Aprende IA hoy");
+        assert_eq!(rt.state.video_ui.new_brief.text, "Una idea clara.");
+        let calls = log.lock().unwrap().clone();
+        let sent = calls.iter().find(|(_, p, _)| p == "/api/video/improve").expect("llamó a improve");
+        assert!(sent.2.contains("ia para estudiar"), "{}", sent.2);
     }
 
     #[test]
@@ -9981,6 +10186,7 @@ mod ui_tests {
         st.screen = Screen::Live;
         st.voice_on = true;
         st.voice_live = true;
+        st.win = (1100.0, 640.0);
         let mut rt = Runtime::new(
             st,
             view,
@@ -9998,10 +10204,101 @@ mod ui_tests {
     }
 
     #[test]
+    fn a_card_given_a_list_of_children_shows_all_of_them() {
+        let mut st = State::offline();
+        st.a2
+            .apply("a2ui:createSurface", &json!({"surfaceId": "cap"}));
+        st.a2.apply(
+            "a2ui:updateDataModel",
+            &json!({"surfaceId": "cap", "value": {}}),
+        );
+        st.a2.apply(
+            "a2ui:updateComponents",
+            &json!({"surfaceId": "cap", "components": [
+                {"id": "root", "component": "Column", "children": ["card"]},
+                {"id": "card", "component": "Card", "children": ["head", "go"]},
+                {"id": "head", "component": "Text", "text": "Documentos"},
+                {"id": "go_t", "component": "Text", "text": "Explorar"},
+                {"id": "go", "component": "Button", "child": "go_t",
+                 "action": {"event": {"name": "explore", "context": {}}}}
+            ]}),
+        );
+        let mut rt = Runtime::new(
+            st,
+            view,
+            (1100.0, 800.0),
+            Env {
+                system_dark: false,
+                scale: 1.0,
+            },
+        );
+        rt.frame(0.0);
+        assert!(
+            rt.find("cap/root>card>go").is_some(),
+            "el botón de una tarjeta con lista de hijos se pinta"
+        );
+    }
+
+    #[test]
+    fn pressing_a_panel_button_sends_the_action_and_the_panel_says_so() {
+        let mut st = State::offline();
+        st.a2
+            .apply("a2ui:createSurface", &json!({"surfaceId": "cap"}));
+        st.a2.apply(
+            "a2ui:updateDataModel",
+            &json!({"surfaceId": "cap", "value": {}}),
+        );
+        st.a2.apply(
+            "a2ui:updateComponents",
+            &json!({"surfaceId": "cap", "components": [
+                {"id": "root", "component": "Column", "children": ["go"]},
+                {"id": "go_t", "component": "Text", "text": "Explorar"},
+                {"id": "go", "component": "Button", "child": "go_t",
+                 "action": {"event": {"name": "explore", "context": {"topic": "office"}}}}
+            ]}),
+        );
+        st.screen = Screen::Panel;
+        let mut rt = Runtime::new(
+            st,
+            view,
+            (1100.0, 800.0),
+            Env {
+                system_dark: false,
+                scale: 1.0,
+            },
+        );
+        rt.frame(0.0);
+        assert!(rt.find("panel/action-sent").is_none());
+        click(&mut rt, "cap/root>go");
+        assert_eq!(rt.state.a2.outbox.len(), 1);
+        assert_eq!(rt.state.a2.outbox[0]["data"]["name"], "explore");
+        rt.frame(0.0);
+        assert!(rt.find("panel/action-sent").is_some(), "el panel avisa de que la acción salió");
+        assert!(rt.find("bee-loader").is_some(), "el loader cubre el panel mientras el agente trabaja");
+        // El agente empieza a trabajar y termina: el loader se va.
+        rt.state.busy = true;
+        assert!(settle_panel_wait(&mut rt.state));
+        assert!(rt.state.a2.worked && rt.state.a2.waiting_since.is_some());
+        rt.state.busy = false;
+        rt.state.a2.waiting_since = Some(std::time::Instant::now() - std::time::Duration::from_secs(2));
+        settle_panel_wait(&mut rt.state);
+        assert!(rt.state.a2.waiting_since.is_none(), "terminó: sin loader");
+    }
+
+    #[test]
+    fn the_panel_loader_gives_up_if_the_agent_never_starts() {
+        let mut st = State::offline();
+        st.a2.waiting_since = Some(std::time::Instant::now() - std::time::Duration::from_secs(13));
+        settle_panel_wait(&mut st);
+        assert!(st.a2.waiting_since.is_none());
+    }
+
+    #[test]
     fn camera_and_screen_buttons_work_only_while_the_call_is_live_and_report_errors() {
         let mut st = State::offline();
         st.screen = Screen::Live;
         st.voice_on = true;
+        st.win = (1100.0, 640.0);
         let mut rt = Runtime::new(
             st,
             view,
@@ -11754,8 +12051,8 @@ mod ui_tests {
             },
         );
         rt.frame(0.0);
-        assert!(rt.find("office/chat").is_some());
-        assert!(rt.find("input").is_some());
+        assert!(rt.find("office/activity").is_some());
+        assert!(rt.find("input").is_none(), "la oficina no tiene cuadro para escribir");
         assert!(rt.find(office::stage::SLOT_KEY).is_some());
     }
 

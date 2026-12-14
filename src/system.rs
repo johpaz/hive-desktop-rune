@@ -372,7 +372,7 @@ pub fn parse_history(v: &Value) -> Vec<Run> {
         .unwrap_or_default()
 }
 
-const MONTHS: [&str; 12] = [
+pub(crate) const MONTHS: [&str; 12] = [
     "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
 ];
 

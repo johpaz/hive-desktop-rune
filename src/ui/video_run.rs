@@ -346,16 +346,30 @@ pub fn cost_panel(s: &State, id: &str, p: &Value, producing: bool, dirty: bool) 
             },
         ));
     }
+    // Voz que falta o quedó desactualizada: se pone solo esa (y la música), sin volver a generar video ni cobrar.
+    let voice_pending = cost["voice_pending"].as_u64().unwrap_or(0);
+    if finished && !producing && voice_pending > 0 {
+        let vid = id.to_string();
+        actions = actions.child(button(
+            &crate::i18n::tn("video.run.put_voice", voice_pending),
+            format!("video/{id}/voice"),
+            th::blue(),
+            move |s: &mut State| {
+                act(
+                    s,
+                    "POST",
+                    format!("/api/video/projects/{vid}/voice"),
+                    None,
+                    crate::i18n::t("video.run.putting_voice"),
+                )
+            },
+        ));
+    }
     let redub = cost["redub_available"].as_u64().unwrap_or(0);
     if redub > 0 && !producing {
-        let stale = cost["redub_stale"].as_u64().unwrap_or(0);
         let rid = id.to_string();
         actions = actions.child(button(
-            &if stale > 0 {
-                crate::i18n::tn("video.run.redo_stale", stale as u64)
-            } else {
-                crate::i18n::t("video.run.redo_voice").to_string()
-            },
+            crate::i18n::t("video.run.redo_voice"),
             format!("video/{id}/redub"),
             th::glass_strong(),
             move |s: &mut State| {

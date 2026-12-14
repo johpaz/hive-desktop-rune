@@ -38,7 +38,8 @@ fn label(s: &str) -> El {
 const NARROW_STAGE: f32 = 960.0;
 
 pub fn view(s: &State) -> El {
-    let (w, h) = (s.live.viewport.0.max(240.0), s.live.viewport.1.max(480.0));
+    // Alto: el de la ventana (no el medido del propio escenario, que nunca crecería); ancho: el medido.
+    let (w, h) = (s.live.viewport.0.max(240.0), s.stage_size().1.max(480.0));
     let mut overlay = vec![
         header(s, w),
         telemetry(s, w, h),

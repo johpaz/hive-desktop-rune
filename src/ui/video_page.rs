@@ -14,7 +14,7 @@ use super::video_parts::{area, hint, step_card, thumb};
 use super::{icons, theme as th};
 use crate::State;
 use crate::settings::view::{button, cardx, chip, field, header, icon_box, mono, pill};
-use crate::video::{create_body, status_label, usd};
+use crate::video::{create_body, status_label};
 
 pub const RESOLUTIONS: [&str; 3] = ["360p", "720p", "1080p"];
 pub const ASPECTS: [&str; 2] = ["9:16", "16:9"];
@@ -260,6 +260,8 @@ impl CharEdit {
 
 pub struct VideoUi {
     pub selected: Option<String>,
+    /// El formulario «Nuevo reel» está abierto (sin reel elegido).
+    pub creating: bool,
     pub new_title: TextEdit,
     pub new_brief: TextEdit,
     pub new_res: &'static str,
@@ -307,6 +309,7 @@ impl Default for VideoUi {
     fn default() -> Self {
         Self {
             selected: None,
+            creating: false,
             new_title: TextEdit::new(""),
             new_brief: TextEdit::new(""),
             new_res: "720p",
@@ -356,6 +359,7 @@ impl VideoUi {
     pub fn sync_with(&mut self, project: Option<&Value>) {
         if let Some(id) = self.created.lock().unwrap().take() {
             self.selected = Some(id);
+            self.creating = false;
         }
         if let Some((target, path)) = self.picked.lock().unwrap().take() {
             if target == "face" {
@@ -363,6 +367,14 @@ impl VideoUi {
             } else {
                 self.clone_path = TextEdit::new(&path);
             }
+        }
+        if project.is_none()
+            && let Some((kind, v)) = self.ai.lock().unwrap().take()
+            && kind == "improve"
+        {
+            // La IA escribió desde el formulario de un reel nuevo: el título y la idea van a sus campos.
+            self.new_title = TextEdit::new(v["title"].as_str().unwrap_or_default());
+            self.new_brief = TextEdit::new(v["brief"].as_str().unwrap_or_default());
         }
         let Some(p) = project else { return };
         if let Some((kind, v)) = self.ai.lock().unwrap().take() {
@@ -501,6 +513,27 @@ fn ask_ai(s: &mut State, project: &Value, script: bool) {
     s.video.ask(&conn, path, body, kind, slot);
 }
 
+/// «Mejorar con IA» / «Investigar y escribir» desde el formulario de un reel nuevo: usa el título y la idea
+/// escritos y deja el resultado en esos mismos campos. El gateway lo hace con el modelo del coordinador.
+fn ask_new(s: &mut State, research: bool) {
+    let Some(conn) = s.settings.conn.clone() else {
+        return;
+    };
+    let u = &s.video_ui;
+    let (title, brief) = (u.new_title.text.trim().to_string(), u.new_brief.text.trim().to_string());
+    if title.is_empty() && brief.is_empty() {
+        s.video.shown.error = Some(crate::i18n::t("video.ai.write_first").into());
+        return;
+    }
+    let body = json!({"title": title, "brief": brief, "aspect_ratio": u.new_aspect, "target_seconds": 30, "characters": []});
+    let slot = s.video_ui.ai.clone();
+    if research {
+        s.video.research(&conn, body, slot);
+    } else {
+        s.video.ask(&conn, "/api/video/improve", body, "improve", slot);
+    }
+}
+
 /// «Investigar y escribir»: busca en la web y propone un título y una idea nuevos.
 fn research_ai(s: &mut State, project: &Value) {
     let Some(conn) = s.settings.conn.clone() else {
@@ -571,29 +604,260 @@ fn section(title: &str, sub: &str, body: El) -> El {
 
 // ─── vista ───────────────────────────────────────────────────────────────────
 
+/// Por debajo de este ancho de contenido la lista de reels pasa encima del editor, en vez de al lado.
+const SIDE_BY_SIDE: f32 = 900.0;
+const SIDEBAR_W: f32 = 270.0;
+
 pub fn view(s: &State) -> El {
     let d = &s.video.shown;
-    let mut content = col().w_full().gap(20.0).child(header(
+    let mut top = col().w_full().gap(16.0).child(header(
         crate::i18n::t("video.title_pre"),
         "Estudio",
         crate::i18n::t("video.title_accent"),
         crate::i18n::t("video.sub"),
         Some(refresh_button(s)),
     ));
-    content = content.child(banner(s));
+    top = top.child(banner(s));
     if d.loaded && !d.enabled {
-        content = content.child(note(crate::i18n::t("video.need_gemini"), th::amber()));
+        top = top.child(note(crate::i18n::t("video.need_gemini"), th::amber()));
     }
-    content = content.child(new_reel(s)).child(projects(s));
-    if let Some(p) = s
+    let main = main_area(s);
+    if s.content_width() >= SIDE_BY_SIDE {
+        // Como en Hive: la lista de reels fija a la izquierda y el editor a la derecha, cada uno con su desplazamiento.
+        let body = row()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .gap(20.0)
+            .child(
+                col()
+                    .w(SIDEBAR_W)
+                    .h_full()
+                    .shrink()
+                    .gap(12.0)
+                    .child(reel_list(s, true)),
+            )
+            .child(
+                col()
+                    .key("video/main")
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .h_full()
+                    .padding(2.0)
+                    .gap(16.0)
+                    .child(main)
+                    .scroll(rune::ScrollSpec {
+                        stick_bottom: false,
+                    }),
+            );
+        return col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .padding(28.0)
+            .gap(16.0)
+            .child(top)
+            .child(body);
+    }
+    page(col().w_full().gap(20.0).child(top).child(reel_list(s, false)).child(main))
+}
+
+/// Lo que ocupa la zona principal: el formulario de un reel nuevo, el editor del elegido o una invitación a crear uno.
+fn main_area(s: &State) -> El {
+    let d = &s.video.shown;
+    let chosen = s
         .video_ui
         .selected
         .as_deref()
-        .and_then(|id| s.video.project(id))
-    {
-        content = content.child(editor(s, p));
+        .and_then(|id| s.video.project(id));
+    if let Some(p) = chosen.filter(|_| !s.video_ui.creating) {
+        return editor(s, p);
     }
-    page(content)
+    if s.video_ui.creating || (d.loaded && d.projects.is_empty()) {
+        return new_reel(s);
+    }
+    col()
+        .w_full()
+        .padding(40.0)
+        .gap(12.0)
+        .center()
+        .child(
+            text(crate::i18n::t("video.pick_or_create"))
+                .font(type_::BODY)
+                .color(th::muted_foreground())
+                .wrap(),
+        )
+        .child(button(
+            crate::i18n::t("video.new_reel"),
+            "video/new/open".into(),
+            th::blue(),
+            |s: &mut State| open_new_reel(s),
+        ))
+}
+
+fn open_new_reel(s: &mut State) {
+    s.video_ui.creating = true;
+    s.video_ui.selected = None;
+}
+
+/// Un punto de estado con su texto («Gemini conectado»).
+fn status_line(on: bool, label: String) -> El {
+    row()
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(
+            row()
+                .size(8.0, 8.0)
+                .radius(4.0)
+                .fill(if on { th::green() } else { th::muted_foreground().alpha(0.5) }),
+        )
+        .child(
+            text(label)
+                .font(TextStyle::new(11.5, 400.0))
+                .color(th::muted_foreground())
+                .wrap(),
+        )
+}
+
+/// «Escena 2 de 5 · Generando…» → «Esc. 2/5 · Generando…» para que quepa en la lista.
+fn short_phase(label: &str) -> String {
+    let t = label.trim();
+    if let Some(rest) = t.strip_prefix("Escena ")
+        && let Some((nums, tail)) = rest.split_once(" · ")
+        && let Some((n, m)) = nums.split_once(" de ")
+    {
+        return format!("Esc. {n}/{m} · {tail}");
+    }
+    t.to_string()
+}
+
+/// La lista de reels: botón de nuevo reel, un renglón por reel (con la fase mientras se produce) y el estado de los servicios.
+fn reel_list(s: &State, side: bool) -> El {
+    let d = &s.video.shown;
+    let mut items = col().w_full().gap(6.0);
+    if d.projects.is_empty() {
+        items = items.child(
+            text(
+                if d.loaded {
+                    crate::i18n::t("video.none")
+                } else {
+                    crate::i18n::t("common.loading")
+                }
+                .to_string(),
+            )
+            .font(TextStyle::new(12.0, 400.0))
+            .color(th::text_muted())
+            .wrap(),
+        );
+    }
+    for p in &d.projects {
+        let id = p["id"].as_str().unwrap_or_default().to_string();
+        let open = !s.video_ui.creating && s.video_ui.selected.as_deref() == Some(id.as_str());
+        let status = p["status"].as_str().unwrap_or_default();
+        let producing = p["producing"] == true || status == "producing";
+        let tone = match status {
+            "done" => th::green(),
+            "failed" => th::red(),
+            "producing" => th::amber(),
+            _ => th::muted_foreground(),
+        };
+        let scenes = p["scenes"].as_array().map_or(0, Vec::len);
+        let sub = match (producing, p["phase"]["label"].as_str()) {
+            (true, Some(label)) => short_phase(label),
+            _ => format!(
+                "{} · {}",
+                status_label(status),
+                crate::i18n::tn("video.scenes_short", scenes as u64)
+            ),
+        };
+        items = items.child(
+            col()
+                .key(format!("video/project/{id}"))
+                .w_full()
+                .px(12.0)
+                .py(9.0)
+                .gap(3.0)
+                .radius(10.0)
+                .fill(if open { th::nav_active_fill() } else { th::card() })
+                .border(1.0, if open { th::blue().alpha(0.4) } else { th::border_subtle() })
+                .child(
+                    text(p["title"].as_str().unwrap_or_default().to_string())
+                        .font(TextStyle::new(13.5, 600.0))
+                        .color(th::foreground())
+                        .wrap(),
+                )
+                .child(
+                    text(sub)
+                        .font(TextStyle::new(11.0, 500.0))
+                        .color(tone)
+                        .wrap(),
+                )
+                .tap(move |s: &mut State| {
+                    s.video_ui.selected = Some(id.clone());
+                    s.video_ui.creating = false;
+                    s.video_ui.loaded_for_reset();
+                }),
+        );
+    }
+    let list = if side {
+        // En la barra lateral los reels se desplazan solos; el estado queda siempre a la vista.
+        items
+            .scroll(rune::ScrollSpec {
+                stick_bottom: false,
+            })
+            .grow(1.0)
+            .min_h(0.0)
+    } else {
+        items
+    };
+    let folder = d.status["folder"].as_str().unwrap_or_default();
+    let mut services = col()
+        .w_full()
+        .gap(6.0)
+        .child(row().w_full().h(1.0).fill(th::border_subtle()))
+        .child(status_line(
+            d.enabled,
+            crate::i18n::t(if d.enabled {
+                "video.gemini_on"
+            } else {
+                "video.gemini_off"
+            })
+            .to_string(),
+        ))
+        .child(status_line(
+            d.voice_enabled,
+            crate::i18n::t(if d.voice_enabled {
+                "video.eleven_on"
+            } else {
+                "video.eleven_off"
+            })
+            .to_string(),
+        ));
+    if !folder.is_empty() {
+        services = services.child(
+            text(crate::i18n::tf("video.folder_at", &[("path", folder)]))
+                .font(TextStyle::new(10.5, 400.0).mono())
+                .color(th::text_muted())
+                .wrap(),
+        );
+    }
+    let mut panel = col()
+        .key("video/list")
+        .w_full()
+        .gap(12.0)
+        .child(button(
+            crate::i18n::t("video.new_reel"),
+            "video/new/open".into(),
+            th::blue(),
+            |s: &mut State| open_new_reel(s),
+        ))
+        .child(list)
+        .child(services);
+    if side {
+        panel = panel.h_full().padding(14.0).radius(14.0).fill(th::card()).border(1.0, th::border_subtle());
+    }
+    panel
 }
 
 fn refresh_button(s: &State) -> El {
@@ -675,6 +939,25 @@ fn new_reel(s: &State) -> El {
             },
             |s| &mut s.video_ui.new_brief,
         ))
+        .child(label(crate::i18n::t("video.ai.caps")))
+        .child(
+            row()
+                .gap(8.0)
+                .flex_wrap()
+                .child(button(
+                    crate::i18n::t("video.ai.research"),
+                    "video/new/ai/research".into(),
+                    th::glass_strong(),
+                    |s: &mut State| ask_new(s, true),
+                ))
+                .child(button(
+                    crate::i18n::t("video.ai.improve"),
+                    "video/new/ai/improve".into(),
+                    th::glass_strong(),
+                    |s: &mut State| ask_new(s, false),
+                )),
+        )
+        .child(hint(crate::i18n::t("video.ai.uses_coordinator")))
         .child(label(crate::i18n::t("video.f.resolution_caps")))
         .child(pills(
             "video/new/res",
@@ -760,86 +1043,6 @@ fn new_reel(s: &State) -> El {
         crate::i18n::t("video.new"),
         crate::i18n::t("video.new_sub"),
         body,
-    )
-}
-
-fn projects(s: &State) -> El {
-    let d = &s.video.shown;
-    let mut list = col().w_full().gap(10.0);
-    if d.projects.is_empty() {
-        list = list.child(
-            col().w_full().padding(28.0).center().child(
-                text(
-                    if d.loaded {
-                        crate::i18n::t("video.none")
-                    } else {
-                        crate::i18n::t("common.loading")
-                    }
-                    .to_string(),
-                )
-                .font(type_::BODY)
-                .color(th::text_muted()),
-            ),
-        );
-    }
-    for p in &d.projects {
-        let id = p["id"].as_str().unwrap_or_default().to_string();
-        let open = s.video_ui.selected.as_deref() == Some(id.as_str());
-        let status = p["status"].as_str().unwrap_or_default();
-        let tone = match status {
-            "done" => th::green(),
-            "failed" => th::red(),
-            "producing" => th::amber(),
-            _ => th::muted_foreground(),
-        };
-        let scenes = p["scenes"].as_array().map_or(0, Vec::len);
-        list = list.child(
-            cardx()
-                .key(format!("video/project/{id}"))
-                .w_full()
-                .padding(16.0)
-                .gap(8.0)
-                .fill(if open {
-                    th::nav_active_fill()
-                } else {
-                    th::card()
-                })
-                .child(
-                    text(p["title"].as_str().unwrap_or_default().to_string())
-                        .font(TextStyle::new(14.5, 700.0))
-                        .color(th::foreground()),
-                )
-                .child(
-                    row()
-                        .gap(8.0)
-                        .flex_wrap()
-                        .center_y()
-                        .child(chip(status_label(status), tone))
-                        .child(chip(&crate::i18n::tf("video.scenes_caps", &[("count", &scenes.to_string())]), th::muted_foreground()))
-                        .child(chip(
-                            &format!(
-                                "{} · {}",
-                                p["aspect_ratio"].as_str().unwrap_or("9:16"),
-                                p["resolution"].as_str().unwrap_or("720p")
-                            ),
-                            th::muted_foreground(),
-                        ))
-                        .child(chip(&usd(&p["cost"]["total_usd"]), th::amber())),
-                )
-                .tap(move |s: &mut State| {
-                    s.video_ui.selected = if s.video_ui.selected.as_deref() == Some(id.as_str()) {
-                        None
-                    } else {
-                        Some(id.clone())
-                    };
-                    s.video_ui.loaded_for_reset();
-                }),
-        );
-    }
-    section(
-        crate::i18n::t("video.yours"),
-        crate::i18n::t("video.yours_sub"),
-        list,
     )
 }
 

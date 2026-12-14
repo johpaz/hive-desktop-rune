@@ -537,6 +537,22 @@ pub fn frame(s: &State, page: El) -> El {
                 .child(topbar(s))
                 .child(page),
         );
+    // El loader de la abeja cubre toda la app mientras un canal se conecta (o se vincula WhatsApp).
+    let panel_busy = s.a2.waiting_since.is_some()
+        && matches!(s.screen, crate::Screen::Panel | crate::Screen::Chat);
+    let loading = s.settings.shown.loader.clone().or_else(|| {
+        s.settings
+            .shown
+            .whatsapp
+            .as_ref()
+            .filter(|w| w.status == "starting")
+            .map(|_| crate::i18n::t("settings.channels.connecting").to_string())
+    })
+    .or_else(|| panel_busy.then(|| crate::i18n::t("panel.updating").to_string()));
+    let frame = match loading {
+        Some(label) => frame.child(crate::settings::view::bee_loader(&label)),
+        None => frame,
+    };
     if overlay {
         frame
             .child(

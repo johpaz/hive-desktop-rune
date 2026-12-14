@@ -29,6 +29,12 @@ pub struct Run {
     pub error: Option<String>,
     pub created_at: i64,
     pub duration_ms: u64,
+    /// Cuándo terminó (ms), si ya terminó.
+    pub finished_at: Option<i64>,
+    /// Chat de origen: `discord`, `telegram`, `webchat`…
+    pub channel: Option<String>,
+    pub turns_used: u64,
+    pub thread_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -98,6 +104,10 @@ pub fn parse_run(v: &Value) -> Run {
         error: opt(v, "error"),
         created_at: v["createdAt"].as_i64().unwrap_or(0),
         duration_ms: v["durationMs"].as_u64().unwrap_or(0),
+        finished_at: v["finishedAt"].as_i64(),
+        channel: opt(v, "channel"),
+        turns_used: v["turnsUsed"].as_u64().unwrap_or(0),
+        thread_id: opt(v, "threadId"),
     }
 }
 

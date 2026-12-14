@@ -52,8 +52,53 @@ fn stat(key: &str, label: &str, value: String) -> El {
         )
 }
 
+/// «Hoy, 13:53», «Ayer, 09:05» o «9 nov 2026, 08:00»; con `seconds`, también los segundos.
+fn clock(ms: i64, seconds: bool) -> String {
+    use chrono::{Datelike, Local, TimeZone};
+    let Some(at) = Local.timestamp_millis_opt(ms).single() else {
+        return "—".into();
+    };
+    let time = if seconds {
+        at.format("%H:%M:%S").to_string()
+    } else {
+        at.format("%H:%M").to_string()
+    };
+    let today = Local::now().date_naive();
+    let day = at.date_naive();
+    if day == today {
+        format!("{}, {time}", t("runs.when.today"))
+    } else if today.pred_opt() == Some(day) {
+        format!("{}, {time}", t("runs.when.yesterday"))
+    } else {
+        let month = crate::system::MONTHS[at.month0() as usize];
+        format!("{} {month} {}, {time}", at.day(), at.year())
+    }
+}
+
 fn when(ms: i64) -> String {
-    crate::system::date_label(ms / 1000)
+    clock(ms, false)
+}
+
+/// Una pareja «etiqueta · valor» de la cuadrícula de detalles.
+fn fact(label: &str, value: String) -> El {
+    col()
+        .w(170.0)
+        .gap(2.0)
+        .child(
+            text(t(label))
+                .font(TextStyle::new(11.0, 600.0))
+                .color(th::muted_foreground()),
+        )
+        .child(
+            text(value)
+                .font(type_::LABEL)
+                .color(th::foreground())
+                .wrap(),
+        )
+}
+
+fn short_id(id: &str) -> String {
+    id.chars().take(8).collect()
 }
 
 fn filter_row(label: &str, pills: Vec<El>) -> El {
@@ -109,6 +154,52 @@ fn detail_view(s: &State, run: &Run) -> El {
             .color(th::muted_foreground())
             .wrap()
     };
+    let r = &det.run;
+    let ok = det.traces.iter().filter(|x| x.success).count();
+    let mut facts = row().w_full().gap(14.0).flex_wrap();
+    facts = facts
+        .child(fact("runs.detail.started", clock(r.created_at, true)))
+        .child(fact(
+            "runs.detail.finished",
+            r.finished_at
+                .map(|f| clock(f, true))
+                .unwrap_or_else(|| t("runs.detail.running").to_string()),
+        ))
+        .child(fact("runs.detail.duration", format_duration(r.duration_ms)))
+        .child(fact("runs.detail.agent", agent_name(s, &r.agent_id)))
+        .child(fact("runs.detail.kind", t(&format!("runs.kind.{}", r.kind)).to_string()));
+    if let Some(ch) = &r.channel {
+        facts = facts.child(fact("runs.detail.channel", ch.clone()));
+    }
+    facts = facts
+        .child(fact(
+            "runs.detail.iterations",
+            format!("{}/{}", r.iterations_used, r.max_iterations),
+        ))
+        .child(fact("runs.detail.turns", r.turns_used.to_string()))
+        .child(fact("runs.detail.tokens", r.tokens_used.to_string()));
+    if !det.traces.is_empty() {
+        facts = facts.child(fact(
+            "runs.detail.summary",
+            tf(
+                "runs.detail.toolsOk",
+                &[
+                    ("ok", &ok.to_string()),
+                    ("fail", &(det.traces.len() - ok).to_string()),
+                ],
+            ),
+        ));
+    }
+    if let Some(th_id) = &r.thread_id {
+        facts = facts.child(fact("runs.detail.thread", th_id.clone()));
+    }
+    facts = facts.child(fact("runs.detail.id", short_id(&r.id)));
+    c = c.child(
+        col()
+            .gap(8.0)
+            .child(title("runs.detail.facts"))
+            .child(facts),
+    );
     if let Some(g) = &det.run.goal {
         c = c.child(
             col()
@@ -240,7 +331,7 @@ fn detail_view(s: &State, run: &Run) -> El {
         for n in &det.narration {
             l = l.child(body(format!(
                 "{} · {} · {}",
-                when(n.created_at),
+                clock(n.created_at, true),
                 n.agent_name,
                 n.label
             )));
@@ -255,7 +346,7 @@ fn run_card(s: &State, r: &Run) -> El {
     let id = r.id.clone();
     let compact = s.content_width() < 760.0;
     let meta = text(format!(
-        "{} · {} · {} · {}",
+        "{} · {} · {} · {}{}",
         when(r.created_at),
         format_duration(r.duration_ms),
         tf("runs.tok", &[("count", &r.tokens_used.to_string())]),
@@ -266,6 +357,10 @@ fn run_card(s: &State, r: &Run) -> El {
                 ("max", &r.max_iterations.to_string())
             ]
         ),
+        r.channel
+            .as_ref()
+            .map(|c| format!(" · {c}"))
+            .unwrap_or_default(),
     ))
     .font(TextStyle::new(11.0, 400.0))
     .color(th::muted_foreground());

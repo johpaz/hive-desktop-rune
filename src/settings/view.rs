@@ -23,6 +23,12 @@ pub(crate) fn button(
     fill: Color,
     on: impl Fn(&mut State) + 'static,
 ) -> El {
+    // Sobre el azul sólido el texto va en blanco (con el tema claro el texto normal es oscuro).
+    let ink = if fill == th::blue_dark() || fill == th::blue() {
+        th::hsl(0.0, 0.0, 100.0)
+    } else {
+        th::foreground()
+    };
     row()
         .key(key)
         .px(12.0)
@@ -30,11 +36,7 @@ pub(crate) fn button(
         .radius(radius::SM)
         .fill(fill)
         .center()
-        .child(
-            text(label.to_string())
-                .font(type_::LABEL)
-                .color(th::foreground()),
-        )
+        .child(text(label.to_string()).font(type_::LABEL).color(ink))
         .tap(on)
 }
 
@@ -100,9 +102,10 @@ pub(crate) fn mono(size: f32, tracking: f32) -> TextStyle {
     TextStyle::new(size, 600.0).mono().tracking(tracking)
 }
 
-/// El loader de Hive: la abeja con las alas batiendo y un texto («Conectando…») al lado.
+/// El loader de Hive (`bee-loader.tsx`): una capa sobre toda la app, con la abeja de alas batiendo
+/// en el centro y debajo el mensaje de lo que se está haciendo. Tapa la pantalla y absorbe los clics.
 pub(crate) fn bee_loader(label: &str) -> El {
-    const SIZE: f32 = 56.0;
+    const SIZE: f32 = 128.0;
     let flap = |phase: f32| rune::Cycle {
         period: 0.28,
         phase,
@@ -125,18 +128,21 @@ pub(crate) fn bee_loader(label: &str) -> El {
         )
         .child(layer(&icons::BEE_BODY).color(th::amber()))
         .child(layer(&icons::BEE_MARKS).color(th::foreground()));
-    row()
+    col()
+        .key("bee-loader")
+        .absolute(0.0, 0.0)
         .w_full()
-        .gap(10.0)
-        .center_y()
+        .h_full()
+        .center()
+        .gap(24.0)
+        .fill(th::background().alpha(0.72))
         .child(bee)
         .child(
             text(label.to_owned())
-                .font(type_::LABEL)
-                .color(th::amber())
-                .wrap()
-                .grow(1.0),
+                .font(TextStyle::new(18.0, 500.0))
+                .color(th::amber()),
         )
+        .tap(|_: &mut State| {})
 }
 
 pub(crate) fn cardx() -> El {
@@ -550,7 +556,6 @@ fn provider_card(s: &State, p: &Provider) -> El {
         .key(format!("prov/{id}"))
         .w(CARD_W.min(s.content_width() - 2.0 * settings_margin(s)))
         .min_w(CARD_W.min(s.content_width() - 2.0 * settings_margin(s)))
-        .max_w(CARD_MAX_W)
         .grow(1.0)
         .padding(18.0)
         .gap(12.0)
@@ -1338,16 +1343,6 @@ fn channel_config(s: &State, ch: &super::api::Channel, inner_width: f32) -> El {
                     },
                 )),
         );
-    // El loader de Hive mientras el canal conecta o se guarda su configuración.
-    let waiting_link = s
-        .settings
-        .shown
-        .whatsapp
-        .as_ref()
-        .is_some_and(|w| w.channel == ch.id && w.status == "starting");
-    if ch.status == "connecting" || s.settings.shown.busy > 0 || waiting_link {
-        c = c.child(bee_loader(crate::i18n::t("settings.channels.connecting")));
-    }
     if let Some(reason) = &ch.error {
         c = c.child(
             text(reason.clone())

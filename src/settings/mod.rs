@@ -54,6 +54,8 @@ pub struct Data {
     pub unauthorized: bool,
     /// Vinculación de WhatsApp en curso (el QR se renueva solo mientras se espera el escaneo).
     pub whatsapp: Option<WhatsApp>,
+    /// El loader de la abeja de toda la app (como el de Hive): lo que se está haciendo.
+    pub loader: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -508,22 +510,36 @@ fn load_extras(conn: &Conn) -> Result<Extras, ApiError> {
     ))
 }
 
-/// Tras guardar o encender un canal el gateway tarda unos segundos en conectarlo: se vuelve a
-/// leer la lista hasta que ninguno esté «connecting» (o pasan ~18 s), para que la pantalla
-/// muestre el resultado y no un estado a medias.
-fn settle(conn: &Conn, first: Result<Snapshot, ApiError>) -> Result<Snapshot, ApiError> {
-    let mut current = first;
-    for _ in 0..12 {
-        let pending = current
-            .as_ref()
-            .is_ok_and(|(_, _, channels)| channels.iter().any(|c| c.status == "connecting"));
-        if !pending {
-            break;
+/// ¿Este canal todavía se está poniendo en marcha? Recién arrancado el gateway, un canal encendido
+/// figura «disconnected» hasta que su adaptador conecta.
+fn settling(c: &Channel) -> bool {
+    c.status == "connecting" || (c.enabled && c.active && matches!(c.status.as_str(), "" | "disconnected") && c.kind != "webchat")
+}
+
+/// Tras guardar o encender un canal el gateway tarda unos segundos en conectarlo: la lista ya se
+/// mostró; esto la vuelve a leer en segundo plano hasta que ninguno esté «connecting» (o pasan
+/// ~18 s), para que el loader se apague y aparezca el estado final.
+fn follow_connecting(conn: Conn, data: std::sync::Arc<std::sync::Mutex<Data>>) {
+    thread::spawn(move || {
+        for _ in 0..12 {
+            let pending = data
+                .lock()
+                .unwrap()
+                .channels
+                .iter()
+                .any(settling);
+            if !pending {
+                data.lock().unwrap().loader = None;
+                return;
+            }
+            thread::sleep(std::time::Duration::from_millis(1500));
+            if let Ok((p, a, c)) = load(&conn) {
+                let mut d = data.lock().unwrap();
+                (d.providers, d.agents, d.channels) = (p, a, c);
+            }
         }
-        thread::sleep(std::time::Duration::from_millis(1500));
-        current = load(conn);
-    }
-    current
+        data.lock().unwrap().loader = None;
+    });
 }
 
 fn load(conn: &Conn) -> Result<Snapshot, ApiError> {
@@ -812,7 +828,19 @@ impl Settings {
             return;
         }
         let data = self.data.clone();
-        data.lock().unwrap().busy += 1;
+        {
+            let mut d = data.lock().unwrap();
+            d.busy += 1;
+            // Conectar un canal tarda: la app muestra su loader hasta que el canal queda listo.
+            if matches!(
+                action,
+                Action::SaveChannelConfig { .. }
+                    | Action::CreateChannel
+                    | Action::ToggleChannel { active: true, .. }
+            ) {
+                d.loader = Some(crate::i18n::t("settings.channels.connecting").to_string());
+            }
+        }
         thread::spawn(move || {
             let extras_action = matches!(
                 action,
@@ -896,7 +924,7 @@ impl Settings {
             };
             // Tras un cambio, o al refrescar, se vuelven a leer las listas.
             let fresh = (!extras_action && (mutates || matches!(action, Action::Refresh)))
-                .then(|| settle(&conn, load(&conn)));
+                .then(|| load(&conn));
             let fresh_extras = (extras_action
                 && (mutates || matches!(action, Action::RefreshExtras)))
             .then(|| load_extras(&conn));
@@ -925,6 +953,7 @@ impl Settings {
                 }
                 _ => {}
             }
+            let follow = matches!(&fresh, Some(Ok((_, _, c))) if c.iter().any(settling));
             match fresh {
                 Some(Ok((p, a, c))) => {
                     (d.providers, d.agents, d.channels) = (p, a, c);
@@ -934,6 +963,13 @@ impl Settings {
                     d.error = Some(e.to_string());
                 }
                 _ => {}
+            }
+            if !follow {
+                d.loader = None;
+            }
+            drop(d);
+            if follow {
+                follow_connecting(conn.clone(), data.clone());
             }
         });
     }
