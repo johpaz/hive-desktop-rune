@@ -289,6 +289,16 @@ pub struct Channel {
     /// Por qué el canal no arranca, tal como lo dice su adaptador (nunca un secreto).
     #[serde(default)]
     pub error: Option<String>,
+    /// WhatsApp por QR, como en Hive: solo se contesta en el chat con uno mismo.
+    #[serde(default = "yes")]
+    pub wa_self_only: bool,
+    /// WhatsApp por QR: también se contesta en grupos.
+    #[serde(default)]
+    pub wa_groups: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Herramienta del agente. `active` y `enabled` llegan como booleano o como 0/1.
@@ -401,7 +411,37 @@ pub fn agents(conn: &Conn) -> Result<Vec<Agent>, ApiError> {
 }
 
 pub fn channels(conn: &Conn) -> Result<Vec<Channel>, ApiError> {
-    list(conn, "/api/channels", "channels")
+    let mut all: Vec<Channel> = list(conn, "/api/channels", "channels")?;
+    for ch in all.iter_mut().filter(|c| c.kind == "whatsapp_qr") {
+        let url = format!("/api/channels/{}/wa-config", urlenc(&ch.id));
+        if let Ok(v) = request(conn, "GET", &url, None) {
+            ch.wa_self_only = v["self_messages_only"].as_bool().unwrap_or(true);
+            ch.wa_groups = v["accept_groups"].as_bool().unwrap_or(false);
+        }
+    }
+    Ok(all)
+}
+
+/// Los interruptores de WhatsApp por QR (solo mi chat, grupos).
+pub fn set_wa_options(conn: &Conn, id: &str, self_only: bool, groups: bool) -> Result<(), ApiError> {
+    request(
+        conn,
+        "PUT",
+        &format!("/api/channels/{}/wa-config", urlenc(id)),
+        Some(json!({"self_messages_only": self_only, "accept_groups": groups})),
+    )
+    .map(drop)
+}
+
+/// Apaga el canal y, en WhatsApp, borra el enlace del teléfono para que el siguiente QR sea nuevo.
+pub fn unlink_channel(conn: &Conn, id: &str) -> Result<(), ApiError> {
+    request(
+        conn,
+        "POST",
+        &format!("/api/channels/{}/disconnect", urlenc(id)),
+        Some(json!({"clearSession": true})),
+    )
+    .map(drop)
 }
 
 pub fn tools(conn: &Conn) -> Result<Vec<Tool>, ApiError> {

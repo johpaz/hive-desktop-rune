@@ -1951,6 +1951,22 @@ fn demo_channel_qr(s: &mut State) {
     s.settings.sync();
 }
 
+/// Escena `--snap --scene channel-connecting`: un canal de Telegram conectándose (loader de la abeja).
+fn demo_channel_connecting(s: &mut State) {
+    demo_channels(s);
+    s.settings.config_open = Some("telegram".into());
+    {
+        let mut data = s.settings.data.lock().unwrap();
+        data.channels.retain(|ch| ch.id == "telegram");
+        for ch in data.channels.iter_mut() {
+            ch.enabled = true;
+            ch.active = true;
+            ch.status = "connecting".into();
+        }
+    }
+    s.settings.sync();
+}
+
 /// Escena `--snap --scene skills`: la galería de skills.
 fn demo_skills(s: &mut State) {
     demo_chat(s);
@@ -4597,6 +4613,7 @@ fn main() {
             ("channels", demo_channels),
             ("channel-form", demo_channel_form),
             ("channel-qr", demo_channel_qr),
+            ("channel-connecting", demo_channel_connecting),
             ("skills", demo_skills),
             ("mcp", demo_mcp),
             ("ocr", demo_ocr),
@@ -5379,7 +5396,7 @@ mod ui_tests {
                 .channel_fields
                 .entry("telegram".into())
                 .or_default()
-                .insert("bot_token", rune::TextEdit::new("123").secure());
+                .insert("bot_token", rune::TextEdit::new("").secure());
             true
         });
         rt.frame(1.0 / 60.0);
@@ -5391,7 +5408,7 @@ mod ui_tests {
         );
         assert_eq!(
             rt.state.settings.channel_fields["telegram"]["bot_token"].text,
-            "123"
+            ""
         );
         rt.update_if(|s: &mut State, _| {
             let fields = s
@@ -5504,7 +5521,7 @@ mod ui_tests {
             (
                 "POST".into(),
                 "/api/channels/wa1/reconnect".into(),
-                json!({"config": {}})
+                json!({"config": {"allowed_numbers": []}})
             )
         );
         assert_eq!(seen[1].1, "/api/channels/whatsapp_qr/wa1/status");
@@ -5610,12 +5627,11 @@ mod ui_tests {
             rt.state.settings.add_fields["bot_token"].is_secure(),
             "el token es secreto"
         );
-        // Falta la lista de permitidos: no sale nada.
+        // Falta el token: no sale nada.
         rt.update_if(|s: &mut State, _| {
-            s.settings.add_fields.insert(
-                "bot_token",
-                rune::TextEdit::new("discord-token-123456").secure(),
-            );
+            s.settings
+                .add_fields
+                .insert("bot_token", rune::TextEdit::new("").secure());
             true
         });
         rt.frame(1.0 / 60.0);
@@ -5626,7 +5642,7 @@ mod ui_tests {
             "incompleto no se envía"
         );
         assert_eq!(
-            rt.state.settings.add_fields["bot_token"].text, "discord-token-123456",
+            rt.state.settings.add_fields["bot_token"].text, "",
             "y el campo se conserva"
         );
         rt.update_if(|s: &mut State, _| {
@@ -6802,7 +6818,7 @@ mod ui_tests {
             s.sidebar_open_narrow = true;
         }
         type Scene = (&'static str, fn(&mut State));
-        let scenes: [Scene; 39] = [
+        let scenes: [Scene; 40] = [
             ("dashboard", demo_dashboard),
             ("chat", demo_webchat),
             ("live", demo_live_call),
@@ -6813,6 +6829,7 @@ mod ui_tests {
             ("channels", demo_channels),
             ("channel-form", demo_channel_form),
             ("channel-qr", demo_channel_qr),
+            ("channel-connecting", demo_channel_connecting),
             ("panel", demo_panel),
             ("meeting", demo_meeting),
             ("notes", demo_notes),
@@ -8901,9 +8918,6 @@ mod ui_tests {
             "vincular por QR no necesita ningún token"
         );
         assert!(rt.find("chan/add/field/allowed_numbers").is_some());
-        // Sin la lista de permitidos el canal no arranca: no se envía nada.
-        click(&mut rt, "chan/add/create");
-        assert_eq!(rt.state.settings.data.lock().unwrap().busy, 0);
         rt.update_if(|s: &mut State, _| {
             s.settings.add_fields.insert(
                 "allowed_numbers",

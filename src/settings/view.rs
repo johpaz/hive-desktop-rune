@@ -100,6 +100,45 @@ pub(crate) fn mono(size: f32, tracking: f32) -> TextStyle {
     TextStyle::new(size, 600.0).mono().tracking(tracking)
 }
 
+/// El loader de Hive: la abeja con las alas batiendo y un texto («Conectando…») al lado.
+pub(crate) fn bee_loader(label: &str) -> El {
+    const SIZE: f32 = 56.0;
+    let flap = |phase: f32| rune::Cycle {
+        period: 0.28,
+        phase,
+        stops: &[(0.0, 1.0), (0.5, 0.2), (1.0, 1.0)],
+        still: 0.8,
+        fps: 30.0,
+    };
+    let layer = |i: &'static rune::Icon| rune::icon(i, SIZE).absolute(0.0, 0.0);
+    let bee = rune::el()
+        .size(SIZE, SIZE)
+        .child(
+            layer(&icons::BEE_WING_L)
+                .color(th::blue().alpha(0.55))
+                .cycle(flap(0.0)),
+        )
+        .child(
+            layer(&icons::BEE_WING_R)
+                .color(th::blue().alpha(0.55))
+                .cycle(flap(0.5)),
+        )
+        .child(layer(&icons::BEE_BODY).color(th::amber()))
+        .child(layer(&icons::BEE_MARKS).color(th::foreground()));
+    row()
+        .w_full()
+        .gap(10.0)
+        .center_y()
+        .child(bee)
+        .child(
+            text(label.to_owned())
+                .font(type_::LABEL)
+                .color(th::amber())
+                .wrap()
+                .grow(1.0),
+        )
+}
+
 pub(crate) fn cardx() -> El {
     col()
         .radius(14.0)
@@ -1299,6 +1338,16 @@ fn channel_config(s: &State, ch: &super::api::Channel, inner_width: f32) -> El {
                     },
                 )),
         );
+    // El loader de Hive mientras el canal conecta o se guarda su configuración.
+    let waiting_link = s
+        .settings
+        .shown
+        .whatsapp
+        .as_ref()
+        .is_some_and(|w| w.channel == ch.id && w.status == "starting");
+    if ch.status == "connecting" || s.settings.shown.busy > 0 || waiting_link {
+        c = c.child(bee_loader(crate::i18n::t("settings.channels.connecting")));
+    }
     if let Some(reason) = &ch.error {
         c = c.child(
             text(reason.clone())
@@ -1307,61 +1356,7 @@ fn channel_config(s: &State, ch: &super::api::Channel, inner_width: f32) -> El {
                 .wrap(),
         );
     }
-    let fields = super::channel_fields(&ch.kind);
-    for f in fields {
-        let temp = super::blank(f.secret);
-        let edit = s
-            .settings
-            .channel_fields
-            .get(&id)
-            .and_then(|all| all.get(f.key))
-            .unwrap_or(&temp);
-        let (pick_id, pick_key, secret) = (id.clone(), f.key, f.secret);
-        c = c.child(channel_field(
-            edit,
-            format!("chan/{id}/field/{}", f.key),
-            crate::i18n::t(f.hint),
-            move |s: &mut State| {
-                s.settings
-                    .channel_fields
-                    .entry(pick_id.clone())
-                    .or_default()
-                    .entry(pick_key)
-                    .or_insert_with(|| super::blank(secret))
-            },
-        ));
-    }
-    if !fields.is_empty() {
-        let save_id = id.clone();
-        c = c
-            .child(
-                text(crate::i18n::t("settings.channels.secret_note"))
-                    .font(type_::LABEL)
-                    .color(th::muted_foreground())
-                    .wrap(),
-            )
-            .child(button(
-                crate::i18n::t("settings.channels.save_reconnect"),
-                format!("chan/{id}/save"),
-                accent.alpha(0.5),
-                move |s: &mut State| {
-                    s.settings.dispatch(Action::SaveChannelConfig {
-                        id: save_id.clone(),
-                    })
-                },
-            ));
-    }
-    if ch.kind == "whatsapp" {
-        c = c.child(
-            text(crate::i18n::tf(
-                "settings.channels.webhook_help",
-                &[("id", &id.to_string())],
-            ))
-            .font(type_::LABEL)
-            .color(th::muted_foreground())
-            .wrap(),
-        );
-    }
+    // El QR va primero: debajo de los campos quedaba fuera de pantalla y parecía que no pasaba nada.
     if ch.kind == "whatsapp_qr" {
         let wa = s
             .settings
@@ -1432,6 +1427,115 @@ fn channel_config(s: &State, ch: &super::api::Channel, inner_width: f32) -> El {
                 _ => c,
             };
         }
+    }
+    if ch.kind == "whatsapp_qr" {
+        let (self_only, groups) = (ch.wa_self_only, ch.wa_groups);
+        let (id_a, id_b, id_c) = (id.clone(), id.clone(), id.clone());
+        let option = |label: &'static str, key: String, on: bool, press: Box<dyn Fn(&mut State)>| {
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    text(crate::i18n::t(label))
+                        .font(type_::LABEL)
+                        .color(th::muted_foreground())
+                        .wrap()
+                        .grow(1.0),
+                )
+                .child(switch(key, on, press))
+        };
+        c = c
+            .child(option(
+                "settings.channels.wa_self_only",
+                format!("chan/{id}/wa_self"),
+                self_only,
+                Box::new(move |s: &mut State| {
+                    s.settings.dispatch(Action::WaOptions {
+                        id: id_a.clone(),
+                        self_only: !self_only,
+                        groups,
+                    })
+                }),
+            ))
+            .child(option(
+                "settings.channels.wa_groups",
+                format!("chan/{id}/wa_groups"),
+                groups,
+                Box::new(move |s: &mut State| {
+                    s.settings.dispatch(Action::WaOptions {
+                        id: id_b.clone(),
+                        self_only,
+                        groups: !groups,
+                    })
+                }),
+            ));
+        if ch.status == "connected" {
+            c = c.child(button(
+                crate::i18n::t("settings.channels.wa_unlink"),
+                format!("chan/{id}/wa_unlink"),
+                th::red().alpha(0.5),
+                move |s: &mut State| {
+                    s.settings
+                        .dispatch(Action::UnlinkWhatsApp { id: id_c.clone() })
+                },
+            ));
+        }
+    }
+    let fields = super::channel_fields(&ch.kind);
+    for f in fields {
+        let temp = super::blank(f.secret);
+        let edit = s
+            .settings
+            .channel_fields
+            .get(&id)
+            .and_then(|all| all.get(f.key))
+            .unwrap_or(&temp);
+        let (pick_id, pick_key, secret) = (id.clone(), f.key, f.secret);
+        c = c.child(channel_field(
+            edit,
+            format!("chan/{id}/field/{}", f.key),
+            crate::i18n::t(f.hint),
+            move |s: &mut State| {
+                s.settings
+                    .channel_fields
+                    .entry(pick_id.clone())
+                    .or_default()
+                    .entry(pick_key)
+                    .or_insert_with(|| super::blank(secret))
+            },
+        ));
+    }
+    if !fields.is_empty() {
+        let save_id = id.clone();
+        c = c
+            .child(
+                text(crate::i18n::t("settings.channels.secret_note"))
+                    .font(type_::LABEL)
+                    .color(th::muted_foreground())
+                    .wrap(),
+            )
+            .child(button(
+                crate::i18n::t("settings.channels.save_reconnect"),
+                format!("chan/{id}/save"),
+                accent.alpha(0.5),
+                move |s: &mut State| {
+                    s.settings.dispatch(Action::SaveChannelConfig {
+                        id: save_id.clone(),
+                    })
+                },
+            ));
+    }
+    if ch.kind == "whatsapp" {
+        c = c.child(
+            text(crate::i18n::tf(
+                "settings.channels.webhook_help",
+                &[("id", &id.to_string())],
+            ))
+            .font(type_::LABEL)
+            .color(th::muted_foreground())
+            .wrap(),
+        );
     }
     c
 }

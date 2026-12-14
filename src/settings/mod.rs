@@ -220,6 +220,12 @@ pub fn channel_config(
     for f in channel_fields(kind) {
         let text = fields.get(f.key).map(|e| e.text.trim()).unwrap_or("");
         if text.is_empty() {
+            // Las listas de permitidos son opcionales al conectar: sin ellas el canal no ejecuta nada
+            // y le dice a cada chat su id para que lo añadas.
+            if f.key.starts_with("allowed_") {
+                config[f.key] = json!([]);
+                continue;
+            }
             return Err(crate::i18n::t("settings.err.channel_incomplete"));
         }
         match f.shape {
@@ -315,6 +321,16 @@ pub enum Action {
         id: String,
     },
     CreateChannel,
+    /// Interruptores de WhatsApp por QR: solo el chat propio y grupos.
+    WaOptions {
+        id: String,
+        self_only: bool,
+        groups: bool,
+    },
+    /// Desvincula el teléfono de un canal de WhatsApp por QR.
+    UnlinkWhatsApp {
+        id: String,
+    },
     /// Guarda la configuración completa del canal y lo reconecta.
     SaveChannelConfig {
         id: String,
@@ -492,6 +508,24 @@ fn load_extras(conn: &Conn) -> Result<Extras, ApiError> {
     ))
 }
 
+/// Tras guardar o encender un canal el gateway tarda unos segundos en conectarlo: se vuelve a
+/// leer la lista hasta que ninguno esté «connecting» (o pasan ~18 s), para que la pantalla
+/// muestre el resultado y no un estado a medias.
+fn settle(conn: &Conn, first: Result<Snapshot, ApiError>) -> Result<Snapshot, ApiError> {
+    let mut current = first;
+    for _ in 0..12 {
+        let pending = current
+            .as_ref()
+            .is_ok_and(|(_, _, channels)| channels.iter().any(|c| c.status == "connecting"));
+        if !pending {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(1500));
+        current = load(conn);
+    }
+    current
+}
+
 fn load(conn: &Conn) -> Result<Snapshot, ApiError> {
     Ok((
         api::providers(conn)?,
@@ -535,6 +569,7 @@ impl Settings {
             .unwrap_or_else(|| "whatsapp_qr".to_string());
         // Vincular exige que el canal esté encendido: si no lo está, se enciende al pedirlo.
         let on = row.is_some_and(|c| c.enabled && c.active);
+        let configured = row.is_some_and(|c| c.is_configured);
         let pause = std::time::Duration::from_millis(self.whatsapp_poll_ms.unwrap_or(2000));
         {
             let mut d = data.lock().unwrap();
@@ -565,7 +600,14 @@ impl Settings {
             } else {
                 api::toggle_channel(&conn, &id, true)
             };
-            if let Err(e) = first.and_then(|()| api::reconnect_channel(&conn, &id)) {
+            // Sin configuración el gateway no arranca el canal: se declara una lista vacía, que
+            // vincula el teléfono pero no contesta a nadie hasta que se añadan números.
+            let relink = if configured {
+                api::reconnect_channel(&conn, &id)
+            } else {
+                api::save_channel_config(&conn, &id, json!({"allowed_numbers": []}))
+            };
+            if let Err(e) = first.and_then(|()| relink) {
                 let mut d = data.lock().unwrap();
                 d.unauthorized |= e == ApiError::Unauthorized;
                 d.error = Some(e.to_string());
@@ -815,6 +857,14 @@ impl Settings {
                         .map(|_| crate::i18n::t("settings.note.channel_saved"))
                 }
                 Action::LinkWhatsApp { .. } => Ok(""),
+                Action::WaOptions {
+                    id,
+                    self_only,
+                    groups,
+                } => api::set_wa_options(&conn, id, *self_only, *groups)
+                    .map(|_| crate::i18n::t("settings.note.channel_updated")),
+                Action::UnlinkWhatsApp { id } => api::unlink_channel(&conn, id)
+                    .map(|_| crate::i18n::t("settings.channels.wa_unlinked")),
                 Action::CreateChannel => {
                     let kind = kind_for_create.clone().unwrap_or_default();
                     api::create_channel(&conn, &kind, patch.clone().unwrap_or_default())
@@ -846,7 +896,7 @@ impl Settings {
             };
             // Tras un cambio, o al refrescar, se vuelven a leer las listas.
             let fresh = (!extras_action && (mutates || matches!(action, Action::Refresh)))
-                .then(|| load(&conn));
+                .then(|| settle(&conn, load(&conn)));
             let fresh_extras = (extras_action
                 && (mutates || matches!(action, Action::RefreshExtras)))
             .then(|| load_extras(&conn));
@@ -1014,9 +1064,17 @@ mod tests {
             .unwrap(),
             json!({"allowed_numbers": ["+573001112233"]})
         );
-        // Sin la lista de permitidos el gateway no arranca el canal: no se envía nada.
-        assert!(channel_config(&fields(&[("bot_token", "1:abc")]), "telegram").is_err());
-        assert!(channel_config(&fields(&[]), "whatsapp_qr").is_err());
+        // Telegram conecta solo con el token (sin chats permitidos no ejecuta nada).
+        assert_eq!(
+            channel_config(&fields(&[("bot_token", "1:abc")]), "telegram").unwrap(),
+            json!({"bot_token": "1:abc", "allowed_chat_ids": []})
+        );
+        assert!(channel_config(&fields(&[]), "telegram").is_err());
+        // La lista de permitidos es opcional: vacía vincula el teléfono y no contesta a nadie.
+        assert_eq!(
+            channel_config(&fields(&[]), "whatsapp_qr").unwrap(),
+            json!({"allowed_numbers": []})
+        );
         // Los chats de Telegram son ids numéricos.
         assert!(
             channel_config(

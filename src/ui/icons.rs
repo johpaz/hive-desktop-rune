@@ -334,3 +334,25 @@ pub static COPY: Icon = Icon {
     view: 24.0,
     body: r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4.000 16.000 C2.900 16.000 2.000 15.100 2.000 14.000 L2.000 4.000 C2.000 2.900 2.900 2.000 4.000 2.000 L14.000 2.000 C15.100 2.000 16.000 2.900 16.000 4.000"/></g>"#,
 };
+
+/// La abeja del loader de Hive (bee-loader.tsx), en tres capas para tintarlas y animar las alas.
+pub static BEE_WING_L: Icon = Icon {
+    name: "hive-bee-wing-l",
+    view: 100.0,
+    body: r#"<path d="M50 40 C30 20 10 30 20 50 C30 70 50 60 50 40" fill="currentColor"/>"#,
+};
+pub static BEE_WING_R: Icon = Icon {
+    name: "hive-bee-wing-r",
+    view: 100.0,
+    body: r#"<path d="M50 40 C70 20 90 30 80 50 C70 70 50 60 50 40" fill="currentColor"/>"#,
+};
+pub static BEE_BODY: Icon = Icon {
+    name: "hive-bee-body",
+    view: 100.0,
+    body: r#"<ellipse cx="50" cy="55" rx="20" ry="15" fill="currentColor"/><circle cx="68" cy="50" r="8" fill="currentColor"/>"#,
+};
+pub static BEE_MARKS: Icon = Icon {
+    name: "hive-bee-marks",
+    view: 100.0,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linecap="round"><path d="M40 45 Q50 40 60 45" stroke-width="2"/><path d="M35 55 Q50 50 65 55" stroke-width="3"/><path d="M40 65 Q50 60 60 65" stroke-width="2"/><path d="M70 42 Q75 35 80 38" stroke-width="1"/><path d="M68 42 Q65 35 60 38" stroke-width="1"/><path d="M30 55 L20 55" stroke-width="2"/></g><circle cx="72" cy="48" r="1.5" fill="currentColor"/>"#,
+};
