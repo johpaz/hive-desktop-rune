@@ -8,8 +8,8 @@ use rune::{El, col, row};
 use serde_json::{Value, json};
 
 use super::theme as th;
-use super::video_page::{FX, PRESETS, act, label, name_of, note, pills, toggle};
-use super::video_parts::{caption, color_of, hint, slider, swatches};
+use super::video_page::{FX, act, label, name_of, note, pills, toggle};
+use super::video_parts::{caption, color_of, hint, preset_cards, slider, swatches};
 use crate::State;
 use crate::settings::view::{button, pill};
 use crate::ui::text;
@@ -220,9 +220,9 @@ pub fn finish_panel(s: &State, id: &str, p: &Value) -> El {
         .child(hint(crate::i18n::t("video.finish.identity_help")));
     let current = identity["preset"].as_str().unwrap_or("swiss").to_string();
     let idp = id.to_string();
-    r = r.child(pills(
+    r = r.child(preset_cards(
+        s,
         &format!("video/{id}/preset"),
-        &PRESETS,
         &current,
         move |s, v| patch(s, &idp, json!({"identity": {"preset": v}})),
     ));

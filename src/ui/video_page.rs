@@ -10,7 +10,7 @@ use rune::tok::{TextStyle, type_};
 use rune::{Color, El, TextEdit, col, row};
 use serde_json::{Value, json};
 
-use super::video_parts::{area, hint, step_card, thumb};
+use super::video_parts::{area, hint, preset_cards, step_card, thumb};
 use super::{icons, theme as th};
 use crate::State;
 use crate::settings::view::{button, cardx, chip, field, header, icon_box, mono, pill};
@@ -468,7 +468,7 @@ pub(super) fn label(t: &str) -> El {
 }
 
 pub(super) fn note(t: &str, tone: Color) -> El {
-    text(t.to_string()).font(type_::LABEL).color(tone).wrap()
+    text(t.to_string()).font(type_::LABEL).color(tone).wrap().selectable(true)
 }
 
 pub(super) fn act(
@@ -493,7 +493,11 @@ fn ask_ai(s: &mut State, project: &Value, script: bool) {
         .as_array()
         .into_iter()
         .flatten()
-        .map(|c| json!({"id": c["id"], "name": c["name"], "description": c["description"], "voice_expressive": false}))
+        .map(|c| {
+            // Voz natural, sin saltos de emoción: la IA no usa etiquetas de audio ([excited], [whispering]…); el tono lo
+            // lleva la puntuación y el ritmo del texto.
+            json!({"id": c["id"], "name": c["name"], "description": c["description"], "voice_expressive": false})
+        })
         .collect();
     let mode = if characters.is_empty() {
         "voiceover"
@@ -570,11 +574,24 @@ fn pick_char<'a>(s: &'a mut State, i: usize) -> &'a mut CharEdit {
 fn banner(s: &State) -> El {
     let d = &s.video.shown;
     let mut b = col().w_full().gap(6.0);
+    let line = |msg: &str, tone: Color, key: &str| {
+        row()
+            .w_full()
+            .gap(10.0)
+            .center_y()
+            .child(col().grow(1.0).min_w(0.0).child(note(msg, tone)))
+            .child(button(
+                crate::i18n::t("common.close"),
+                key.to_string(),
+                th::glass_strong(),
+                |s: &mut State| s.video.dismiss(),
+            ))
+    };
     if let Some(e) = &d.error {
-        b = b.child(note(e, th::red()));
+        b = b.child(line(e, th::red(), "video/banner/close-error"));
     }
     if let Some(n) = &d.notice {
-        b = b.child(note(n, th::green()));
+        b = b.child(line(n, th::green(), "video/banner/close"));
     }
     b
 }
@@ -947,13 +964,13 @@ fn new_reel(s: &State) -> El {
                 .child(button(
                     crate::i18n::t("video.ai.research"),
                     "video/new/ai/research".into(),
-                    th::glass_strong(),
+                    th::purple(),
                     |s: &mut State| ask_new(s, true),
                 ))
                 .child(button(
                     crate::i18n::t("video.ai.improve"),
                     "video/new/ai/improve".into(),
-                    th::glass_strong(),
+                    th::purple(),
                     |s: &mut State| ask_new(s, false),
                 )),
         )
@@ -981,13 +998,24 @@ fn new_reel(s: &State) -> El {
             },
         ))
         .child(label(crate::i18n::t("video.f.style_caps")))
-        .child(pills("video/new/preset", &PRESETS, u.new_preset, |s, v| {
+        .child(preset_cards(s, "video/new/preset", u.new_preset, |s, v| {
             s.video_ui.new_preset = PRESETS
                 .iter()
                 .map(|p| p.0)
                 .find(|p| *p == v)
                 .unwrap_or("swiss")
         }));
+    if !d.voice_enabled {
+        body = body
+            .child(label(crate::i18n::t("video.f.voice_optional_caps")))
+            .child(eleven_needed("video/new/eleven"));
+    }
+    if d.voice_enabled && d.voices.is_empty() {
+        body = body
+            .child(label(crate::i18n::t("video.f.voice_optional_caps")))
+            .child(eleven_no_voices(s, "video/new/retryvoices"));
+    }
+    body = body.child(hint(crate::i18n::t("video.new_face_hint")));
     if d.voice_enabled && !d.voices.is_empty() {
         body = body.child(label(crate::i18n::t("video.f.voice_optional_caps")));
         let mut r = row().gap(8.0).flex_wrap();
@@ -1051,6 +1079,107 @@ impl VideoUi {
     pub fn loaded_for_reset(&mut self) {
         self.loaded_for = None;
     }
+}
+
+/// «Tiempo del reel»: una franja con cada escena a su duración, lo que se solapa por las transiciones y el total
+/// que queda frente al límite. Las cuentas son las mismas del gateway al unir los clips.
+fn timeline_panel(u: &VideoUi, p: &Value, max_total: f64) -> El {
+    let secs: Vec<f64> = u
+        .scenes
+        .iter()
+        .map(|sc| sc.seconds.text.trim().parse::<f64>().unwrap_or(0.0).max(0.0))
+        .collect();
+    let sum: f64 = secs.iter().sum();
+    let kind = p["style"]["transition"]["type"].as_str().unwrap_or("fade");
+    let wanted = p["style"]["transition"]["duration"].as_f64().unwrap_or(0.4);
+    let shortest = secs.iter().cloned().fold(f64::INFINITY, f64::min);
+    // Igual que el gateway: el efecto no pasa del 40 % de la escena más corta.
+    let overlap = if kind == "none" || secs.len() < 2 { 0.0 } else { wanted.min(shortest * 0.4).max(0.0) };
+    let joins = secs.len().saturating_sub(1) as f64;
+    let total = (sum - overlap * joins).max(0.0);
+    let mut strip = row().w_full().gap(3.0);
+    let mut at = 0.0;
+    for (i, (sc, d)) in u.scenes.iter().zip(&secs).enumerate() {
+        let tone = match sc.source {
+            "card" => th::purple(),
+            "image" => th::green(),
+            _ => th::blue(),
+        };
+        strip = strip.child(
+            col()
+                .grow((*d as f32).max(0.5))
+                .min_w(34.0)
+                .h(46.0)
+                .padding(6.0)
+                .radius(8.0)
+                .fill(tone.alpha(0.18))
+                .border(1.0, tone.alpha(0.6))
+                .child(
+                    text(format!("{}", i + 1))
+                        .font(TextStyle::new(12.0, 700.0))
+                        .color(th::foreground()),
+                )
+                .child(
+                    text(format!("{} s", fmt_secs(*d)))
+                        .font(TextStyle::new(10.5, 500.0))
+                        .color(th::muted_foreground()),
+                ),
+        );
+        at += d - overlap;
+    }
+    let _ = at;
+    let over = total > max_total;
+    col()
+        .w_full()
+        .padding(12.0)
+        .gap(8.0)
+        .radius(10.0)
+        .fill(th::glass())
+        .border(1.0, th::border_subtle())
+        .child(
+            text(crate::i18n::t("video.timeline.title").to_string())
+                .font(TextStyle::new(13.0, 700.0))
+                .color(th::foreground()),
+        )
+        .child(strip)
+        .child(note(
+            &crate::i18n::tf(
+                "video.timeline.sum",
+                &[
+                    ("total", &fmt_secs(total)),
+                    ("sum", &fmt_secs(sum)),
+                    ("overlap", &fmt_secs(overlap * joins)),
+                    ("max", &max_total.round().to_string()),
+                ],
+            ),
+            if over { th::red() } else { th::foreground() },
+        ))
+        .child(hint(&crate::i18n::tf(
+            "video.timeline.how",
+            &[
+                ("kind", crate::i18n::t(&format!("video.trans.{kind}"))),
+                ("dur", &fmt_secs(overlap)),
+            ],
+        )))
+}
+
+/// Segundos sin ceros de más: «4», «4.5».
+fn fmt_secs(v: f64) -> String {
+    let r = (v * 10.0).round() / 10.0;
+    if (r - r.round()).abs() < 1e-9 { format!("{}", r.round() as i64) } else { format!("{r:.1}") }
+}
+
+/// Guarda lo que hay en el editor (título, idea, guion, personajes y escenas) en el reel.
+pub(super) fn save_now(s: &mut State, id: &str) {
+    let body = s.video_ui.save_body();
+    s.video_ui.loaded_for_reset();
+    act(
+        s,
+        "PATCH",
+        format!("/api/video/projects/{id}"),
+        Some(body),
+        crate::i18n::t("video.saved"),
+    );
 }
 
 fn editor(s: &State, p: &Value) -> El {
@@ -1141,11 +1270,12 @@ fn editor(s: &State, p: &Value) -> El {
                         )
                         .font(TextStyle::new(22.0, 800.0))
                         .color(th::foreground())
-                        .wrap(),
+                        .wrap()
+                        .selectable(true),
                     )
                     .child(hint(&crate::i18n::tf("video.project_meta", &[("aspect", p["aspect_ratio"].as_str().unwrap_or("9:16")), ("resolution", p["resolution"].as_str().unwrap_or("720p")), ("target", &p["target_seconds"].as_f64().unwrap_or(0.0).round().to_string()), ("scenes", &local.round().to_string())]))),
             )
-            .child(actions),
+            .child(actions.max_w((s.content_width() - 8.0).max(0.0))),
     );
     if let Some(err) = p["error"].as_str().filter(|e| !e.is_empty()) {
         page_body = page_body.child(note(err, th::red()));
@@ -1197,7 +1327,8 @@ fn editor(s: &State, p: &Value) -> El {
                     })
                     .font(TextStyle::new(14.0, 700.0))
                     .color(th::foreground())
-                    .wrap(),
+                    .wrap()
+                    .selectable(true),
                 )
                 .child(
                     text(if u.brief.text.trim().is_empty() {
@@ -1207,7 +1338,8 @@ fn editor(s: &State, p: &Value) -> El {
                     })
                     .font(TextStyle::new(13.0, 400.0))
                     .color(th::muted_foreground())
-                    .wrap(),
+                    .wrap()
+                    .selectable(true),
                 ),
         );
     }
@@ -1218,20 +1350,20 @@ fn editor(s: &State, p: &Value) -> El {
         .child(button(
             crate::i18n::t("video.ai.research"),
             format!("video/{id}/ai/research"),
-            th::glass_strong(),
+            th::purple(),
             move |s: &mut State| research_ai(s, &pj_c),
         ))
         .child(button(
             crate::i18n::t("video.ai.improve"),
             format!("video/{id}/ai/improve"),
-            th::glass_strong(),
+            th::purple(),
             move |s: &mut State| ask_ai(s, &pj_a, false),
         ))
         .child(
             button(
                 crate::i18n::t("video.ai.script"),
                 format!("video/{id}/ai/script"),
-                th::glass_strong(),
+                th::purple(),
                 move |s: &mut State| ask_ai(s, &pj_b, true),
             )
             .max_w((s.content_width() - 96.0).max(0.0)),
@@ -1266,6 +1398,9 @@ fn editor(s: &State, p: &Value) -> El {
 
     // 3 · Escenas
     let mut scenes = col().w_full().gap(12.0);
+    if !u.scenes.is_empty() {
+        scenes = scenes.child(timeline_panel(u, p, max_total));
+    }
     if u.chars.is_empty() {
         scenes = scenes.child(voice_panel(s, &id, p));
     }
@@ -1293,7 +1428,15 @@ fn editor(s: &State, p: &Value) -> El {
                 crate::i18n::t("video.add_clip"),
                 format!("video/{id_add}/add/clip"),
                 th::glass_strong(),
-                |s: &mut State| s.video_ui.scenes.push(SceneEdit::blank("clip")),
+                |s: &mut State| {
+                    let mut scene = SceneEdit::blank("clip");
+                    // Con un solo protagonista guardado, las escenas nuevas ya lo llevan: no hay que pedírselo cada vez.
+                    let saved: Vec<&CharEdit> = s.video_ui.chars.iter().filter(|c| c.id.is_some()).collect();
+                    if let [only] = saved.as_slice() {
+                        scene.characters = only.id.clone().into_iter().collect();
+                    }
+                    s.video_ui.scenes.push(scene);
+                },
             ))
             .child(button(
                 crate::i18n::t("video.add_card"),
@@ -1871,6 +2014,128 @@ fn scene_card(s: &State, id: &str, i: usize, sc: &SceneEdit, p: &Value) -> El {
 }
 
 /// Personajes del reel: su rostro (foto propia con permiso) o una imagen que dibuja Gemini, su voz y los avatares guardados.
+/// Hay clave de ElevenLabs pero no llegaron voces: dice por qué y deja reintentar.
+fn eleven_no_voices(s: &State, key: &str) -> El {
+    let why = s.video.shown.voices_error.clone();
+    let mut c = col().w_full().gap(6.0).child(note(
+        &match &why {
+            Some(e) => crate::i18n::tf("video.eleven_voices_failed", &[("err", e)]),
+            None => crate::i18n::t("video.no_eleven_voices").to_string(),
+        },
+        th::amber(),
+    ));
+    c = c.child(row().child(button(
+        crate::i18n::t("video.retry_voices"),
+        key.to_string(),
+        th::glass_strong(),
+        |s: &mut State| {
+            s.video.forget_voices();
+            if let Some(conn) = s.settings.conn.clone() {
+                s.video.refresh(&conn);
+            }
+        },
+    )));
+    c
+}
+
+/// Una caja suave con título y una línea de ayuda: agrupa «Rostro» y «Voz» dentro de la tarjeta del personaje.
+fn sub_card(title: &str, sub: &str) -> El {
+    col()
+        .w_full()
+        .padding(12.0)
+        .gap(10.0)
+        .radius(10.0)
+        .fill(th::glass())
+        .border(1.0, th::border_subtle())
+        .child(
+            text(title.to_string())
+                .font(TextStyle::new(13.0, 700.0))
+                .color(th::foreground()),
+        )
+        .child(hint(sub))
+}
+
+/// Un paso numerado: el círculo con el número, lo que se hace y debajo el control.
+fn step_row(n: u32, title: &str, body: El) -> El {
+    row()
+        .w_full()
+        .gap(10.0)
+        .child(
+            col()
+                .w(22.0)
+                .h(22.0)
+                .radius(11.0)
+                .fill(th::blue())
+                .center()
+                .child(
+                    text(n.to_string())
+                        .font(TextStyle::new(11.5, 700.0))
+                        .color(th::hsl(0.0, 0.0, 100.0)),
+                ),
+        )
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(6.0)
+                .child(
+                    text(title.to_string())
+                        .font(TextStyle::new(12.5, 600.0))
+                        .color(th::foreground()),
+                )
+                .child(body),
+        )
+}
+
+/// Una casilla de verdad: cuadro que se llena y muestra ✓ al marcarlo, con su frase al lado.
+fn check_box(key: String, label: &str, on: bool, press: impl Fn(&mut State) + 'static) -> El {
+    row()
+        .key(key)
+        .gap(10.0)
+        .center_y()
+        .child(
+            col()
+                .w(22.0)
+                .h(22.0)
+                .radius(6.0)
+                .fill(if on { th::blue() } else { th::glass_strong() })
+                .border(1.5, if on { th::blue() } else { th::border_base() })
+                .center()
+                .children(on.then(|| {
+                    text("✓")
+                        .font(TextStyle::new(14.0, 800.0))
+                        .color(th::hsl(0.0, 0.0, 100.0))
+                })),
+        )
+        .child(
+            text(label.to_string())
+                .font(TextStyle::new(12.5, 500.0))
+                .color(th::foreground())
+                .wrap(),
+        )
+        .tap(press)
+}
+
+/// Aviso cuando no hay clave de ElevenLabs: dice qué hacer y lleva directo a Ajustes → Proveedores.
+fn eleven_needed(key: &str) -> El {
+    col()
+        .w_full()
+        .gap(6.0)
+        .child(note(
+            crate::i18n::t("video.need_elevenlabs"),
+            th::muted_foreground(),
+        ))
+        .child(row().child(button(
+            crate::i18n::t("video.open_providers"),
+            key.to_string(),
+            th::blue(),
+            |s: &mut State| {
+                s.settings.tab = crate::settings::Tab::Providers;
+                crate::open_screen(s, crate::Screen::Settings);
+            },
+        )))
+}
+
 fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
     let u = &s.video_ui;
     let d = &s.video.shown;
@@ -1928,7 +2193,9 @@ fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
                 .as_str()
                 .filter(|a| !a.is_empty())
                 .or_else(|| sv["image_artifact_id"].as_str());
-            c = c.child(thumb(s, format!("{key}/thumb"), art, 96.0, 128.0));
+            if art.is_some_and(|a| !a.is_empty()) {
+                c = c.child(thumb(s, format!("{key}/thumb"), art, 96.0, 128.0));
+            }
         }
         c = c
             .child(label(crate::i18n::t("common.name_caps")))
@@ -1948,10 +2215,99 @@ fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
             ));
         if let (Some(sv), Some(cid)) = (saved, ch.id.clone()) {
             let has_face = sv["face_path"].as_str().is_some_and(|x| !x.is_empty());
-            let mut acts = row().gap(8.0).flex_wrap();
-            let (pid, cid2) = (id.to_string(), cid.clone());
+
+            // ── Rostro: tres pasos en orden ────────────────────────────────────────────────────────────
+            let mut face = sub_card(
+                crate::i18n::t("video.char.face_title"),
+                crate::i18n::t("video.char.face_sub"),
+            );
             if !producing {
-                acts = acts.child(button(
+                let (pid, cid2) = (id.to_string(), cid.clone());
+                let path_ok = !u.face_path.text.trim().is_empty();
+                let ready = path_ok && u.face_consent;
+                face = face
+                    .child(step_row(
+                        1,
+                        crate::i18n::t("video.char.step_photo"),
+                        row()
+                            .w_full()
+                            .gap(8.0)
+                            .center_y()
+                            .child(
+                                field(
+                                    &u.face_path,
+                                    format!("{key}/facepath"),
+                                    "/home/…/foto.jpg",
+                                    |s| &mut s.video_ui.face_path,
+                                )
+                                .grow(1.0)
+                                .min_w(0.0),
+                            )
+                            .child(button(
+                                crate::i18n::t("video.char.pick_photo"),
+                                format!("{key}/pickface"),
+                                th::blue(),
+                                |s: &mut State| pick_into(s, "face"),
+                            )),
+                    ))
+                    .child(step_row(
+                        2,
+                        crate::i18n::t("video.char.step_consent"),
+                        check_box(
+                            format!("{key}/consent"),
+                            crate::i18n::t("video.char.consent_label"),
+                            u.face_consent,
+                            |s: &mut State| s.video_ui.face_consent = !s.video_ui.face_consent,
+                        ),
+                    ))
+                    .child(step_row(
+                        3,
+                        crate::i18n::t("video.char.step_upload"),
+                        row().gap(10.0).center_y().flex_wrap().child(button(
+                            crate::i18n::t("video.char.upload"),
+                            format!("{key}/upload"),
+                            if ready { th::blue() } else { th::glass_strong() },
+                            move |s: &mut State| {
+                                let path = s.video_ui.face_path.text.trim().to_string();
+                                if path.is_empty() {
+                                    s.video.fail(crate::i18n::t("video.char.need_photo").to_string());
+                                    return;
+                                }
+                                if !s.video_ui.face_consent {
+                                    s.video.fail(crate::i18n::t("video.char.need_consent").to_string());
+                                    return;
+                                }
+                                match std::fs::read(&path) {
+                                    Ok(bytes) => {
+                                        use base64::Engine;
+                                        let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+                                        act(
+                                            s,
+                                            "POST",
+                                            format!("/api/video/projects/{pid}/characters/{cid2}/face"),
+                                            Some(json!({"image_b64": b64, "consent": true})),
+                                            crate::i18n::t("video.char.face_saved"),
+                                        );
+                                    }
+                                    Err(e) => s.video.fail(crate::i18n::tf(
+                                        "video.photo_read_failed",
+                                        &[("err", &e.to_string())],
+                                    )),
+                                }
+                            },
+                        ))
+                        .children((!ready).then(|| {
+                            hint(if path_ok {
+                                crate::i18n::t("video.char.need_consent")
+                            } else {
+                                crate::i18n::t("video.char.need_photo")
+                            })
+                        })),
+                    ));
+                // O que la IA lo dibuje / quitar el rostro.
+                let (pid, cid2) = (id.to_string(), cid.clone());
+                let mut more = row().gap(8.0).flex_wrap().center_y().child(hint(crate::i18n::t("video.char.or")));
+                more = more.child(button(
                     if has_face {
                         crate::i18n::t("video.char.draw_face")
                     } else {
@@ -1969,27 +2325,37 @@ fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
                         );
                     },
                 ));
+                if has_face {
+                    let (pid, cid2) = (id.to_string(), cid.clone());
+                    more = more.child(button(
+                        crate::i18n::t("video.char.remove_face"),
+                        format!("{key}/noface"),
+                        th::glass_strong(),
+                        move |s: &mut State| {
+                            act(
+                                s,
+                                "DELETE",
+                                format!("/api/video/projects/{pid}/characters/{cid2}/face"),
+                                None,
+                                crate::i18n::t("video.char.face_removed"),
+                            );
+                        },
+                    ));
+                }
+                face = face.child(more);
             }
-            if has_face && !producing {
-                let (pid, cid2) = (id.to_string(), cid.clone());
-                acts = acts.child(button(
-                    crate::i18n::t("video.char.remove_face"),
-                    format!("{key}/noface"),
-                    th::glass_strong(),
-                    move |s: &mut State| {
-                        act(
-                            s,
-                            "DELETE",
-                            format!("/api/video/projects/{pid}/characters/{cid2}/face"),
-                            None,
-                            crate::i18n::t("video.char.face_removed"),
-                        );
-                    },
-                ));
-            }
-            c = c.child(acts);
-            // Voz del personaje: la de ElevenLabs que se elija habla en sus escenas.
-            if d.voice_enabled && !d.voices.is_empty() {
+            c = c.child(face);
+
+            // ── Voz del personaje: la de ElevenLabs que se elija habla en sus escenas ──────────────────
+            let mut voice = sub_card(
+                crate::i18n::t("video.char.voice_title"),
+                crate::i18n::t("video.char.voice_sub"),
+            );
+            if !d.voice_enabled {
+                voice = voice.child(eleven_needed(&format!("{key}/eleven")));
+            } else if d.voices.is_empty() {
+                voice = voice.child(eleven_no_voices(s, &format!("{key}/retryvoices")));
+            } else {
                 let current = sv["voice_id"].as_str().map(str::to_string);
                 let mut voices = row().gap(8.0).flex_wrap();
                 let all: Vec<Value> = u.chars.iter().map(CharEdit::to_json).collect();
@@ -1998,13 +2364,8 @@ fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
                         v["voice_id"].as_str().unwrap_or_default().to_string(),
                         v["name"].as_str().unwrap_or_default().to_string(),
                     );
-                    let (pid, cid2, all2, vid2, name2) = (
-                        id.to_string(),
-                        cid.clone(),
-                        all.clone(),
-                        vid.clone(),
-                        name.clone(),
-                    );
+                    let (pid, cid2, all2, vid2, name2) =
+                        (id.to_string(), cid.clone(), all.clone(), vid.clone(), name.clone());
                     voices = voices.child(pill(
                         name,
                         format!("{key}/voice/{vid}"),
@@ -2025,9 +2386,7 @@ fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
                         },
                     ));
                 }
-                c = c
-                    .child(label(crate::i18n::t("video.char.voice_caps")))
-                    .child(voices);
+                voice = voice.child(voices);
                 if current.is_some() {
                     let (pidv, cidv, allv) = (id.to_string(), cid.clone(), all.clone());
                     let apply: std::sync::Arc<dyn Fn(&mut State, Value)> =
@@ -2044,7 +2403,7 @@ fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
                                 crate::i18n::t("video.char.voice_tuned"),
                             );
                         });
-                    c = c.child(super::video_finish::voice_controls(
+                    voice = voice.child(super::video_finish::voice_controls(
                         s,
                         &format!("{key}/vc"),
                         &sv["voice_settings"],
@@ -2054,55 +2413,7 @@ fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
                     ));
                 }
             }
-            // Foto propia: la ruta del archivo y la confirmación de que el rostro es suyo o tiene permiso.
-            if !producing {
-                let (pid, cid2) = (id.to_string(), cid.clone());
-                c = c
-                    .child(label(crate::i18n::t("video.char.upload_caps")))
-                    .child(field(
-                        &u.face_path,
-                        format!("{key}/facepath"),
-                        "/home/…/foto.jpg",
-                        |s| &mut s.video_ui.face_path,
-                    ))
-                    .child(row().child(button(
-                        crate::i18n::t("video.char.pick_photo"),
-                        format!("{key}/pickface"),
-                        th::blue(),
-                        |s: &mut State| pick_into(s, "face"),
-                    )))
-                    .child(toggle(
-                        format!("{key}/consent"),
-                        crate::i18n::t("video.char.consent_yes"),
-                        crate::i18n::t("video.char.consent_no"),
-                        u.face_consent,
-                        |s: &mut State| s.video_ui.face_consent = !s.video_ui.face_consent,
-                    ))
-                    .child(row().child(button(
-                        crate::i18n::t("video.char.upload"),
-                        format!("{key}/upload"),
-                        th::blue(),
-                        move |s: &mut State| {
-                            let path = s.video_ui.face_path.text.trim().to_string();
-                            let consent = s.video_ui.face_consent;
-                            match std::fs::read(&path) {
-                                Ok(bytes) => {
-                                    use base64::Engine;
-                                    let b64 =
-                                        base64::engine::general_purpose::STANDARD.encode(bytes);
-                                    act(
-                                        s,
-                                        "POST",
-                                        format!("/api/video/projects/{pid}/characters/{cid2}/face"),
-                                        Some(json!({"image_b64": b64, "consent": consent})),
-                                        crate::i18n::t("video.char.face_saved"),
-                                    );
-                                }
-                                Err(e) => s.video.fail(crate::i18n::tf("video.photo_read_failed", &[("err", &e.to_string())])),
-                            }
-                        },
-                    )));
-            }
+            c = c.child(voice);
         } else {
             c = c.child(note(
                 crate::i18n::t("video.char.save_first"),
@@ -2113,17 +2424,30 @@ fn characters_panel(s: &State, id: &str, p: &Value, producing: bool) -> El {
     }
     let mut add = row().gap(8.0).flex_wrap();
     if u.chars.len() < 4 {
+        let pid = id.to_string();
         add = add.child(button(
             crate::i18n::t("video.add_character"),
             format!("video/{id}/char/add"),
             th::glass_strong(),
-            |s: &mut State| {
+            move |s: &mut State| {
                 let name = if s.video_ui.chars.is_empty() {
                     crate::i18n::t("video.protagonist")
                 } else {
                     crate::i18n::t("video.character")
                 };
                 s.video_ui.chars.push(CharEdit::blank(name));
+                // Se guarda de inmediato: así el personaje ya tiene id y se le puede subir el rostro y elegir la voz.
+                if !producing {
+                    let body = s.video_ui.save_body();
+                    s.video_ui.loaded_for_reset();
+                    act(
+                        s,
+                        "PATCH",
+                        format!("/api/video/projects/{pid}"),
+                        Some(body),
+                        crate::i18n::t("video.char.added"),
+                    );
+                }
             },
         ));
     }

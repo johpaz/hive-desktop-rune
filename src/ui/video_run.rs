@@ -183,6 +183,66 @@ pub fn live_panel(s: &State, id: &str, p: &Value, producing: bool) -> Option<El>
     Some(c.child(body))
 }
 
+/// «Siguiente paso»: lo que toca hacer ahora, con su botón, para que no haya que adivinar.
+fn next_step(s: &State, id: &str, p: &Value, dirty: bool, approved: bool, pending: u64, saved_scenes: usize) -> El {
+    let local = s.video_ui.scenes.len();
+    let (title, body, action): (&str, String, Option<El>) = if dirty && local > 0 {
+        let sid = id.to_string();
+        (
+            crate::i18n::t("video.next.save_title"),
+            crate::i18n::tn("video.next.save_body", local as u64),
+            Some(button(
+                &crate::i18n::tn("video.next.save_button", local as u64),
+                format!("video/{id}/next/save"),
+                th::blue(),
+                move |s: &mut State| super::video_page::save_now(s, &sid),
+            )
+            .max_w((s.content_width() - 96.0).max(0.0))),
+        )
+    } else if saved_scenes == 0 {
+        (
+            crate::i18n::t("video.next.add_title"),
+            crate::i18n::t("video.next.add_body").to_string(),
+            None,
+        )
+    } else if !p["final_path"].is_null() && pending == 0 {
+        (
+            crate::i18n::t("video.next.done_title"),
+            crate::i18n::t("video.next.done_body").to_string(),
+            None,
+        )
+    } else if pending > 0 && !approved {
+        (
+            crate::i18n::t("video.next.approve_title"),
+            crate::i18n::t("video.next.approve_body").to_string(),
+            None,
+        )
+    } else {
+        (
+            crate::i18n::t("video.next.produce_title"),
+            crate::i18n::t("video.next.produce_body").to_string(),
+            None,
+        )
+    };
+    let mut c = col()
+        .w_full()
+        .padding(12.0)
+        .gap(6.0)
+        .radius(10.0)
+        .fill(th::blue().alpha(0.1))
+        .border(1.0, th::blue().alpha(0.35))
+        .child(
+            text(title.to_string())
+                .font(TextStyle::new(13.0, 700.0))
+                .color(th::foreground()),
+        )
+        .child(note(&body, th::muted_foreground()));
+    if let Some(a) = action {
+        c = c.child(row().child(a));
+    }
+    c
+}
+
 /// Cifras del costo, avance y acciones (aprobar, producir, rehacer la voz, agregar música).
 pub fn cost_panel(s: &State, id: &str, p: &Value, producing: bool, dirty: bool) -> El {
     let cost = &p["cost"];
@@ -198,7 +258,10 @@ pub fn cost_panel(s: &State, id: &str, p: &Value, producing: bool, dirty: bool) 
     if let Some(live) = live_panel(s, id, p, producing) {
         r = r.child(live);
     }
-    let secs = cost["pending_seconds"].as_f64().unwrap_or(0.0);
+    if !producing {
+        r = r.child(next_step(s, id, p, dirty, is_approved, pending, scenes));
+    }
+    let secs = cost["pending_seconds"].as_f64().unwrap_or(0.0).max(0.0) + 0.0;
     r = r.child(
         row()
             .w_full()

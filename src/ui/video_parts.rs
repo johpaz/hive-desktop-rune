@@ -56,6 +56,7 @@ pub fn hint(t: &str) -> El {
         .font(TextStyle::new(11.5, 400.0))
         .color(th::text_muted())
         .wrap()
+        .selectable(true)
 }
 
 /// La tarjeta numerada de un paso (Idea y guion, Personajes, Escenas…), con una acción opcional a la derecha.
@@ -118,7 +119,8 @@ pub fn stat(label: &str, value: &str, tone: Color) -> El {
         .child(
             text(value.to_string())
                 .font(TextStyle::new(15.0, 700.0))
-                .color(tone),
+                .color(tone)
+                .selectable(true),
         )
 }
 
@@ -268,6 +270,8 @@ pub fn swatches(
                 };
                 if t.len() == 7 && t[1..].chars().all(|c| c.is_ascii_hexdigit()) {
                     apply(s, t.to_uppercase());
+                } else if s.video_ui.hex.text.trim().is_empty() {
+                    s.video.fail(crate::i18n::t("video.color_empty").into());
                 } else {
                     s.video
                         .fail(crate::i18n::t("video.color_format").into());
@@ -329,4 +333,89 @@ pub fn thumb(s: &State, key: String, artifact: Option<&str>, width: f32, tall: f
         Status::Loading => frame(Some(hint("…"))),
         Status::Failed(_) => frame(Some(hint(crate::i18n::t("video.no_preview")))),
     }
+}
+
+/// Colores de cada estilo visual por si el gateway aún no los entregó (los mismos que él trae).
+const PRESET_FALLBACK: [(&str, &str, &str, &str); 6] = [
+    ("swiss", "#0F1218", "#F2F4F8", "#2F6BFF"),
+    ("velvet", "#0E1220", "#F3EEE2", "#C9A84C"),
+    ("soft", "#F6EFE7", "#2B2420", "#D9714A"),
+    ("maximal", "#FFD60A", "#111111", "#E5173F"),
+    ("drift", "#09100F", "#E6F2EF", "#19C3A6"),
+    ("shadow", "#0C0C0D", "#EEEBE6", "#E03A3E"),
+];
+
+/// Un estilo visual a elegir: una miniatura del reel con su fondo, su texto y su acento, el nombre y para qué sirve.
+/// Se ven todos juntos para compararlos; el elegido lleva el borde azul. La clave de cada tarjeta es `{key}/{id}`.
+pub fn preset_cards(
+    s: &State,
+    key: &str,
+    current: &str,
+    on: impl Fn(&mut State, &'static str) + Clone + 'static,
+) -> El {
+    let served = s.video.shown.status["identity_presets"].as_array();
+    let mut r = row().w_full().gap(12.0).flex_wrap();
+    for (id, name_key) in super::video_page::PRESETS {
+        let from_server = served.and_then(|a| a.iter().find(|p| p["preset"] == id));
+        let fallback = PRESET_FALLBACK.iter().find(|p| p.0 == id);
+        let pick = |field: &str, idx: usize| -> Color {
+            let hex = from_server
+                .and_then(|p| p[field].as_str())
+                .or_else(|| fallback.map(|f| [f.1, f.2, f.3][idx]))
+                .unwrap_or("#888888");
+            color_of(hex)
+        };
+        let (bg, fg, accent) = (pick("bg", 0), pick("fg", 1), pick("accent", 2));
+        let mood = from_server.and_then(|p| p["mood"].as_str()).unwrap_or_default().to_string();
+        let on_pick = on.clone();
+        let selected = current == id;
+        // La miniatura: acento arriba, un titular con el color del texto, dos renglones y una cinta de subtítulo.
+        let mock = col()
+            .w_full()
+            .h(132.0)
+            .padding(10.0)
+            .gap(6.0)
+            .radius(8.0)
+            .fill(bg)
+            .child(rune::el().w(34.0).h(6.0).radius(3.0).fill(accent))
+            .child(text("Título").font(TextStyle::new(19.0, 800.0)).color(fg))
+            .child(rune::el().w(84.0).h(4.0).radius(2.0).fill(fg.alpha(0.55)))
+            .child(rune::el().w(64.0).h(4.0).radius(2.0).fill(fg.alpha(0.35)))
+            .child(col().grow(1.0))
+            .child(
+                row()
+                    .px(6.0)
+                    .py(3.0)
+                    .radius(4.0)
+                    .fill(accent)
+                    .child(text("Subtítulo").font(TextStyle::new(10.0, 700.0)).color(th::hsl(0.0, 0.0, 100.0))),
+            );
+        let mut card = col()
+            .key(format!("{key}/{id}"))
+            .w(140.0)
+            .padding(6.0)
+            .gap(6.0)
+            .radius(12.0)
+            .fill(th::card())
+            .border(
+                if selected { 2.0 } else { 1.0 },
+                if selected { th::blue() } else { th::border_subtle() },
+            )
+            .child(mock)
+            .child(
+                text(crate::i18n::t(name_key).to_string())
+                    .font(TextStyle::new(12.5, 700.0))
+                    .color(th::foreground()),
+            );
+        if !mood.is_empty() {
+            card = card.child(
+                text(mood)
+                    .font(TextStyle::new(10.5, 400.0))
+                    .color(th::muted_foreground())
+                    .wrap(),
+            );
+        }
+        r = r.child(card.tap(move |s: &mut State| on_pick(s, id)));
+    }
+    r
 }

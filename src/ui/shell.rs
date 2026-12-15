@@ -548,7 +548,8 @@ pub fn frame(s: &State, page: El) -> El {
             .filter(|w| w.status == "starting")
             .map(|_| crate::i18n::t("settings.channels.connecting").to_string())
     })
-    .or_else(|| panel_busy.then(|| crate::i18n::t("panel.updating").to_string()));
+    .or_else(|| panel_busy.then(|| crate::i18n::t("panel.updating").to_string()))
+    .or_else(|| s.video.shown.writing.clone());
     let frame = match loading {
         Some(label) => frame.child(crate::settings::view::bee_loader(&label)),
         None => frame,

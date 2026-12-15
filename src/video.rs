@@ -32,6 +32,10 @@ pub struct Data {
     pub status: Value,
     pub error: Option<String>,
     pub notice: Option<String>,
+    /// Mientras la IA escribe (mejorar, guion, investigar): el texto del loader de la abeja que cubre la app.
+    pub writing: Option<String>,
+    /// Por qué no llegó la lista de voces de ElevenLabs (clave sin permiso, sin red…), para decirlo en vez de callar.
+    pub voices_error: Option<String>,
 }
 
 #[derive(Default)]
@@ -77,7 +81,19 @@ impl Video {
 
     /// Muestra un fallo de la propia app (por ejemplo, una foto que no se pudo leer).
     pub fn fail(&mut self, message: String) {
-        self.data.lock().unwrap().error = Some(message);
+        let mut d = self.data.lock().unwrap();
+        d.error = Some(message);
+        // Un error nuevo reemplaza al aviso verde de antes: no se muestran los dos a la vez.
+        d.notice = None;
+    }
+
+    /// Cierra el aviso y el error que están a la vista.
+    pub fn dismiss(&mut self) {
+        let mut d = self.data.lock().unwrap();
+        d.error = None;
+        d.notice = None;
+        self.shown.error = None;
+        self.shown.notice = None;
     }
 
     pub fn is_busy(&self) -> bool {
@@ -213,6 +229,7 @@ impl Video {
         {
             let mut d = data.lock().unwrap();
             d.notice = Some("La IA está escribiendo… puede tardar unos segundos.".into());
+            d.writing = Some("La IA está escribiendo…".into());
             d.error = None;
         }
         let busy = self.busy.clone();
@@ -220,6 +237,7 @@ impl Video {
             let result = request(&conn, "POST", path, Some(body));
             {
                 let mut d = data.lock().unwrap();
+                d.writing = None;
                 match result {
                     Ok(v) => {
                         *slot.lock().unwrap() = Some((kind.to_string(), v));
@@ -254,6 +272,11 @@ impl Video {
             let data = data.clone();
             move |notice: Option<String>, error: Option<String>| {
                 let mut d = data.lock().unwrap();
+                // El loader sigue la fase mientras haya aviso de trabajo; con el resultado o un error se apaga.
+                d.writing = notice
+                    .as_ref()
+                    .filter(|n| n.ends_with('…') || n.contains("puede tardar"))
+                    .cloned();
                 d.notice = notice;
                 d.error = error;
             }
@@ -369,8 +392,13 @@ fn load(conn: &Conn, data: &Arc<Mutex<Data>>) {
         Ok(p) => d.projects = p["projects"].as_array().cloned().unwrap_or_default(),
         Err(e) => d.error = Some(failure(e)),
     }
-    if let Some(Ok(v)) = voices {
-        d.voices = v["voices"].as_array().cloned().unwrap_or_default();
+    match voices {
+        Some(Ok(v)) => {
+            d.voices = v["voices"].as_array().cloned().unwrap_or_default();
+            d.voices_error = None;
+        }
+        Some(Err(e)) => d.voices_error = Some(failure(e)),
+        None => {}
     }
 }
 
@@ -386,7 +414,18 @@ pub fn activity(p: &Value, max: usize) -> Vec<(String, String)> {
 
 /// Dólares con dos decimales: «0.21 USD».
 pub fn usd(v: &Value) -> String {
-    format!("{:.2} USD", v.as_f64().unwrap_or(0.0))
+    // `max(0.0)` y `+ 0.0` evitan que un cero negativo salga escrito como «-0.00».
+    format!("{:.2} USD", v.as_f64().unwrap_or(0.0).max(0.0) + 0.0)
+}
+
+#[cfg(test)]
+mod usd_tests {
+    #[test]
+    fn a_negative_zero_is_written_as_zero() {
+        assert_eq!(super::usd(&serde_json::json!(-0.0)), "0.00 USD");
+        assert_eq!(super::usd(&serde_json::json!(-0.001)), "0.00 USD");
+        assert_eq!(super::usd(&serde_json::json!(0.21)), "0.21 USD");
+    }
 }
 
 /// La etiqueta de un estado de proyecto.

@@ -24,7 +24,7 @@ pub(crate) fn button(
     on: impl Fn(&mut State) + 'static,
 ) -> El {
     // Sobre el azul sólido el texto va en blanco (con el tema claro el texto normal es oscuro).
-    let ink = if fill == th::blue_dark() || fill == th::blue() {
+    let ink = if fill == th::blue_dark() || fill == th::blue() || fill == th::purple() {
         th::hsl(0.0, 0.0, 100.0)
     } else {
         th::foreground()

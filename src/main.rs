@@ -1750,6 +1750,29 @@ fn demo_notes(s: &mut State) {
 }
 
 /// Escena `--snap --scene video`: el Estudio de video con un reel en producción y otro terminado.
+/// Escena `--snap --scene video-new`: el formulario de un reel nuevo, con la IA escribiendo (loader de la abeja).
+fn demo_video_new(s: &mut State) {
+    demo_video(s);
+    s.video_ui.creating = true;
+    s.video_ui.selected = None;
+    s.video_ui.new_title = TextEdit::new("IA para estudiar");
+}
+
+/// Escena `--snap --scene video-char`: un reel en borrador con un personaje guardado (rostro y voz).
+fn demo_video_char(s: &mut State) {
+    demo_video(s);
+    let r = serde_json::json!({"id": "r9", "title": "El reto de enseñar con IA", "brief": "", "status": "draft", "aspect_ratio": "9:16", "resolution": "720p", "scenes": [], "cost": {},
+        "characters": [{"id": "c1", "name": "Protagonista", "description": ""}]});
+    let mut d = s.video.shown.clone();
+    d.projects = vec![r.clone()];
+    d.voice_enabled = true;
+    d.voices = vec![serde_json::json!({"voice_id": "v1", "name": "Lucía"}), serde_json::json!({"voice_id": "v2", "name": "Mateo"})];
+    s.video.seed(d);
+    s.video_ui.selected = Some("r9".into());
+    s.video_ui.sync_with(Some(&r));
+    s.video_ui.scenes = (0..4).map(|_| ui::video_page::SceneEdit::blank("clip")).collect();
+}
+
 fn demo_video(s: &mut State) {
     demo_chat(s);
     s.screen = Screen::Video;
@@ -4675,6 +4698,8 @@ fn main() {
         scenes: &[
             ("notes", demo_notes),
             ("video", demo_video),
+            ("video-new", demo_video_new),
+            ("video-char", demo_video_char),
             ("cron", demo_cron),
             ("runs", demo_runs),
             ("connectors", demo_connectors),
@@ -6911,7 +6936,7 @@ mod ui_tests {
             s.sidebar_open_narrow = true;
         }
         type Scene = (&'static str, fn(&mut State));
-        let scenes: [Scene; 40] = [
+        let scenes: [Scene; 42] = [
             ("dashboard", demo_dashboard),
             ("chat", demo_webchat),
             ("live", demo_live_call),
@@ -6927,6 +6952,8 @@ mod ui_tests {
             ("meeting", demo_meeting),
             ("notes", demo_notes),
             ("video", demo_video),
+            ("video-new", demo_video_new),
+            ("video-char", demo_video_char),
             ("cron", demo_cron),
             ("runs", demo_runs),
             ("connectors", demo_connectors),
@@ -7758,7 +7785,7 @@ mod ui_tests {
             },
             3,
         );
-        let mut rt = work_rt(port, demo_video);
+        let mut rt = work_rt_sized(port, demo_video, (1440.0, 4000.0));
         assert_eq!(rt.state.screen, Screen::Video);
         for _ in 0..30 {
             rt.frame(1.0 / 60.0);
@@ -8486,6 +8513,157 @@ mod ui_tests {
             "la voz nueva aparece en la lista"
         );
         let _ = std::fs::remove_file(&sample);
+    }
+
+    #[test]
+    fn adding_a_character_saves_it_at_once_so_it_can_get_a_face_and_a_voice() {
+        let log: Arc<Mutex<Vec<(String, String, String)>>> = Default::default();
+        let seen = log.clone();
+        let (port, _server) = fake_http(
+            move |m, p, _, body| {
+                seen.lock().unwrap().push((m.to_string(), p.to_string(), body.to_string()));
+                match (m, p.split('?').next().unwrap()) {
+                    ("GET", "/api/video/status") => (200, json!({"enabled": true, "voice_enabled": false})),
+                    ("GET", "/api/video/projects") => (200, json!({"projects": [{"id": "r1", "title": "Borrador", "brief": "", "status": "draft", "scenes": [], "characters": [], "cost": {}}]})),
+                    _ => (200, json!({"ok": true})),
+                }
+            },
+            12,
+        );
+        let mut rt = work_rt_sized(
+            port,
+            |s| {
+                demo_video(s);
+                let r = json!({"id": "r1", "title": "Borrador", "brief": "", "status": "draft", "scenes": [], "characters": [], "cost": {}});
+                let mut d = s.video.shown.clone();
+                d.projects = vec![r.clone()];
+                d.voice_enabled = false;
+                s.video.seed(d);
+                s.video_ui.selected = Some("r1".into());
+                s.video_ui.sync_with(Some(&r));
+            },
+            (1440.0, 6000.0),
+        );
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        click(&mut rt, "video/r1/char/add");
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        let calls = log.lock().unwrap().clone();
+        let saved = calls
+            .iter()
+            .find(|(m, p, b)| m == "PATCH" && p == "/api/video/projects/r1" && b.contains("Protagonista"))
+            .expect("guardó el personaje al añadirlo");
+        assert!(saved.2.contains("characters"), "{}", saved.2);
+    }
+
+    #[test]
+    fn the_new_reel_form_says_why_there_are_no_eleven_voices_instead_of_staying_silent() {
+        let (port, _server) = fake_http(|_, _, _, _| (200, json!({})), 4);
+        let mut rt = work_rt_sized(
+            port,
+            |s| {
+                demo_video_new(s);
+                let mut d = s.video.shown.clone();
+                d.voice_enabled = true;
+                d.voices.clear();
+                d.voices_error = Some("401 sin permiso".into());
+                s.video.seed(d);
+            },
+            (1440.0, 4000.0),
+        );
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.find("video/new/retryvoices").is_some(), "debe ofrecer reintentar");
+        rt.update_if(|s: &mut State, _| {
+            let mut d = s.video.shown.clone();
+            d.voice_enabled = false;
+            s.video.seed(d);
+            true
+        });
+        for _ in 0..10 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.find("video/new/eleven").is_some(), "sin clave debe llevar a Proveedores");
+    }
+
+    #[test]
+    fn with_unsaved_scenes_the_cost_step_offers_to_save_them_and_says_what_comes_next() {
+        let log: Arc<Mutex<Vec<(String, String, String)>>> = Default::default();
+        let seen = log.clone();
+        let (port, _server) = fake_http(
+            move |m, p, _, body| {
+                seen.lock().unwrap().push((m.to_string(), p.to_string(), body.to_string()));
+                match (m, p.split('?').next().unwrap()) {
+                    ("GET", "/api/video/status") => (200, json!({"enabled": true, "voice_enabled": false})),
+                    ("GET", "/api/video/projects") => (200, json!({"projects": [{"id": "r1", "title": "Borrador", "brief": "", "status": "draft", "scenes": [], "characters": [], "cost": {}}]})),
+                    _ => (200, json!({"ok": true})),
+                }
+            },
+            12,
+        );
+        let mut rt = work_rt_sized(
+            port,
+            |s| {
+                demo_video(s);
+                let r = json!({"id": "r1", "title": "Borrador", "brief": "", "status": "draft", "scenes": [], "characters": [], "cost": {}});
+                let mut d = s.video.shown.clone();
+                d.projects = vec![r.clone()];
+                s.video.seed(d);
+                s.video_ui.selected = Some("r1".into());
+                s.video_ui.sync_with(Some(&r));
+                s.video_ui.scenes = (0..4).map(|_| crate::ui::video_page::SceneEdit::blank("clip")).collect();
+            },
+            (1440.0, 9000.0),
+        );
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.find("video/r1/next/save").is_some(), "debe ofrecer guardar las escenas");
+        click(&mut rt, "video/r1/next/save");
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        let saved = log.lock().unwrap().iter().any(|(m, p, b)| m == "PATCH" && p == "/api/video/projects/r1" && b.contains("scenes"));
+        assert!(saved, "guardó las escenas");
+    }
+
+    #[test]
+    fn a_finished_reel_can_be_edited_with_the_edit_button_and_the_fields_take_typing() {
+        let (port, _server) = fake_http(
+            |m, p, _, _| match (m, p.split('?').next().unwrap()) {
+                ("GET", "/api/video/status") => (200, json!({"enabled": true, "voice_enabled": false})),
+                ("GET", "/api/video/projects") => (200, json!({"projects": [{"id": "r1", "title": "Reel", "brief": "Una idea larga", "status": "done", "scenes": [], "characters": [], "cost": {}, "final_path": "/tmp/x.mp4"}]})),
+                _ => (200, json!({"ok": true})),
+            },
+            12,
+        );
+        let mut rt = work_rt_sized(
+            port,
+            |s| {
+                demo_video(s);
+                let r = json!({"id": "r1", "title": "Reel", "brief": "Una idea larga", "status": "done", "scenes": [], "characters": [], "cost": {}, "final_path": "/tmp/x.mp4"});
+                let mut d = s.video.shown.clone();
+                d.projects = vec![r.clone()];
+                s.video.seed(d);
+                s.video_ui.selected = Some("r1".into());
+                s.video_ui.sync_with(Some(&r));
+            },
+            (1440.0, 3000.0),
+        );
+        for _ in 0..20 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(!rt.state.video_ui.editing_basics, "con idea escrita arranca en vista resumen");
+        click(&mut rt, "video/r1/basics");
+        for _ in 0..10 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.state.video_ui.editing_basics, "Editar abre los campos");
+        assert!(rt.find("video/r1/title").is_some() && rt.find("video/r1/brief").is_some());
     }
 
     #[test]
