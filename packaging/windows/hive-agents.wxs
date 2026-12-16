@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Instalador MSI de Hive Agents (Rune) para Windows, con WiX v5:
+    wix build -d Version=x.y.z -d Stage=<carpeta> -o hive-agents-rune_x.y.z_windows-x64.msi hive-agents.wxs
+  Instala por usuario (sin administrador) en %LOCALAPPDATA%\Programs\Hive Agents, igual que el instalador .exe (NSIS), y
+  deja un acceso directo en el menú Inicio. Una versión nueva reemplaza a la anterior (MajorUpgrade).
+  Los datos del usuario (%USERPROFILE%\.hiverust) no se tocan al desinstalar.
+  El UpgradeCode identifica la aplicación entre versiones: NO debe cambiar nunca.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Hive Agents" Manufacturer="Hive" Version="$(Version)"
+           UpgradeCode="0f0cf1cc-8db1-4f65-bd66-9d1a9f4f2a6e" Scope="perUser" Language="1034" InstallerVersion="500">
+    <SummaryInformation Description="Hive Agents (cliente nativo en Rust con Rune)" />
+    <MajorUpgrade DowngradeErrorMessage="Ya hay instalada una versión más reciente de Hive Agents." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="HiveAgents.ico" SourceFile="$(Stage)\hive-agents.ico" />
+    <Property Id="ARPPRODUCTICON" Value="HiveAgents.ico" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Hive Agents" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <!-- En una instalación por usuario, la clave de cada componente es un valor de registro propio (ICE38/ICE64). -->
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Component Id="AppExe" Guid="*">
+        <File Id="AppExeFile" Source="$(Stage)\hive-desktop-rune.exe" KeyPath="no" />
+        <RegistryValue Root="HKCU" Key="Software\Hive Agents" Name="AppExe" Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+        <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
+      </Component>
+      <Component Id="GatewayExe" Guid="*">
+        <File Id="GatewayExeFile" Source="$(Stage)\hive-gateway-rust.exe" KeyPath="no" />
+        <RegistryValue Root="HKCU" Key="Software\Hive Agents" Name="GatewayExe" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="AppIcon" Guid="*">
+        <File Id="AppIconFile" Source="$(Stage)\hive-agents.ico" KeyPath="no" />
+        <RegistryValue Root="HKCU" Key="Software\Hive Agents" Name="AppIcon" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="Shortcuts" Directory="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="*">
+        <Shortcut Id="StartMenuLink" Name="Hive Agents" Description="Hive Agents (cliente nativo)"
+                  Target="[INSTALLFOLDER]hive-desktop-rune.exe" WorkingDirectory="INSTALLFOLDER" Icon="HiveAgents.ico" />
+        <RegistryValue Root="HKCU" Key="Software\Hive Agents" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="Hive Agents" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentGroupRef Id="Shortcuts" />
+    </Feature>
+  </Package>
+</Wix>

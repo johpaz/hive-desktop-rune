@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Empaqueta la app para Windows (se ejecuta con Git Bash en el runner): instalador .exe (NSIS) y .zip portátil.
+# Empaqueta la app para Windows (se ejecuta con Git Bash en el runner): instalador .exe (NSIS), instalador .msi (WiX v5) y paquete .msix (Hive.Agents_x64.msix).
 # Uso: packaging/windows/package.sh <carpeta-salida>
-# Necesita: HIVE_GATEWAY_BIN (hive-gateway-rust.exe), cargo, makensis y python (para generar el .ico).
+# Necesita: HIVE_GATEWAY_BIN (hive-gateway-rust.exe), cargo, makensis, wix (`dotnet tool install --global wix --version 5.0.2`)
+# python (para generar el .ico) y pwsh con el Windows SDK (makeappx) para el .msix.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 OUT="${1:-dist}"
@@ -25,7 +26,13 @@ abs() { cygpath -w "$(realpath "$1")" 2>/dev/null || realpath "$1"; }
 # -D y no /D: Git Bash convertiría un argumento que empieza por «/» en una ruta de Windows.
 makensis -V2 "-DVERSION=$VERSION" "-DSTAGE=$(abs "$STAGE")" "-DOUT=$(abs "$OUT")\\hive-agents-rune_${VERSION}_windows-x64-setup.exe" "$(abs packaging/windows/installer.nsi)"
 
-P="hive-agents-rune-$VERSION-windows-x64"
-mkdir -p "$OUT/$P" && cp "$STAGE/hive-desktop-rune.exe" "$STAGE/hive-gateway-rust.exe" "$STAGE/hive-agents.ico" "$OUT/$P/"
-(cd "$OUT" && 7z a -tzip "$P.zip" "$P" >/dev/null) && rm -rf "$OUT/$P" "$STAGE"
+# MSI: la versión debe ser numérica (x.y.z); una prerelease como 0.1.0-rc1 no cabe en el formato de Windows Installer.
+case "$VERSION" in *[!0-9.]*) echo "La versión $VERSION no es numérica: el MSI no la admite" >&2; exit 1 ;; esac
+wix build -arch x64 -d "Version=$VERSION" -d "Stage=$(abs "$STAGE")" \
+  -o "$(abs "$OUT")\\hive-agents-rune_${VERSION}_windows-x64.msi" "$(abs packaging/windows/hive-agents.wxs)"
+
+# MSIX: sin firmar salvo que haya MSIX_SIGN_PFX_BASE64 (ver packaging/windows/msix/build-msix.ps1).
+pwsh -NoProfile -File "$(abs packaging/windows/msix/build-msix.ps1)" -Version "$VERSION" -StageDir "$(abs "$STAGE")" -OutDir "$(abs "$OUT")"
+
+rm -rf "$STAGE" "$OUT"/*.wixpdb
 echo "Listo en $OUT:"; ls -1 "$OUT"

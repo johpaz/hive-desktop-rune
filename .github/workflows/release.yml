@@ -1,8 +1,10 @@
 name: Release
 
-# Construye los instaladores de Hive Agents (Rune): Linux x64/arm64 (.deb + tar.gz), macOS x64/arm64 (.dmg)
-# y Windows x64 (instalador .exe + .zip), y los adjunta
-# al release de GitHub de ESTE repositorio. Solo publica aquí: no toca npm, PyPI ni el repo del SDK.
+# Construye los instaladores de Hive Agents (Rune), uno por sistema y arquitectura (sin .deb, tar.gz ni .zip sueltos):
+#   Linux   x64 y arm64  ->  .AppImage  (un solo archivo: se descarga, se marca ejecutable y se abre)
+#   macOS   x64 y arm64  ->  .dmg
+#   Windows x64          ->  instalador .exe (NSIS), instalador .msi (WiX) y Hive.Agents_x64.msix
+# y los adjunta al release de GitHub de ESTE repositorio. Solo publica aquí: no toca npm, PyPI ni el repo del SDK.
 #
 # Versión: la única fuente es `version` en Cargo.toml. El tag debe ser v<esa versión>.
 #   scripts/release.sh 0.1.0      # sube la versión, hace commit y crea el tag (no empuja)
@@ -10,7 +12,9 @@ name: Release
 # Ensayo: Actions > Release > Run workflow (dry_run=true, por defecto): construye y sube el artefacto, no publica.
 #
 # El sidecar hive-gateway-rust (versión fijada en el archivo GATEWAY_VERSION) se descarga del release público
-# del SDK y se verifica con su SHA256SUMS; si ese release aún no existe, se instala desde crates.io.
+# del SDK y se verifica con su SHA256SUMS; si ese release aún no existe, o su binario no trae WhatsApp por QR (la feature
+# `whatsapp-qr` va apagada por defecto en el crate), se instala desde crates.io con esa feature. Un gateway sin WhatsApp
+# por QR no llega nunca a un instalador: el paso lo comprueba y falla.
 on:
   push:
     tags: ['v*']
@@ -66,11 +70,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { key: linux-x64,   runner: ubuntu-24.04,     gateway: linux-x64-gnu,    pkg: linux }
-          - { key: linux-arm64, runner: ubuntu-24.04-arm, gateway: linux-arm64-gnu,  pkg: linux }
-          - { key: macos-x64,   runner: macos-15-intel,   gateway: darwin-x64,       pkg: macos }
-          - { key: macos-arm64, runner: macos-15,         gateway: darwin-arm64,     pkg: macos }
-          - { key: windows-x64, runner: windows-2025,     gateway: win32-x64-msvc,   pkg: windows }
+          - { key: linux-x64,   runner: ubuntu-24.04,     gateway: linux-x64-gnu,    pkg: linux,   script: packaging/linux/appimage.sh }
+          - { key: linux-arm64, runner: ubuntu-24.04-arm, gateway: linux-arm64-gnu,  pkg: linux,   script: packaging/linux/appimage.sh }
+          - { key: macos-x64,   runner: macos-15-intel,   gateway: darwin-x64,       pkg: macos,   script: packaging/macos/package.sh }
+          - { key: macos-arm64, runner: macos-15,         gateway: darwin-arm64,     pkg: macos,   script: packaging/macos/package.sh }
+          - { key: windows-x64, runner: windows-2025,     gateway: win32-x64-msvc,   pkg: windows, script: packaging/windows/package.sh }
     defaults:
       run:
         shell: bash
@@ -87,10 +91,16 @@ jobs:
             pkg-config clang libclang-dev libssl-dev libasound2-dev libdbus-1-dev \
             libpipewire-0.3-dev libspa-0.2-dev libgbm-dev libdrm-dev libegl-dev libvulkan-dev \
             libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-shm0-dev libxcb-randr0-dev \
-            libxcb-xfixes0-dev dpkg-dev
+            libxcb-xfixes0-dev dpkg-dev desktop-file-utils
       - name: NSIS (Windows)
         if: runner.os == 'Windows'
         run: choco install nsis -y --no-progress && echo "C:\\Program Files (x86)\\NSIS" >> "$GITHUB_PATH"
+      - name: WiX v5 (Windows, para el .msi)
+        if: runner.os == 'Windows'
+        # 5.0.2 y no 6/7: desde la 6 WiX exige aceptar la licencia de OSMF para uso comercial. La 5 es MS-RL, sin trámite.
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          echo "$USERPROFILE\\.dotnet\\tools" >> "$GITHUB_PATH"
       - name: Toolchain (rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - uses: actions/cache@v5
@@ -108,37 +118,55 @@ jobs:
           base="https://github.com/${GATEWAY_REPO}/releases/download/v${GATEWAY_VERSION}"
           stem="hive-gateway-rust-${GATEWAY_VERSION}-${{ matrix.gateway }}"
           ext="tar.gz"; [ "${{ matrix.pkg }}" = "windows" ] && ext="zip"
+          bin=""
           dir="$RUNNER_TEMP/gw"; mkdir -p "$dir"; cd "$dir"
           if curl -fsSL -O "$base/$stem.$ext" -O "$base/SHA256SUMS"; then
             grep " $stem.$ext\$" SHA256SUMS | (sha256sum -c - 2>/dev/null || shasum -a 256 -c -)
             if [ "$ext" = zip ]; then 7z x -y "$stem.zip" >/dev/null; bin="$PWD/$stem/hive-gateway-rust.exe"
             else tar -xzf "$stem.$ext"; bin="$PWD/$stem/hive-gateway-rust"; fi
+            # WhatsApp por QR va en una feature apagada por defecto: el release del SDK puede no traerla.
+            if ! grep -aq 'whatsapp_rust' "$bin"; then
+              echo "::warning::El gateway del release v${GATEWAY_VERSION} del SDK no trae WhatsApp por QR: se instala desde crates.io con la feature"
+              bin=""
+            fi
           else
             echo "Sin release v${GATEWAY_VERSION} en ${GATEWAY_REPO}: se instala desde crates.io"
+          fi
+          if [ -z "$bin" ]; then
             cd "$GITHUB_WORKSPACE"
             bin="$(scripts/fetch-gateway.sh)"
           fi
           test -f "$bin"
+          grep -aq 'whatsapp_rust' "$bin" || { echo "::error::El gateway no trae WhatsApp por QR (feature whatsapp-qr)"; exit 1; }
           echo "HIVE_GATEWAY_BIN=$bin" >> "$GITHUB_ENV"
       - name: Empaquetar
+        # Solo Windows usa estos valores (el .msix): la identidad de la Store y, si hay, el certificado para firmarlo.
+        # Sin ellos el MSIX sale con identidad propia y sin firmar.
+        env:
+          MSIX_IDENTITY_NAME: ${{ secrets.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ secrets.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ secrets.MSIX_PUBLISHER_DISPLAY_NAME }}
+          MSIX_DISPLAY_NAME: ${{ secrets.MSIX_DISPLAY_NAME }}
+          MSIX_SIGN_PFX_BASE64: ${{ secrets.MSIX_SIGN_PFX_BASE64 }}
+          MSIX_SIGN_PFX_PASSWORD: ${{ secrets.MSIX_SIGN_PFX_PASSWORD }}
         run: |
-          packaging/${{ matrix.pkg }}/package.sh dist
+          ${{ matrix.script }} dist
           ls -l dist
       - name: Sumas de verificación
         working-directory: dist
         run: |
-          files=$(ls *.deb *.tar.gz *.dmg *.exe *.zip 2>/dev/null || true)
+          files=$(ls *.AppImage *.dmg *.exe *.msi *.msix 2>/dev/null || true)
           (sha256sum $files 2>/dev/null || shasum -a 256 $files) | tee SHA256SUMS-${{ matrix.key }}
       - uses: actions/upload-artifact@v7
         with:
           name: hive-agents-rune-${{ matrix.key }}
           if-no-files-found: error
           path: |
-            dist/*.deb
-            dist/*.tar.gz
+            dist/*.AppImage
             dist/*.dmg
             dist/*.exe
-            dist/*.zip
+            dist/*.msi
+            dist/*.msix
             dist/SHA256SUMS-*
 
   release:
@@ -156,10 +184,27 @@ jobs:
           merge-multiple: true
       - name: Unir sumas de verificación
         run: cd artifacts && cat SHA256SUMS-* > SHA256SUMS && rm SHA256SUMS-* && ls -l
-      - name: Crear release con el instalador
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: CHANGELOG.md
+      - name: Notas del release (sección de esta versión en CHANGELOG.md)
+        run: |
+          python3 - "${GITHUB_REF_NAME#v}" <<'PY'
+          import re, sys
+          v = sys.argv[1]
+          text = open('CHANGELOG.md', encoding='utf-8').read()
+          m = re.search(r'^## ' + re.escape(v) + r'\b[^\n]*\n(.*?)(?=^## |\Z)', text, flags=re.S | re.M)
+          body = m.group(1).strip() if m else ''
+          open('notes.md', 'w', encoding='utf-8').write(body + '\n' if body else '')
+          print('notas:', len(body), 'caracteres')
+          PY
+      - name: Crear release con los instaladores
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --generate-notes --verify-tag --title "Hive Agents (Rune) $GITHUB_REF_NAME" \
+          # Con notas en el CHANGELOG se usan esas; sin ellas, las que genera GitHub a partir de los commits.
+          if [ -s notes.md ]; then notes=(--notes-file notes.md); else notes=(--generate-notes); fi
+          gh release create "$GITHUB_REF_NAME" "${notes[@]}" --verify-tag --title "Hive Agents (Rune) $GITHUB_REF_NAME" \
             artifacts/*

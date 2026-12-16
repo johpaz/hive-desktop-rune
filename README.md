@@ -1,5 +1,9 @@
 # Hive de escritorio sobre Rune
 
+<!-- release:start -->
+**Versión actual: v0.1.3** · gateway `hive-gateway-rust` 0.1.3 · [Descargas](https://github.com/johpaz/hive-desktop-rune/releases/tag/v0.1.3)
+<!-- release:end -->
+
 Cliente nativo Rust conectado a `hive-gateway-rust` (crate publicado en crates.io; versión en `GATEWAY_VERSION`).
 La integración habilita chat, streaming, narraciones, cancelación, sesiones y oficina 3D en vivo.
 El coordinador puede consultar a los especialistas de HiveDB mediante `task_delegate`; sus llamadas
@@ -243,7 +247,9 @@ de cero si el chat falla, falta configuración o vence el timeout.
 | `cargo run -- --snap out.png --scene office --size 1100x700 --scale 1` | La oficina 3D con siete abejas en distintos estados |
 | `cargo test -- --ignored --nocapture frame_time` | Mide el tiempo por fotograma de la oficina en tu GPU |
 | `cargo run -- --snap out.png --scene NOMBRE` | Renderiza una escena a PNG: `a2ui`, `login`, `settings`, `tools`, `markdown`, `dashboard`, `notes`, `cron`, `apiclient`, `a2ui-replay` (con `A2UI_REPLAY=ruta`) |
-| `packaging/linux/package.sh` | Compila en release y genera `dist/*.deb` y `dist/*.tar.gz` con el sidecar junto al ejecutable |
+| `packaging/linux/appimage.sh` | Compila en release y genera `dist/*.AppImage`, un solo archivo con el sidecar dentro (es lo que publica el release) |
+| `packaging/linux/package.sh` | Alternativa local: `dist/*.deb` y `dist/*.tar.gz` con el sidecar junto al ejecutable (no se publican) |
+| `packaging/windows/package.sh` | En Windows (Git Bash): `dist/*-setup.exe` (NSIS), `dist/*.msi` (WiX v5) y `dist/Hive.Agents_x64.msix`; necesita `makensis`, `wix` y `pwsh` con el Windows SDK |
 | `tar -xzf dist/*.tar.gz && ./hive-agents-rune-*/install.sh` | Instala en `~/.local` sin administrador (lanzador «Hive Agents (Rune)» en el menú); `install.sh --uninstall` lo quita y no toca `~/.hiverust` |
 
 Bandeja: `--no-tray` la desactiva; cerrar la ventana la manda a la bandeja solo si hay anfitrión (KDE, waybar…; GNOME necesita una extensión) o con `HIVE_CLOSE_TO_TRAY=1`.
