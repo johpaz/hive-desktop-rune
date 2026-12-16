@@ -2,6 +2,10 @@
 
 ## Sin publicar
 
+## 0.0.10 (2026-12-16)
+
+- **Linux:** el AppImage ya no depende de una descarga en caliente sin fijar: el runtime se baja de una versión concreta, con reintentos y verificación SHA-256, y un fallo puntual de GitHub (504) ya no rompe la compilación.
+
 ## 0.0.9 (2026-12-16)
 
 - **Publicación del release:** corregido el último paso del workflow, que borraba los instaladores descargados antes de subirlos a GitHub y hacía fallar la creación del release.
