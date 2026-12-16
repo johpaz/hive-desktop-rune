@@ -1,6 +1,6 @@
 [package]
 name = "hive-desktop-rune"
-version = "0.1.3"
+version = "0.0.6"
 edition = "2024"
 default-run = "hive-desktop-rune"
 

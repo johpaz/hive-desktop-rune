@@ -150,7 +150,8 @@ jobs:
           MSIX_SIGN_PFX_BASE64: ${{ secrets.MSIX_SIGN_PFX_BASE64 }}
           MSIX_SIGN_PFX_PASSWORD: ${{ secrets.MSIX_SIGN_PFX_PASSWORD }}
         run: |
-          ${{ matrix.script }} dist
+          # Con bash explícito: no depende de que el script tenga el bit de ejecución en git.
+          bash ${{ matrix.script }} dist
           ls -l dist
       - name: Sumas de verificación
         working-directory: dist
