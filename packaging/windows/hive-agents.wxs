@@ -23,26 +23,27 @@
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder" />
 
-    <!-- En una instalación por usuario, la clave de cada componente es un valor de registro propio (ICE38/ICE64). -->
+    <!-- En una instalación por usuario, la clave de cada componente es un valor de registro propio (ICE38/ICE64). Con clave de
+         registro y archivo, WiX no admite Guid="*": cada componente lleva un GUID fijo, que NO debe cambiar nunca. -->
     <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
-      <Component Id="AppExe" Guid="*">
+      <Component Id="AppExe" Guid="6d2f0a53-1c4e-4b7a-9a31-5e8c2b7d0f11">
         <File Id="AppExeFile" Source="$(Stage)\hive-desktop-rune.exe" KeyPath="no" />
         <RegistryValue Root="HKCU" Key="Software\Hive Agents" Name="AppExe" Type="integer" Value="1" KeyPath="yes" />
         <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
         <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
       </Component>
-      <Component Id="GatewayExe" Guid="*">
+      <Component Id="GatewayExe" Guid="b4a97e18-3f60-4d52-8c0e-91a7d3c64e22">
         <File Id="GatewayExeFile" Source="$(Stage)\hive-gateway-rust.exe" KeyPath="no" />
         <RegistryValue Root="HKCU" Key="Software\Hive Agents" Name="GatewayExe" Type="integer" Value="1" KeyPath="yes" />
       </Component>
-      <Component Id="AppIcon" Guid="*">
+      <Component Id="AppIcon" Guid="2c58d1f4-7a9b-4e63-b1d5-0f3e6a8c9d33">
         <File Id="AppIconFile" Source="$(Stage)\hive-agents.ico" KeyPath="no" />
         <RegistryValue Root="HKCU" Key="Software\Hive Agents" Name="AppIcon" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </ComponentGroup>
 
     <ComponentGroup Id="Shortcuts" Directory="ProgramMenuFolder">
-      <Component Id="StartMenuShortcut" Guid="*">
+      <Component Id="StartMenuShortcut" Guid="e91b3c67-5d2a-4f84-a6c0-7b14d9e2a844">
         <Shortcut Id="StartMenuLink" Name="Hive Agents" Description="Hive Agents (cliente nativo)"
                   Target="[INSTALLFOLDER]hive-desktop-rune.exe" WorkingDirectory="INSTALLFOLDER" Icon="HiveAgents.ico" />
         <RegistryValue Root="HKCU" Key="Software\Hive Agents" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />

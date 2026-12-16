@@ -15,14 +15,6 @@ rm -rf "$OUT/stage" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 install -m755 target/release/hive-desktop-rune "$APP/Contents/MacOS/hive-desktop-rune"
 install -m755 "$HIVE_GATEWAY_BIN" "$APP/Contents/MacOS/hive-gateway-rust"
 
-# Los runners de macOS tienen ~14 GB de disco y la compilación deja varios GB en target/: con los binarios ya copiados al .app
-# se libera lo que no hace falta, o `hdiutil create` falla con «No space left on device».
-if [ -n "${CI:-}" ]; then
-  df -h . | tail -1
-  rm -rf target/release/deps target/release/build target/release/.fingerprint target/release/incremental
-  df -h . | tail -1
-fi
-
 # Icono: PNG -> .icns
 ICONSET="$OUT/stage/icon.iconset"; mkdir -p "$ICONSET"
 for s in 16 32 64 128 256; do
@@ -55,6 +47,16 @@ codesign --force --deep --sign - "$APP"
 
 DMG="$OUT/hive-agents-rune_${VERSION}_macos-${ARCH}.dmg"
 ln -s /Applications "$OUT/stage/Applications"
-hdiutil create -volname "Hive Agents" -srcfolder "$OUT/stage" -ov -format UDZO "$DMG" >/dev/null
+# El tamaño se fija a mano y el sistema de archivos es HFS+: con el cálculo automático de `-srcfolder` (APFS) el runner
+# falla con «No space left on device» aunque haya cientos de GB libres, porque la imagen temporal sale más pequeña que el
+# contenido. Se reintenta por si el volumen aún está ocupado.
+SIZE_MB=$(( $(du -sm "$OUT/stage" | cut -f1) * 13 / 10 + 64 ))
+echo "dmg: contenido $(du -sh "$OUT/stage" | cut -f1), imagen de ${SIZE_MB} MB"
+for attempt in 1 2 3; do
+  rm -f "$DMG"
+  hdiutil create -volname "Hive Agents" -srcfolder "$OUT/stage" -fs HFS+ -size "${SIZE_MB}m" -ov -format UDZO "$DMG" && break
+  [ "$attempt" -lt 3 ] || { echo "no se pudo crear el .dmg" >&2; exit 1; }
+  echo "hdiutil falló (intento $attempt), se reintenta…" >&2; sleep 5
+done
 rm -rf "$OUT/stage"
 echo "Listo: $DMG"

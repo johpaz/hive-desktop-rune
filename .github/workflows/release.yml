@@ -105,12 +105,10 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: actions/cache@v5
         with:
-          # En macOS no se guarda `target`: el runner gratuito tiene ~14 GB de disco y restaurarlo (varios GB) lo dejaba
-          # sin espacio para crear el .dmg. Allí solo se cachean las dependencias descargadas.
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            ${{ runner.os != 'macOS' && 'target' || '' }}
+            target
           key: ${{ matrix.key }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: ${{ matrix.key }}-
       - name: Obtener y verificar el gateway del SDK
