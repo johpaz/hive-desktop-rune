@@ -178,6 +178,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      # El checkout va PRIMERO: limpia la carpeta de trabajo y, después de la descarga, borraba artifacts/.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: CHANGELOG.md
       - uses: actions/download-artifact@v8
         with:
           pattern: hive-agents-rune-*
@@ -185,10 +190,6 @@ jobs:
           merge-multiple: true
       - name: Unir sumas de verificación
         run: cd artifacts && cat SHA256SUMS-* > SHA256SUMS && rm SHA256SUMS-* && ls -l
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          sparse-checkout: CHANGELOG.md
       - name: Notas del release (sección de esta versión en CHANGELOG.md)
         run: |
           python3 - "${GITHUB_REF_NAME#v}" <<'PY'

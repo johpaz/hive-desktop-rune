@@ -2,6 +2,8 @@
 
 ## Sin publicar
 
+- **Publicación del release:** corregido el último paso del workflow, que borraba los instaladores descargados antes de subirlos a GitHub y hacía fallar la creación del release.
+
 ## 0.0.8 (2026-12-16)
 
 - **Windows:** corregido el instalador `.msi`: WiX rechazaba los componentes por no tener un identificador fijo.
