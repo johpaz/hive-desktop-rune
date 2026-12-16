@@ -15,6 +15,14 @@ rm -rf "$OUT/stage" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 install -m755 target/release/hive-desktop-rune "$APP/Contents/MacOS/hive-desktop-rune"
 install -m755 "$HIVE_GATEWAY_BIN" "$APP/Contents/MacOS/hive-gateway-rust"
 
+# Los runners de macOS tienen ~14 GB de disco y la compilación deja varios GB en target/: con los binarios ya copiados al .app
+# se libera lo que no hace falta, o `hdiutil create` falla con «No space left on device».
+if [ -n "${CI:-}" ]; then
+  df -h . | tail -1
+  rm -rf target/release/deps target/release/build target/release/.fingerprint target/release/incremental
+  df -h . | tail -1
+fi
+
 # Icono: PNG -> .icns
 ICONSET="$OUT/stage/icon.iconset"; mkdir -p "$ICONSET"
 for s in 16 32 64 128 256; do

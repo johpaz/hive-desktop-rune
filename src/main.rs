@@ -5027,7 +5027,7 @@ fn single_instance() -> Option<std::fs::File> {
 }
 
 fn lock_file(path: &std::path::Path) -> Option<std::fs::File> {
-    use std::os::unix::io::AsRawFd;
+    use std::fs::TryLockError;
     let Ok(file) = std::fs::OpenOptions::new()
         .create(true)
         .write(true)
@@ -5036,14 +5036,19 @@ fn lock_file(path: &std::path::Path) -> Option<std::fs::File> {
     else {
         return Some(tempfile_fallback());
     };
-    // SAFETY: flock sobre un descriptor que acabamos de abrir y seguimos teniendo.
-    let taken = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
-    taken.then_some(file)
+    // Bloqueo exclusivo de la biblioteca estándar: `flock` en Linux y macOS, `LockFileEx` en Windows. Lo suelta el sistema
+    // al cerrarse el proceso, aunque se caiga.
+    match file.try_lock() {
+        Ok(()) => Some(file),
+        Err(TryLockError::WouldBlock) => None, // otra app ya lo tiene
+        Err(TryLockError::Error(_)) => Some(file), // un sistema de archivos sin bloqueos: no se impide abrir la app
+    }
 }
 
 /// Sin poder crear el candado no se bloquea la app: se abre un archivo cualquiera y listo.
 fn tempfile_fallback() -> std::fs::File {
-    std::fs::File::open("/dev/null").expect("/dev/null")
+    let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
+    std::fs::File::open(null).expect("el dispositivo nulo del sistema")
 }
 
 fn main() {

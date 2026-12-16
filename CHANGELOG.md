@@ -2,6 +2,28 @@
 
 ## Sin publicar
 
+## 0.0.7 (2026-12-16)
+
+### Voz e imágenes por canal
+
+- **Voz por canal.** En Canales, cada canal (Telegram, Discord, Slack, WhatsApp y el chat de la app) elige su modelo de transcripción, su modelo y su voz de respuesta, el modelo de lectura de imágenes, el de creación de imágenes y cuándo contesta con audio (solo si le hablan por voz, siempre o nunca). Solo se ofrecen proveedores activos; sin elegir se usa el modelo predeterminado del sistema.
+- **Voces de cada proveedor.** HiveAgents (con idioma, acento y género, p. ej. «Lucía · Español de España · mujer»), ElevenLabs (las de tu cuenta, incluidas las clonadas), Gemini, Groq, OpenAI y la voz local Kitten. Al cambiar el modelo de voz del canal se suelta la voz elegida para el anterior.
+- **Chat de la app con voz.** Botón de micrófono: graba, transcribe y envía el mensaje, que queda con su transcripción y un botón «Escuchar» para volver a oír la grabación. Si el mensaje fue por voz, la respuesta también se dice en voz alta y queda con su botón «Escuchar». Si la conversación no puede continuar (un turno falló), el mensaje se envía en una conversación nueva.
+- **Audio limpio.** Lo que se dice no incluye formato Markdown, tablas, enlaces, código, emojis ni símbolos.
+- **Audio que se reproduce.** Las respuestas de voz llegan a Telegram, WhatsApp, Discord y Slack en MP3, que todos reproducen.
+
+### Ajustes
+
+- **Verificar clave.** El botón «Verificar» de Proveedores muestra el loader y el resultado (válida o el motivo) junto a la tarjeta del proveedor, y reconoce la respuesta del gateway; antes parecía no hacer nada.
+- **Cabecera.** La cabecera ya no repite los botones de minimizar, maximizar y cerrar de la ventana: son los de la barra de título del sistema.
+
+### Instaladores
+
+- **Un archivo por sistema:** Linux `.AppImage` (x64 y arm64), macOS `.dmg` (Intel y Apple Silicon) y Windows `.exe`, `.msi` y `Hive.Agents_x64.msix` (este último sin firmar, a la espera de la Store o de un certificado). Ya no se publican `.deb`, `.tar.gz` ni `.zip`.
+- **Gateway con WhatsApp por QR.** El instalador comprueba que el gateway que lleva incluye la vinculación por QR y falla si no.
+- **Windows:** corregido el error de compilación del candado de «una sola app» (usaba funciones solo de Unix). **macOS:** el `.dmg` ya no se queda sin espacio en el runner. **Linux:** corregido el permiso del script del AppImage.
+- **Versiones.** `scripts/release.sh X.Y.Z` pone el número en `Cargo.toml`, `Cargo.lock`, el README y el CHANGELOG, y crea la etiqueta; el texto del release de GitHub sale de este CHANGELOG. No toca la versión del gateway (`GATEWAY_VERSION`).
+
 ## 0.0.6 (2026-12-16)
 
 - **Proceso del agente en el chat.** Tras enviar un mensaje aparece el bloque «Pensando/Proceso» como en la app Tauri: razonamiento en vivo y cada acción que ejecuta el agente, con su estado.

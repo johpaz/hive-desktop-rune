@@ -43,11 +43,14 @@ current="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 git rev-parse -q --verify "refs/tags/$tag" >/dev/null && { echo "el tag $tag ya existe en local" >&2; exit 1; }
 git ls-remote --exit-code --tags origin "$tag" >/dev/null 2>&1 && { echo "el tag $tag ya existe en origin" >&2; exit 1; }
 [ "$v" != "$current" ] || { echo "Cargo.toml ya está en $v: elige una versión nueva" >&2; exit 1; }
-# Una versión nueva siempre es mayor que la actual y que la última etiqueta: bajarla rompe las actualizaciones y el orden de los releases.
-last_tag="$(git tag --list 'v[0-9]*' | sed 's/^v//' | sort -V | tail -1)"
-newest="$(printf '%s\n' "$current" "${last_tag:-0.0.0}" | sort -V | tail -1)"
-[ "$(printf '%s\n' "$newest" "$v" | sort -V | tail -1)" = "$v" ] \
-  || { echo "La versión $v no es mayor que la actual ($newest): elige una posterior, por ejemplo la siguiente a $newest" >&2; exit 1; }
+# Una versión nueva siempre es mayor que la actual (Cargo.toml es la fuente de verdad): bajarla rompe las actualizaciones.
+[ "$(printf '%s\n' "$current" "$v" | sort -V | tail -1)" = "$v" ] \
+  || { echo "La versión $v no es mayor que la actual ($current): elige una posterior a $current" >&2; exit 1; }
+# Una etiqueta suelta con un número mayor (por ejemplo una que se creó por error) no bloquea, pero se avisa.
+higher="$(git tag --list 'v[0-9]*' | sed 's/^v//' | sort -V | tail -1)"
+if [ -n "$higher" ] && [ "$(printf '%s\n' "$higher" "$v" | sort -V | tail -1)" != "$v" ]; then
+  echo "Aviso: existe la etiqueta v$higher, mayor que $v. No se usa para decidir la versión; si es un error, bórrala (git tag -d v$higher y, si está en origin, git push origin --delete v$higher)." >&2
+fi
 
 echo "Rama: $branch · versión: $current → $v"
 echo "Cambios pendientes que irán en el mismo commit:"; git status --short | sed 's/^/  /'
