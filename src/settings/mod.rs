@@ -38,6 +38,10 @@ pub struct Data {
     pub providers: Vec<Provider>,
     /// Estado de la voz local (Kitten): fase, instalación, voces.
     pub local_voice: Option<serde_json::Value>,
+    /// Voces del proveedor HiveAgents (`None` hasta cargarlas).
+    pub hive_voices: Option<Vec<serde_json::Value>>,
+    /// Las voces de todos los servicios con cuenta (ElevenLabs y HiveAgents), tal como las lista el estudio de video.
+    pub voice_list: Option<Vec<serde_json::Value>>,
     pub agents: Vec<Agent>,
     pub channels: Vec<Channel>,
     pub tools: Vec<Tool>,
@@ -56,6 +60,8 @@ pub struct Data {
     pub whatsapp: Option<WhatsApp>,
     /// El loader de la abeja de toda la app (como el de Hive): lo que se está haciendo.
     pub loader: Option<String>,
+    /// El resultado de guardar o verificar la clave de un proveedor, junto a su tarjeta: `(proveedor, bien, texto)`.
+    pub key_result: Option<(String, bool, String)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -306,6 +312,12 @@ pub enum Action {
         operation: String,
         payload: serde_json::Value,
     },
+    /// Lee las voces que ofrecen los servicios (ElevenLabs, HiveAgents) y la voz local, para los selectores de los canales.
+    ChannelVoices,
+    /// Las voces de HiveAgents: `voices` las lista y `speak` prueba la elegida.
+    HiveVoice {
+        operation: &'static str,
+    },
     SetKey {
         id: String,
     },
@@ -328,6 +340,12 @@ pub enum Action {
         id: String,
         self_only: bool,
         groups: bool,
+    },
+    /// Elige el modelo de voz o de imágenes de un canal (`key`: `stt_model_id`, `tts_model_id`, …); vacío = el del sistema.
+    ChannelVoice {
+        id: String,
+        key: String,
+        value: String,
     },
     /// Desvincula el teléfono de un canal de WhatsApp por QR.
     UnlinkWhatsApp {
@@ -472,6 +490,8 @@ pub struct Settings {
     pub models_open: Option<String>,
     /// Proveedor o canal con su panel de configuración abierto (como el «CONFIG» de la web).
     pub config_open: Option<String>,
+    /// La lista desplegable de voz o imágenes abierta de un canal (`canal/clave`).
+    pub voice_open: Option<String>,
     /// Pestaña de proveedores: 0 = lenguaje, 1 = imagen, 2 = voz.
     pub prov_cat: u8,
     /// Filtro de canales: 0 = todos, 1 = activos, 2 = inactivos.
@@ -497,6 +517,8 @@ pub struct Settings {
     pub voice_text: TextEdit,
     /// Voz elegida para «Probar voz» (Lucía es la predeterminada).
     pub voice_choice: String,
+    /// Voz de HiveAgents elegida para la prueba (la primera si está vacío).
+    pub hive_voice_choice: String,
 }
 
 type Snapshot = (Vec<Provider>, Vec<Agent>, Vec<Channel>);
@@ -690,7 +712,12 @@ impl Settings {
                     .map(|e| e.text.trim().to_string())
                     .unwrap_or_default();
                 if key.is_empty() {
-                    return self.note(crate::i18n::t("settings.err.key_first"));
+                    self.data.lock().unwrap().key_result = Some((
+                        id.clone(),
+                        false,
+                        crate::i18n::t("settings.err.key_first").to_string(),
+                    ));
+                    return;
                 }
                 if matches!(action, Action::SetKey { .. })
                     && let Some(e) = self.keys.get_mut(id)
@@ -760,6 +787,88 @@ impl Settings {
 
         if let Action::LinkWhatsApp { id } = &action {
             return self.link_whatsapp(conn, id.clone());
+        }
+
+        if let Action::HiveVoice { operation } = &action {
+            let operation = *operation;
+            let data = self.data.clone();
+            if data.lock().unwrap().busy > 0 {
+                return;
+            }
+            let voice = if !self.hive_voice_choice.is_empty() {
+                self.hive_voice_choice.clone()
+            } else {
+                data.lock()
+                    .unwrap()
+                    .hive_voices
+                    .as_ref()
+                    .and_then(|v| v.first())
+                    .and_then(|v| v["voice_id"].as_str())
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            let text = self.voice_text.text.trim().to_owned();
+            data.lock().unwrap().busy += 1;
+            let output = crate::audio_prefs::load().output;
+            thread::spawn(move || {
+                let result = if operation == "voices" {
+                    api::request(&conn, "GET", "/api/providers/hiveagents/voices", None)
+                } else {
+                    api::request(
+                        &conn,
+                        "POST",
+                        "/api/providers/hiveagents/speak",
+                        Some(json!({
+                            "voice": voice,
+                            "text": if text.is_empty() { "Hola, esta es una prueba de voz de HiveAgents." } else { text.as_str() },
+                        })),
+                    )
+                    .and_then(|value| {
+                        play_local_voice(&value, output.as_deref()).map_err(ApiError::Net)?;
+                        Ok(value)
+                    })
+                };
+                let mut d = data.lock().unwrap();
+                d.busy -= 1;
+                match result {
+                    Ok(v) => {
+                        if operation == "voices" {
+                            d.hive_voices = Some(v["voices"].as_array().cloned().unwrap_or_default());
+                        }
+                        d.error = None;
+                        d.notice = Some(
+                            if operation == "voices" {
+                                crate::i18n::t("settings.hive_voice.loaded")
+                            } else {
+                                crate::i18n::t("settings.note.voice_test_done")
+                            }
+                            .into(),
+                        );
+                    }
+                    Err(e) => {
+                        d.unauthorized |= e == ApiError::Unauthorized;
+                        d.error = Some(e.to_string());
+                        d.notice = None;
+                    }
+                }
+            });
+            return;
+        }
+
+        if matches!(action, Action::ChannelVoices) {
+            let data = self.data.clone();
+            thread::spawn(move || {
+                let listed = api::request(&conn, "GET", "/api/video/voices", None);
+                let local = api::request(&conn, "GET", "/api/tts-local/status", None);
+                let mut d = data.lock().unwrap();
+                if let Ok(v) = listed {
+                    d.voice_list = Some(v["voices"].as_array().cloned().unwrap_or_default());
+                }
+                if let Ok(v) = local {
+                    d.local_voice = Some(v);
+                }
+            });
+            return;
         }
 
         if let Action::LocalVoice { operation, payload } = &action {
@@ -840,6 +949,11 @@ impl Settings {
             ) {
                 d.loader = Some(crate::i18n::t("settings.channels.connecting").to_string());
             }
+            // Verificar o guardar una clave llama al proveedor: se ve que está trabajando y el resultado anterior se va.
+            if matches!(action, Action::VerifyKey { .. } | Action::SetKey { .. }) {
+                d.loader = Some(crate::i18n::t("settings.providers.verifying").to_string());
+                d.key_result = None;
+            }
         }
         thread::spawn(move || {
             let extras_action = matches!(
@@ -851,7 +965,7 @@ impl Settings {
                 Action::Refresh | Action::RefreshExtras | Action::VerifyKey { .. }
             );
             let result: Result<&'static str, ApiError> = match &action {
-                Action::LocalVoice { .. } => unreachable!(),
+                Action::LocalVoice { .. } | Action::HiveVoice { .. } | Action::ChannelVoices => unreachable!(),
                 Action::Refresh | Action::RefreshExtras => Ok(""),
                 Action::ToggleTool { id, active } => api::toggle_tool(&conn, id, *active)
                     .map(|_| crate::i18n::t("settings.note.tool_updated")),
@@ -891,6 +1005,10 @@ impl Settings {
                     groups,
                 } => api::set_wa_options(&conn, id, *self_only, *groups)
                     .map(|_| crate::i18n::t("settings.note.channel_updated")),
+                Action::ChannelVoice { id, key, value } => {
+                    api::set_channel_voice(&conn, id, key, value)
+                        .map(|_| crate::i18n::t("settings.note.channel_updated"))
+                }
                 Action::UnlinkWhatsApp { id } => api::unlink_channel(&conn, id)
                     .map(|_| crate::i18n::t("settings.channels.wa_unlinked")),
                 Action::CreateChannel => {
@@ -931,6 +1049,12 @@ impl Settings {
             let mut d = data.lock().unwrap();
             d.busy -= 1;
             d.loaded = true;
+            if let Action::VerifyKey { id } | Action::SetKey { id } = &action {
+                d.key_result = Some(match &result {
+                    Ok(msg) => (id.clone(), true, msg.to_string()),
+                    Err(e) => (id.clone(), false, e.to_string()),
+                });
+            }
             match result {
                 Ok(msg) => {
                     d.notice = (!msg.is_empty()).then(|| msg.to_string());

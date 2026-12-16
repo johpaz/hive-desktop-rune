@@ -772,6 +772,17 @@ fn provider_config(s: &State, p: &Provider) -> El {
         };
     }
     c = c.child(actions);
+    // El resultado de guardar o verificar, aquí mismo y no arriba de la página, donde no se ve.
+    if let Some((who, ok, message)) = &s.settings.shown.key_result
+        && *who == p.id
+    {
+        c = c.child(
+            text(format!("{} {message}", if *ok { "✓" } else { "✕" }))
+                .font(type_::LABEL)
+                .color(if *ok { th::green() } else { th::red() })
+                .wrap(),
+        );
+    }
     if p.enabled && p.active && p.id != "kitten" {
         let sync_id = p.id.clone();
         c = c.child(button(
@@ -784,6 +795,9 @@ fn provider_config(s: &State, p: &Provider) -> El {
                 })
             },
         ));
+    }
+    if p.id == "hiveagents" && p.has_api_key {
+        c = c.child(hive_voices(s));
     }
     if s.settings.prov_cat > 0 {
         c = c.child(provider_models(s, p));
@@ -807,6 +821,83 @@ fn provider_config(s: &State, p: &Provider) -> El {
         }
     }
     c
+}
+
+fn hive_voice_action(label: &str, key: &str, operation: &'static str) -> El {
+    button(
+        label,
+        format!("hiveagents/{key}"),
+        th::glass_strong(),
+        move |s: &mut State| s.settings.dispatch(Action::HiveVoice { operation }),
+    )
+}
+
+/// Las voces de HiveAgents: `GET /v1/audio/voices` y la prueba con `POST /v1/audio/speech`.
+fn hive_voices(s: &State) -> El {
+    let mut c = col()
+        .w_full()
+        .gap(8.0)
+        .child(
+            text(crate::i18n::t("settings.hive_voice.title"))
+                .font(type_::LABEL)
+                .color(th::foreground()),
+        )
+        .child(hive_voice_action(
+            crate::i18n::t("settings.hive_voice.load"),
+            "load",
+            "voices",
+        ));
+    let Some(voices) = &s.settings.shown.hive_voices else {
+        return c.child(
+            text(crate::i18n::t("settings.hive_voice.hint"))
+                .font(type_::LABEL)
+                .color(th::muted_foreground())
+                .wrap(),
+        );
+    };
+    if voices.is_empty() {
+        return c.child(
+            text(crate::i18n::t("settings.hive_voice.none"))
+                .font(type_::LABEL)
+                .color(th::muted_foreground())
+                .wrap(),
+        );
+    }
+    let chosen = if s.settings.hive_voice_choice.is_empty() {
+        voices[0]["voice_id"].as_str().unwrap_or_default()
+    } else {
+        s.settings.hive_voice_choice.as_str()
+    };
+    for voice in voices {
+        let id = voice["voice_id"].as_str().unwrap_or_default().to_owned();
+        let name = voice["name"].as_str().unwrap_or(&id).to_owned();
+        let pick = id.clone();
+        c = c.child(button(
+            &if id == chosen {
+                crate::i18n::tf("settings.kitten.voice_selected", &[("name", &name)])
+            } else {
+                crate::i18n::tf("settings.kitten.use_voice", &[("name", &name)])
+            },
+            format!("hiveagents/voice/{id}"),
+            if id == chosen {
+                th::blue().alpha(0.3)
+            } else {
+                th::glass_strong()
+            },
+            move |s: &mut State| s.settings.hive_voice_choice = pick.clone(),
+        ));
+    }
+    c.child(field(
+        &s.settings.voice_text,
+        "hiveagents/text".into(),
+        crate::i18n::t("settings.kitten.test_text"),
+        |s: &mut State| &mut s.settings.voice_text,
+    ))
+    .child(hive_voice_action(
+        crate::i18n::t("settings.kitten.test_voice"),
+        "speak",
+        "speak",
+    ))
 }
 
 fn voice_action(label: &str, key: &str, operation: &str, payload: serde_json::Value) -> El {
@@ -1298,12 +1389,367 @@ fn channel_card(s: &State, ch: &super::api::Channel) -> El {
                 None
             } else {
                 Some(open_id.clone())
+            };
+            // Al abrir el canal se leen las voces disponibles, para que el selector ya las tenga.
+            if s.settings.config_open.is_some() && s.settings.shown.voice_list.is_none() {
+                s.settings.dispatch(Action::ChannelVoices);
             }
         });
     if open {
         c = c.child(channel_config(s, ch, width - 2.0 * padding));
     }
     c
+}
+
+/// Los modelos que un canal puede elegir para un uso (`stt`, `tts`, `vision`, `image`): los habilitados de proveedores
+/// activos, como `(id, nombre del modelo · proveedor)`.
+pub(crate) fn voice_models(s: &State, purpose: &str) -> Vec<(String, String)> {
+    let mut out = vec![];
+    for p in s.settings.shown.providers.iter().filter(|p| p.enabled && p.active) {
+        for m in p.models.iter().filter(|m| m.enabled) {
+            let fits = match purpose {
+                "stt" => m.model_type == "stt" && !m.has("realtime"),
+                "tts" => m.model_type == "tts",
+                "image" => m.model_type == "image",
+                _ => m.model_type == "vision" && !m.has("ocr") || m.model_type == "llm" && m.has("vision"),
+            };
+            if fits {
+                let name = if m.name.is_empty() { &m.id } else { &m.name };
+                out.push((m.id.clone(), format!("{name} · {}", p.name)));
+            }
+        }
+    }
+    out
+}
+
+/// Una lista desplegable en línea: la cabecera muestra lo elegido y, abierta, las opciones quedan debajo. Elegir una
+/// la guarda y cierra la lista.
+fn voice_select(
+    s: &State,
+    ch: &super::api::Channel,
+    label: &str,
+    key: &'static str,
+    options: Vec<(String, String)>,
+) -> El {
+    let id = ch.id.clone();
+    let slot = format!("{id}/{key}");
+    let current = ch.voice.get(key).cloned().unwrap_or_default();
+    let shown = options
+        .iter()
+        .find(|(value, _)| *value == current)
+        .map(|(_, name)| name.clone())
+        // Un modelo que ya no está entre los habilitados: se muestra tal cual, para que se vea qué quedó guardado.
+        .unwrap_or_else(|| current.clone());
+    let open = s.settings.voice_open.as_deref() == Some(slot.as_str());
+    let toggle_slot = slot.clone();
+    let head = row()
+        .key(format!("chan/{slot}/select"))
+        .w_full()
+        .px(12.0)
+        .py(8.0)
+        .gap(8.0)
+        .radius(radius::SM)
+        .fill(th::glass_strong())
+        .border(1.0, th::border_base())
+        .center_y()
+        .child(
+            text(shown)
+                .font(type_::LABEL)
+                .color(th::foreground())
+                .truncate()
+                .min_w(0.0)
+                .grow(1.0),
+        )
+        .child(rune::icon(&crate::ui::icons::CHEVRON_DOWN, 14.0).color(th::muted_foreground()))
+        .tap(move |s: &mut State| {
+            s.settings.voice_open = if s.settings.voice_open.as_deref() == Some(toggle_slot.as_str()) {
+                None
+            } else {
+                Some(toggle_slot.clone())
+            }
+        });
+    let mut c = col()
+        .w_full()
+        .gap(4.0)
+        .child(text(label.to_string()).font(type_::LABEL).color(th::muted_foreground()))
+        .child(head);
+    if open {
+        let mut list = col()
+            .w_full()
+            .radius(radius::SM)
+            .fill(th::glass_strong())
+            .border(1.0, th::border_base())
+            .py(4.0);
+        for (n, (value, name)) in options.into_iter().enumerate() {
+            let (cid, v) = (id.clone(), value.clone());
+            list = list.child(
+                row()
+                    .key(format!("chan/{slot}/opt/{n}"))
+                    .w_full()
+                    .px(12.0)
+                    .py(6.0)
+                    .child(
+                        text(name)
+                            .font(type_::LABEL)
+                            .color(if value == current { th::blue() } else { th::foreground() })
+                            .truncate()
+                            .min_w(0.0),
+                    )
+                    .tap(move |s: &mut State| {
+                        s.settings.voice_open = None;
+                        s.settings.dispatch(Action::ChannelVoice {
+                            id: cid.clone(),
+                            key: key.to_string(),
+                            value: v.clone(),
+                        })
+                    }),
+            );
+        }
+        c = c.child(list);
+    }
+    c
+}
+
+/// «Voz e imágenes» de un canal: para cada uso, una lista con el modelo del sistema, ninguno o uno de los habilitados.
+/// Cada elección se guarda al hacerla.
+/// El código de idioma del servicio (`es-419`) con palabras que cualquiera entiende.
+fn accent_label(code: &str) -> String {
+    match code {
+        "es-419" | "es-MX" | "es-CO" | "es-AR" | "es-US" => "Español latino".into(),
+        "es-ES" => "Español de España".into(),
+        "en-US" => "Inglés americano".into(),
+        "en-GB" => "Inglés británico".into(),
+        "en-AU" => "Inglés australiano".into(),
+        "pt-BR" => "Portugués de Brasil".into(),
+        "pt-PT" => "Portugués de Portugal".into(),
+        "fr-FR" | "fr" => "Francés".into(),
+        "it-IT" | "it" => "Italiano".into(),
+        "de-DE" | "de" => "Alemán".into(),
+        "ja-JP" | "ja" => "Japonés".into(),
+        "zh-CN" | "zh" => "Chino".into(),
+        other => match other.split('-').next() {
+            Some("es") => "Español".into(),
+            Some("en") => "Inglés".into(),
+            _ => other.to_string(),
+        },
+    }
+}
+
+/// El servicio no manda idioma ni género, pero el id de las voces Kokoro los lleva: `em_alex` = español, hombre.
+fn hive_voice_label(id: &str, name: &str) -> String {
+    let raw = id.rsplit(':').next().unwrap_or(id);
+    let mut parts = raw.chars();
+    let (lang, gender, sep) = (parts.next(), parts.next(), parts.next());
+    if sep != Some('_') {
+        return name.to_string();
+    }
+    let lang = match lang {
+        Some('a') => "Inglés (EE. UU.)",
+        Some('b') => "Inglés (Reino Unido)",
+        Some('e') => "Español",
+        Some('f') => "Francés",
+        Some('h') => "Hindi",
+        Some('i') => "Italiano",
+        Some('j') => "Japonés",
+        Some('p') => "Portugués",
+        Some('z') => "Chino",
+        _ => return name.to_string(),
+    };
+    let gender = match gender {
+        Some('f') => "mujer",
+        Some('m') => "hombre",
+        _ => return format!("{name} · {lang}"),
+    };
+    format!("{name} · {lang} · {gender}")
+}
+
+/// Las voces fijas de Gemini (la API no las lista): nombre y rasgo.
+const GEMINI_VOICES: [(&str, &str); 30] = [
+    ("Kore", "firme"), ("Puck", "animada"), ("Charon", "informativa"), ("Zephyr", "brillante"),
+    ("Fenrir", "entusiasta"), ("Leda", "juvenil"), ("Orus", "firme"), ("Aoede", "tranquila"),
+    ("Callirrhoe", "relajada"), ("Autonoe", "brillante"), ("Enceladus", "suave"), ("Iapetus", "clara"),
+    ("Umbriel", "relajada"), ("Algieban", "suave"), ("Despina", "suave"), ("Erinome", "clara"),
+    ("Algenib", "grave"), ("Rasalgethi", "informativa"), ("Laomedeia", "animada"), ("Achernar", "suave"),
+    ("Alnilam", "firme"), ("Schedar", "uniforme"), ("Gacrux", "madura"), ("Pulcherrima", "directa"),
+    ("Achird", "amistosa"), ("Zubenelgenubi", "informal"), ("Vindemiatrix", "amable"), ("Sadachbia", "viva"),
+    ("Sadaltager", "experta"), ("Sulafat", "cálida"),
+];
+
+/// Las voces que ofrece el proveedor del modelo de voz del canal. `None`: todavía no se cargaron (o el proveedor no tiene
+/// voces que elegir).
+fn tts_voices(s: &State, provider: &str, model: &str) -> Option<Vec<(String, String)>> {
+    let fixed = |list: &[(&str, &str)]| {
+        Some(
+            list.iter()
+                .map(|(id, note)| (id.to_string(), if note.is_empty() { id.to_string() } else { format!("{id} · {note}") }))
+                .collect(),
+        )
+    };
+    match provider {
+        "gemini" => fixed(&GEMINI_VOICES),
+        "openai" => fixed(&[
+            ("alloy", "neutra"), ("ash", ""), ("ballad", ""), ("coral", ""), ("echo", ""), ("fable", ""),
+            ("nova", ""), ("onyx", "grave"), ("sage", ""), ("shimmer", ""),
+        ]),
+        "groq" if model.contains("arabic") => fixed(&[
+            ("fahad", "árabe · hombre"), ("sultan", "árabe · hombre"), ("lulwa", "árabe · mujer"), ("noura", "árabe · mujer"),
+        ]),
+        "groq" => fixed(&[
+            ("autumn", "inglés · mujer"), ("diana", "inglés · mujer"), ("hannah", "inglés · mujer"),
+            ("austin", "inglés · hombre"), ("daniel", "inglés · hombre"), ("troy", "inglés · hombre"),
+        ]),
+        "kitten" => s.settings.shown.local_voice.as_ref()?["voices"].as_array().map(|voices| {
+            voices
+                .iter()
+                .filter_map(|v| {
+                    let id = v["id"].as_str()?;
+                    Some((id.to_string(), v["name"].as_str().unwrap_or(id).to_string()))
+                })
+                .collect()
+        }),
+        "hiveagents" | "elevenlabs" => s.settings.shown.voice_list.as_ref().map(|voices| {
+            voices
+                .iter()
+                .filter(|v| (v["category"] == "hiveagents") == (provider == "hiveagents"))
+                // HiveAgents tiene varios motores (kokoro, qwen3-tts) y cada voz es de uno: se ofrecen las del modelo elegido.
+                .filter(|v| {
+                    provider != "hiveagents"
+                        || !matches!(model, "kokoro" | "qwen3-tts")
+                        || v["engine"].as_str().is_none_or(|e| e == model)
+                })
+                .filter_map(|v| {
+                    let id = v["voice_id"].as_str()?;
+                    let name = v["name"].as_str().unwrap_or(id);
+                    Some((
+                        id.to_string(),
+                        if provider == "hiveagents" {
+                            match (v["accent"].as_str(), v["gender"].as_str()) {
+                                (Some(accent), gender) => {
+                                    let gender = match gender {
+                                        Some("female") => " · mujer",
+                                        Some("male") => " · hombre",
+                                        _ => "",
+                                    };
+                                    format!("{name} · {}{gender}", accent_label(accent))
+                                }
+                                _ => hive_voice_label(id, name),
+                            }
+                        } else {
+                            match v["category"].as_str() {
+                                Some(c) if c != "premade" => format!("{name} · {c}"),
+                                _ => name.to_string(),
+                            }
+                        },
+                    ))
+                })
+                .collect()
+        }),
+        _ => None,
+    }
+}
+
+/// La voz con la que habla el canal: según el proveedor del modelo de voz elegido. Sin modelo elegido no se sabe de qué
+/// proveedor serían las voces, así que no se ofrece.
+fn channel_tts_voice(s: &State, ch: &super::api::Channel) -> El {
+    // El modelo del canal; si no eligió, el predeterminado del sistema para voz; y si tampoco hay, el primero disponible.
+    let active = |p: &&super::api::Provider| p.enabled && p.active;
+    let by_default = || {
+        s.settings
+            .shown
+            .providers
+            .iter()
+            .filter(active)
+            .flat_map(|p| p.models.iter().map(move |m| (p, m)))
+            .find(|(_, m)| m.enabled && m.default_for.iter().any(|x| x == "tts"))
+    };
+    let first = || {
+        s.settings
+            .shown
+            .providers
+            .iter()
+            .filter(active)
+            .flat_map(|p| p.models.iter().map(move |m| (p, m)))
+            .find(|(p, m)| {
+                m.enabled
+                    && m.model_type == "tts"
+                    && matches!(
+                        p.id.as_str(),
+                        "gemini" | "openai" | "groq" | "kitten" | "hiveagents" | "elevenlabs"
+                    )
+            })
+    };
+    let explicit = ch.voice.get("tts_model_id").map(String::as_str).unwrap_or("");
+    if explicit == "none" {
+        return col();
+    }
+    let found = if explicit.is_empty() {
+        by_default().or_else(first)
+    } else {
+        s.settings
+            .shown
+            .providers
+            .iter()
+            .filter(active)
+            .flat_map(|p| p.models.iter().map(move |m| (p, m)))
+            .find(|(_, m)| m.id == explicit)
+    };
+    let (provider, chosen) = found.map_or(("", ""), |(p, m)| (p.id.as_str(), m.id.as_str()));
+    let has_voices = matches!(
+        provider,
+        "gemini" | "openai" | "groq" | "kitten" | "hiveagents" | "elevenlabs"
+    );
+    if !has_voices {
+        return col();
+    }
+    let Some(listed) = tts_voices(s, provider, chosen) else {
+        return button(
+            crate::i18n::t("settings.channels.voice_load"),
+            format!("chan/{}/voice-load", ch.id),
+            th::glass_strong(),
+            |s: &mut State| s.settings.dispatch(Action::ChannelVoices),
+        );
+    };
+    let mut options: Vec<(String, String)> =
+        vec![(String::new(), crate::i18n::t("settings.channels.voice_auto").to_string())];
+    options.extend(listed);
+    voice_select(s, ch, crate::i18n::t("settings.channels.voice_voice"), "tts_voice_id", options)
+}
+
+fn channel_voice(s: &State, ch: &super::api::Channel) -> El {
+    let mut c = col().w_full().gap(10.0).child(
+        text(crate::i18n::t("settings.channels.voice_title"))
+            .font(type_::LABEL)
+            .color(th::foreground()),
+    );
+    let rows: [(&str, &'static str, &str); 4] = [
+        ("stt", "stt_model_id", "settings.channels.voice_stt"),
+        ("tts", "tts_model_id", "settings.channels.voice_tts"),
+        ("vision", "vision_model_id", "settings.channels.voice_vision"),
+        ("image", "image_model_id", "settings.channels.voice_image"),
+    ];
+    for (purpose, key, label) in rows {
+        let mut options: Vec<(String, String)> = vec![
+            (String::new(), crate::i18n::t("settings.channels.voice_system").to_string()),
+            ("none".into(), crate::i18n::t("settings.channels.voice_none").to_string()),
+        ];
+        options.extend(voice_models(s, purpose));
+        c = c.child(voice_select(s, ch, crate::i18n::t(label), key, options));
+        if purpose == "tts" {
+            c = c.child(channel_tts_voice(s, ch));
+        }
+    }
+    let reply = vec![
+        (String::new(), crate::i18n::t("settings.channels.reply_voice").to_string()),
+        ("always".into(), crate::i18n::t("settings.channels.reply_always").to_string()),
+        ("off".into(), crate::i18n::t("settings.channels.reply_off").to_string()),
+    ];
+    c.child(voice_select(
+        s,
+        ch,
+        crate::i18n::t("settings.channels.voice_reply"),
+        "voice_reply",
+        reply,
+    ))
 }
 
 /// La configuración de un canal: activarlo, los datos que pide su tipo y, en WhatsApp por QR, vincular con QR.
@@ -1476,6 +1922,10 @@ fn channel_config(s: &State, ch: &super::api::Channel, inner_width: f32) -> El {
                 },
             ));
         }
+    }
+    // Voz e imágenes: solo con el canal ya configurado (se guardan sobre su configuración) y en los canales con API oficial.
+    if ch.is_configured && !ch.kind.is_empty() {
+        c = c.child(channel_voice(s, ch));
     }
     let fields = super::channel_fields(&ch.kind);
     for f in fields {

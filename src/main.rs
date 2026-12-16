@@ -141,6 +141,231 @@ fn pick_file(s: &mut State) {
     });
 }
 
+/// Lo que dijo la persona al dictar, ya transcrito (o por qué no se pudo), a la espera del siguiente cuadro.
+/// Lo transcrito y la grabación (PCM16 mono a 24 kHz) para poder oírla después.
+static DICTATED: std::sync::Mutex<Option<Result<(String, Vec<u8>), String>>> = std::sync::Mutex::new(None);
+
+/// La voz de la respuesta de un turno hablado: `(id del mensaje, PCM a 24 kHz y segundos | motivo del fallo)`.
+static SPOKEN: std::sync::Mutex<Vec<(String, Result<(Vec<u8>, f32), String>)>> = std::sync::Mutex::new(Vec::new());
+
+/// WAV o PCM16 mono → PCM16 a 24 kHz, lo que suena en el altavoz.
+fn pcm16_to_24k(pcm: &[u8], rate: u32) -> (Vec<u8>, f32) {
+    let samples: Vec<f32> = pcm
+        .chunks_exact(2)
+        .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
+        .collect();
+    if samples.is_empty() {
+        return (Vec::new(), 0.0);
+    }
+    let seconds = samples.len() as f32 / rate as f32;
+    (a2ui::audio::to_pcm16_24k(&samples, rate), seconds)
+}
+
+/// Tope de lo que se graba al dictar: 5 minutos de PCM16 mono a 16 kHz.
+const MAX_DICTATION_BYTES: usize = 5 * 60 * 16_000 * 2;
+
+/// PCM16 mono → un WAV que el gateway puede transcribir.
+fn pcm_to_wav(pcm: &[u8], rate: u32) -> Vec<u8> {
+    let mut out = Vec::with_capacity(pcm.len() + 44);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + pcm.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 2).to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
+    out.extend_from_slice(pcm);
+    out
+}
+
+/// El botón del micrófono: la primera vez empieza a grabar, la segunda para, manda el audio al gateway (con el modelo de
+/// transcripción que haya elegido) y deja el texto en la caja de escribir para revisarlo y enviarlo.
+fn toggle_dictation(s: &mut State) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    if s.transcribing {
+        return;
+    }
+    if let Some(stop) = s.dictating.take() {
+        stop.store(true, Ordering::Relaxed);
+        s.transcribing = true;
+        return;
+    }
+    let Some(conn) = s.settings.conn.clone() else {
+        s.notices.push((
+            "dictation".into(),
+            "Sin conexión con el gateway.".into(),
+            std::time::Instant::now(),
+        ));
+        return;
+    };
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    s.dictating = Some(stop.clone());
+    s.dictation_started = Some(std::time::Instant::now());
+    std::thread::spawn(move || {
+        let buffer = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+        let mut voice = voice::Voice::default();
+        let sink = buffer.clone();
+        let started = voice.start_mic(None, move |pcm| {
+            let mut all = sink.lock().unwrap();
+            if all.len() < MAX_DICTATION_BYTES {
+                all.extend_from_slice(&pcm);
+            }
+        });
+        if let Err(e) = started {
+            *DICTATED.lock().unwrap() = Some(Err(format!("No se pudo abrir el micrófono: {e:?}")));
+            return;
+        }
+        while !stop.load(Ordering::Relaxed) && buffer.lock().unwrap().len() < MAX_DICTATION_BYTES {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        voice.stop_mic();
+        let pcm = std::mem::take(&mut *buffer.lock().unwrap());
+        let result = if pcm.len() < 16_000 {
+            Err("La grabación fue muy corta.".to_string())
+        } else {
+            use base64::{Engine as _, engine::general_purpose::STANDARD};
+            settings::api::request(
+                &conn,
+                "POST",
+                "/api/voice/transcribe",
+                Some(serde_json::json!({"audio": STANDARD.encode(pcm_to_wav(&pcm, 16_000)), "mime": "audio/wav"})),
+            )
+            .map_err(|e| match e {
+                settings::api::ApiError::Status(_, message) => message,
+                other => other.to_string(),
+            })
+            .and_then(|reply| match reply["text"].as_str() {
+                Some(text) if reply["ok"] == true => {
+                    Ok((text.trim().to_string(), pcm16_to_24k(&pcm, 16_000).0))
+                }
+                _ => Err(reply["error"].as_str().unwrap_or("No se pudo transcribir.").to_string()),
+            })
+        };
+        *DICTATED.lock().unwrap() = Some(result);
+    });
+}
+
+/// Lo dictado se envía como un mensaje de voz: en el chat se ve la transcripción con 🎤 y el agente la recibe como
+/// texto. Si el chat no puede enviar ahora, queda en la caja de escribir. `true` si algo cambió.
+fn drain_dictated(s: &mut State) -> bool {
+    let Some(result) = DICTATED.lock().unwrap().take() else {
+        return false;
+    };
+    s.transcribing = false;
+    s.dictating = None;
+    s.dictation_started = None;
+    match result {
+        Ok((text, clip)) if !text.is_empty() => {
+            let before = s.msgs.len();
+            let draft = std::mem::replace(&mut s.input.text, text.clone());
+            send(s, &mut Tx::default());
+            if let Some(pending) = s.pending_send.as_mut() {
+                // La conversación estaba bloqueada: el audio espera a la conversación nueva.
+                pending.1 = true;
+                s.pending_clip = Some(clip);
+                s.input.text = draft;
+            } else if s.msgs.len() > before {
+                attach_clip(s, clip);
+                s.voice_turn = true;
+                s.input.text = draft;
+            } else {
+                // No se pudo enviar (el chat no está listo): se deja para revisarlo y enviarlo a mano.
+                s.input.text = if draft.trim().is_empty() { text } else { format!("{draft} {text}") };
+            }
+        }
+        Ok(_) => s.notices.push((
+            "dictation".into(),
+            "No se entendió nada en el audio.".into(),
+            std::time::Instant::now(),
+        )),
+        Err(reason) => s
+            .notices
+            .push(("dictation".into(), reason, std::time::Instant::now())),
+    }
+    true
+}
+
+/// Deja la grabación en el último mensaje del chat, para oírla con su botón.
+fn attach_clip(s: &mut State, pcm24k: Vec<u8>) {
+    let Some((mine, text)) = s.msgs.last().map(|m| (m.mine, m.text.trim().to_string())) else {
+        return;
+    };
+    let seconds = pcm24k.len() as f32 / (2.0 * 24_000.0);
+    let url = format!("voice:{}", s.voice_clips.len());
+    s.a2.audio.clips.insert_ready(&url, pcm24k, seconds);
+    s.voice_clips.push((mine, text, url));
+}
+
+/// Pide al gateway la respuesta en voz (con el modelo de voz del chat) y la deja en `SPOKEN`.
+fn speak_reply(s: &mut State) {
+    let Some(conn) = s.settings.conn.clone() else {
+        return;
+    };
+    let Some((id, text)) = s
+        .msgs
+        .iter()
+        .rev()
+        .find(|m| !m.mine && !m.text.trim().is_empty() && !m.text.starts_with('⚠'))
+        .map(|m| (m.text.trim().to_string(), m.text.clone()))
+    else {
+        return;
+    };
+    std::thread::spawn(move || {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let result = settings::api::request(
+            &conn,
+            "POST",
+            "/api/voice/speak",
+            Some(serde_json::json!({ "text": text })),
+        )
+        .map_err(|e| match e {
+            settings::api::ApiError::Status(_, message) => message,
+            other => other.to_string(),
+        })
+        .and_then(|reply| match reply["audio"].as_str() {
+            Some(b64) if reply["ok"] == true => STANDARD
+                .decode(b64)
+                .map_err(|_| "La voz de la respuesta llegó dañada.".to_string())
+                .and_then(|bytes| a2ui::audio::decode(bytes, a2ui::audio::MAX_SECONDS))
+                .map(|(mono, rate)| {
+                    let seconds = mono.len() as f32 / rate as f32;
+                    (a2ui::audio::to_pcm16_24k(&mono, rate), seconds)
+                }),
+            _ => Err(reply["error"].as_str().unwrap_or("No se pudo generar la voz.").to_string()),
+        });
+        SPOKEN.lock().unwrap().push((id, result));
+    });
+}
+
+/// Pone en el chat la voz de las respuestas que ya llegaron y la reproduce. `true` si algo cambió.
+fn drain_spoken(s: &mut State) -> bool {
+    let done = std::mem::take(&mut *SPOKEN.lock().unwrap());
+    if done.is_empty() {
+        return false;
+    }
+    for (shown, result) in done {
+        match result {
+            Ok((pcm, seconds)) if !pcm.is_empty() => {
+                let url = format!("voice:{}", s.voice_clips.len());
+                s.a2.audio.clips.insert_ready(&url, pcm, seconds);
+                s.voice_clips.push((false, shown, url.clone()));
+                s.a2.audio.play(&url);
+            }
+            Ok(_) => {}
+            // Sin voz la respuesta sigue escrita: se avisa por qué, sin callarlo.
+            Err(reason) => s
+                .notices
+                .push(("speak".into(), reason, std::time::Instant::now())),
+        }
+    }
+    true
+}
+
 /// Recoge lo que eligió la persona. `true` si algo cambió.
 fn drain_picked(s: &mut State) -> bool {
     let Some(result) = PICKED.lock().unwrap().take() else {
@@ -195,6 +420,20 @@ struct State {
     /// Archivo elegido para el próximo mensaje, y si el diálogo de elegirlo sigue abierto.
     attachment: Option<files::Attachment>,
     picking: bool,
+    /// Dictado por micrófono: la bandera que para la grabación, y si se está transcribiendo.
+    dictating: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    transcribing: bool,
+    dictation_started: Option<std::time::Instant>,
+    /// Un mensaje que espera a que cargue la conversación nueva que se abrió porque la anterior no podía continuar
+    /// (el texto y si venía de un audio).
+    pending_send: Option<(String, bool)>,
+    /// La grabación (PCM 24 kHz) del mensaje de voz que espera a la conversación nueva.
+    pending_clip: Option<Vec<u8>>,
+    /// El turno en curso empezó con un audio: su respuesta también se dice en voz alta.
+    voice_turn: bool,
+    /// Los audios del chat: `(es mío, texto del mensaje, clave del clip)`. Se buscan por texto porque al recargar el
+    /// historial los mensajes cambian de id.
+    voice_clips: Vec<(bool, String, String)>,
     /// Turno del que llegó el último paso o fragmento de razonamiento: es el que está en curso.
     latest_turn: Option<String>,
     webchat: conversations::Conversations,
@@ -300,6 +539,13 @@ impl State {
             google: google::Google::default(),
             attachment: None,
             picking: false,
+            dictating: None,
+            transcribing: false,
+            dictation_started: None,
+            pending_send: None,
+            pending_clip: None,
+            voice_turn: false,
+            voice_clips: Default::default(),
             latest_turn: None,
             notices: vec![],
             approvals: vec![],
@@ -588,8 +834,27 @@ fn send(s: &mut State, _: &mut Tx) {
     if (content.is_empty() && s.attachment.is_none())
         || s.busy
         || !s.chat_ready
-        || (webchat_enabled(s) && (s.webchat.loading || !s.webchat.can_continue))
+        || (webchat_enabled(s)
+            && (s.webchat.loading
+                || (!s.webchat.can_continue
+                    && (s.attachment.is_some() || s.pending_send.is_some()))))
     {
+        return;
+    }
+    // La conversación quedó bloqueada (un turno falló o se interrumpió): en vez de dejar el mensaje sin enviar, se abre una
+    // conversación nueva y se envía allí en cuanto carga.
+    if webchat_enabled(s)
+        && !s.webchat.can_continue
+        && !s.webchat.loading
+        && s.attachment.is_none()
+        && s.pending_send.is_none()
+        && !content.is_empty()
+        && s.chat_ready
+        && !s.busy
+    {
+        s.pending_send = Some((content, false));
+        s.input.clear();
+        request_conversation(s, None);
         return;
     }
     if let Some(chat) = CHAT.lock().unwrap().as_ref() {
@@ -1154,6 +1419,9 @@ fn apply(s: &mut State, ev: Event) {
             s.busy = false;
             clear_approvals(s);
             s.webchat.refresh_pending = true;
+            if std::mem::take(&mut s.voice_turn) {
+                speak_reply(s);
+            }
         }
         Event::Error(e) => {
             s.msgs.push(Msg {
@@ -2014,6 +2282,24 @@ fn demo_channel_qr(s: &mut State) {
 }
 
 /// Escena `--snap --scene channel-connecting`: un canal de Telegram conectándose (loader de la abeja).
+fn demo_channel_voice(s: &mut State) {
+    demo_channels(s);
+    s.settings.config_open = Some("discord".into());
+    {
+        let mut d = s.settings.data.lock().unwrap();
+        d.channels = serde_json::from_value(serde_json::json!([
+            {"id": "discord", "type": "discord", "enabled": true, "active": true, "status": "connected", "isConfigured": true, "voice": {}}
+        ]))
+        .unwrap();
+        d.providers = serde_json::from_value(serde_json::json!([
+            {"id": "hiveagents", "name": "HiveAgents", "enabled": true, "active": true, "has_api_key": true, "models": [
+                {"id": "qwen3-tts", "model_type": "tts", "name": "Qwen3 TTS", "enabled": true, "default_for": ["tts"]}]}
+        ]))
+        .unwrap();
+        d.voice_list = Some(vec![serde_json::json!({"voice_id": "hiveagents:em_alex", "name": "Alex", "category": "hiveagents"})]);
+    }
+    s.settings.sync();
+}
 fn demo_channel_connecting(s: &mut State) {
     demo_channels(s);
     s.settings.config_open = Some("telegram".into());
@@ -2369,6 +2655,39 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         } else {
             row().w_full().child(bubble)
         });
+        if let Some(url) = s
+            .voice_clips
+            .iter()
+            .find(|(mine, shown, _)| *mine == m.mine && *shown == m.text.trim())
+            .map(|(_, _, url)| url.clone())
+        {
+            let playing = s.a2.audio.is_playing(&url);
+            let button = row()
+                .key(format!("clip-{}", m.id))
+                .gap(6.0)
+                .px(10.0)
+                .py(4.0)
+                .center_y()
+                .radius(12.0)
+                .fill(ui::theme::glass_strong())
+                .child(
+                    text(if playing { "■ Detener" } else { "▶ Escuchar" })
+                        .font(type_::LABEL)
+                        .color(ui::theme::foreground()),
+                )
+                .tap(move |s: &mut State| {
+                    if s.a2.audio.is_playing(&url) {
+                        s.a2.audio.stop();
+                    } else {
+                        s.a2.audio.play(&url);
+                    }
+                });
+            list = list.child(if m.mine {
+                row().w_full().child(col().grow(1.0)).child(button)
+            } else {
+                row().w_full().child(button)
+            });
+        }
         if !m.mine
             && let Some(card) = s.files.iter().find(|c| c.msg_id == m.id)
         {
@@ -2910,6 +3229,57 @@ fn chat_page(s: &State, list: El, field: El, notices: Vec<El>, width: f32) -> El
                 .color(th::muted_foreground()),
         )
         .tap(|s: &mut State| pick_file(s));
+    let (recording, transcribing) = (s.dictating.is_some(), s.transcribing);
+    let mic_btn = row()
+        .key("chat/mic")
+        .size(32.0, 32.0)
+        .radius(16.0)
+        .center()
+        .fill(if recording {
+            th::red().alpha(0.35)
+        } else {
+            th::glass_strong()
+        })
+        .help(if recording {
+            "Detener y transcribir"
+        } else {
+            "Dictar con el micrófono"
+        })
+        .child(if transcribing {
+            text("…").font(type_::BODY).color(th::muted_foreground())
+        } else {
+            rune::icon(
+                if recording { &ui::icons::MIC_OFF } else { &ui::icons::MIC },
+                16.0,
+            )
+            .color(if recording { th::red() } else { th::muted_foreground() })
+        })
+        .tap(|s: &mut State| toggle_dictation(s));
+    let rec_chip = (recording || transcribing).then(|| {
+        let seconds = s.dictation_started.map_or(0, |t| t.elapsed().as_secs());
+        row()
+            .key("chat/recording")
+            .w_full()
+            .gap(8.0)
+            .px(12.0)
+            .py(6.0)
+            .center_y()
+            .radius(radius::SM)
+            .border(1.0, if recording { th::red() } else { th::border_subtle() })
+            .child(
+                text(if recording {
+                    format!(
+                        "● Grabando {}:{:02}… pulsa el micrófono para enviar",
+                        seconds / 60,
+                        seconds % 60
+                    )
+                } else {
+                    "Transcribiendo el audio…".to_string()
+                })
+                .font(type_::LABEL)
+                .color(if recording { th::red() } else { th::muted_foreground() }),
+            )
+    });
     let chip = s.attachment.as_ref().map(|document| {
         let kb = document.size.div_ceil(1024).max(1);
         row()
@@ -2948,6 +3318,7 @@ fn chat_page(s: &State, list: El, field: El, notices: Vec<El>, width: f32) -> El
         .border(1.0, th::border_base())
         .child(attach_btn)
         .child(field.min_w(0.0).shrink())
+        .child(mic_btn)
         .child(send_btn);
     col()
         .w_full()
@@ -2970,6 +3341,7 @@ fn chat_page(s: &State, list: El, field: El, notices: Vec<El>, width: f32) -> El
                 })
                 .pb(8.0)
                 .gap(8.0)
+                .children(rec_chip)
                 .children(chip)
                 .child(bar)
                 .children((!short).then(|| {
@@ -3692,6 +4064,29 @@ fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
     }
     if drain_picked(s) {
         changed = true;
+    }
+    if drain_dictated(s) {
+        changed = true;
+    }
+    if drain_spoken(s) {
+        changed = true;
+    }
+    if s.pending_send.is_some() && !s.webchat.loading && s.webchat.can_continue {
+        if let Some((text, voice)) = s.pending_send.take() {
+            let before = s.msgs.len();
+            let draft = std::mem::replace(&mut s.input.text, text.clone());
+            send(s, &mut Tx::default());
+            if s.msgs.len() > before {
+                if let Some(clip) = s.pending_clip.take() {
+                    attach_clip(s, clip);
+                }
+                s.voice_turn |= voice;
+                s.input.text = draft;
+            } else {
+                s.input.text = text; // no se pudo enviar: queda para enviarlo a mano
+            }
+            changed = true;
+        }
     }
     if webchat_enabled(s) {
         if let Some(result) = s.webchat.take() {
@@ -4712,6 +5107,7 @@ fn main() {
             ("channels", demo_channels),
             ("channel-form", demo_channel_form),
             ("channel-qr", demo_channel_qr),
+            ("channel-voice", demo_channel_voice),
             ("channel-connecting", demo_channel_connecting),
             ("skills", demo_skills),
             ("mcp", demo_mcp),
@@ -7292,6 +7688,54 @@ mod ui_tests {
         );
         click(&mut rt, "kitten/voice/sofia");
         assert_eq!(rt.state.settings.voice_choice, "sofia");
+    }
+
+    #[test]
+    fn the_hiveagents_provider_lists_its_voices_and_lets_one_be_picked() {
+        let (port, server) = fake_http(
+            |m, p, _, _| match (m, p) {
+                ("GET", "/api/providers/hiveagents/voices") => (
+                    200,
+                    json!({"ok":true,"voices":[{"voice_id":"hiveagents:lucia","name":"Lucía"},{"voice_id":"hiveagents:mateo","name":"Mateo"}]}),
+                ),
+                _ => (200, lists(p)),
+            },
+            1,
+        );
+        let mut rt = settings_rt(port, Tab::Providers);
+        rt.update_if(move |s: &mut State, _| {
+            s.settings.config_open = Some("hiveagents".into());
+            let mut d = s.settings.data.lock().unwrap();
+            d.providers.push(
+                serde_json::from_value(
+                    json!({"id":"hiveagents","name":"HiveAgents","category":"llm","enabled":true,"active":true,"has_api_key":1,"models":[]}),
+                )
+                .unwrap(),
+            );
+            drop(d);
+            s.settings.sync();
+            true
+        });
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.find("hiveagents/load").is_some());
+        assert!(rt.find("hiveagents/voice/hiveagents:lucia").is_none(), "hasta cargarlas no hay voces");
+        click(&mut rt, "hiveagents/load");
+        wait_idle(&rt);
+        let seen = bodies(&server.join().unwrap());
+        assert_eq!(seen[0].1, "/api/providers/hiveagents/voices");
+        rt.update_if(|s: &mut State, _| {
+            s.settings.sync();
+            true
+        });
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.find("hiveagents/voice/hiveagents:mateo").is_some());
+        assert!(rt.find("hiveagents/speak").is_some());
+        click(&mut rt, "hiveagents/voice/hiveagents:mateo");
+        assert_eq!(rt.state.settings.hive_voice_choice, "hiveagents:mateo");
     }
 
     #[test]

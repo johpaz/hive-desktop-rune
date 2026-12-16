@@ -215,6 +215,18 @@ impl Clips {
         Clip::Loading
     }
 
+    /// Un clip que ya está en memoria (la grabación del usuario, la voz de una respuesta): suena con `Audio::play(url)`
+    /// sin descargar nada.
+    pub fn insert_ready(&self, url: &str, pcm: Vec<u8>, seconds: f32) {
+        self.inner.lock().unwrap().clips.insert(
+            url.to_string(),
+            Clip::Ready {
+                pcm: Arc::new(pcm),
+                seconds,
+            },
+        );
+    }
+
     pub fn take_dirty(&self) -> bool {
         self.dirty.swap(false, Ordering::SeqCst)
     }

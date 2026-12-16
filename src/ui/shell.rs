@@ -372,45 +372,6 @@ pub fn sidebar(s: &State) -> El {
         }))
 }
 
-fn window_controls() -> El {
-    let button = |key: &'static str, symbol: El, action: fn(&mut rune::Tx)| {
-        let title = crate::i18n::t(key);
-        row()
-            .key(key)
-            .size(34.0, 32.0)
-            .center()
-            .radius(radius::SM)
-            .label(title)
-            .help(title)
-            .cursor(rune::Cursor::Pointer)
-            .hover(if key == "window.close" {
-                th::red().alpha(0.25)
-            } else {
-                th::hover_veil()
-            })
-            .press(th::press_veil())
-            .child(symbol)
-            .on_press_tx(move |_: &mut State, tx| action(tx))
-    };
-    let ink = th::sidebar_foreground();
-    row()
-        .child(button(
-            "window.minimize",
-            rune::icon(&icons::MINUS, 16.0).color(ink),
-            rune::Tx::minimize,
-        ))
-        .child(button(
-            "window.maximize",
-            rune::el().size(11.0, 11.0).radius(2.0).border(1.3, ink),
-            rune::Tx::toggle_maximized,
-        ))
-        .child(button(
-            "window.close",
-            rune::icon(&icons::X, 16.0).color(ink),
-            rune::Tx::close_window,
-        ))
-}
-
 pub fn topbar(s: &State) -> El {
     let (label, dot) = if s.chat_ready {
         ("WS: connected".to_string(), th::green())
@@ -510,7 +471,6 @@ pub fn topbar(s: &State) -> El {
                     th::save();
                 }),
         )
-        .children(cfg!(target_os = "linux").then(window_controls))
 }
 
 /// Pantalla completa: barra lateral a la izquierda y, a la derecha, la cabecera sobre la página.
@@ -584,7 +544,7 @@ pub fn frame(s: &State, page: El) -> El {
 
 #[cfg(all(test, target_os = "linux"))]
 #[test]
-fn dashboard_window_controls_fit_across_sidebar_breakpoint() {
+fn topbar_has_no_window_buttons_of_its_own_across_sidebar_breakpoint() {
     for width in [360.0, 480.0, 640.0, 1079.0, 1080.0, 1440.0] {
         let mut state = State::offline();
         crate::demo_dashboard(&mut state);
@@ -602,13 +562,16 @@ fn dashboard_window_controls_fit_across_sidebar_breakpoint() {
         rt.reduced_motion = true;
         rt.frame(0.0);
         let elements = rt.elements();
+        // Minimizar, maximizar y cerrar son los de la barra de título del sistema: la app no los dibuja otra vez.
+        assert!(
+            !elements.iter().any(|e| e
+                .key
+                .as_deref()
+                .is_some_and(|k| k.starts_with("window."))),
+            "la cabecera repite los botones de la ventana a {width}"
+        );
         let mut end = 0.0;
-        for key in [
-            "theme/toggle",
-            "window.minimize",
-            "window.maximize",
-            "window.close",
-        ] {
+        for key in ["theme/toggle"] {
             let button = elements
                 .iter()
                 .find(|e| e.key.as_deref() == Some(key))

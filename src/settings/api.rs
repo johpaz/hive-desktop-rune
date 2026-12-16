@@ -295,6 +295,10 @@ pub struct Channel {
     /// WhatsApp por QR: también se contesta en grupos.
     #[serde(default)]
     pub wa_groups: bool,
+    /// Lo que el canal usa para voz e imágenes: `stt_model_id`, `tts_model_id`, `tts_voice_id`, `voice_reply`,
+    /// `vision_model_id`, `image_model_id` (ausente = el modelo del sistema).
+    #[serde(default)]
+    pub voice: std::collections::HashMap<String, String>,
 }
 
 fn yes() -> bool {
@@ -548,7 +552,11 @@ pub fn verify_key(conn: &Conn, provider: &str, key: &str) -> Result<(), ApiError
         "/api/setup/verify-provider",
         Some(json!({"provider": provider, "apiKey": key.trim()})),
     )?;
-    if v["success"].as_bool() == Some(true) {
+    // El gateway responde `{"ok":true,"valid":true}`; otras versiones, `{"success":true}`.
+    if ["valid", "ok", "success"]
+        .iter()
+        .any(|k| v[*k].as_bool() == Some(true))
+    {
         Ok(())
     } else {
         Err(ApiError::Status(
@@ -638,6 +646,22 @@ pub fn save_channel_config(conn: &Conn, id: &str, config: Value) -> Result<(), A
         "POST",
         &format!("/api/channels/{}/reconnect", urlenc(id)),
         Some(json!({"config": config})),
+    )
+    .map(drop)
+}
+
+/// Elige un modelo (o un comportamiento) de voz o imágenes para un canal; vacío = el del sistema.
+pub fn set_channel_voice(conn: &Conn, id: &str, key: &str, value: &str) -> Result<(), ApiError> {
+    request(
+        conn,
+        "POST",
+        &format!("/api/channels/{}/reconnect", urlenc(id)),
+        // Las voces pertenecen a un modelo: al cambiar el modelo de voz se suelta la voz elegida para el anterior.
+        Some(if key == "tts_model_id" {
+            json!({"config": {key: value, "tts_voice_id": ""}})
+        } else {
+            json!({"config": {key: value}})
+        }),
     )
     .map(drop)
 }
