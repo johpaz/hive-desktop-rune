@@ -1,7 +1,7 @@
 # Hive de escritorio sobre Rune
 
 <!-- release:start -->
-**Versión actual: v0.0.7** · gateway `hive-gateway-rust` 0.1.3 · [Descargas](https://github.com/johpaz/hive-desktop-rune/releases/tag/v0.0.7)
+**Versión actual: v0.0.8** · gateway `hive-gateway-rust` 0.1.3 · [Descargas](https://github.com/johpaz/hive-desktop-rune/releases/tag/v0.0.8)
 <!-- release:end -->
 
 Cliente nativo Rust conectado a `hive-gateway-rust` (crate publicado en crates.io; versión en `GATEWAY_VERSION`).

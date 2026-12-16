@@ -2,6 +2,11 @@
 
 ## Sin publicar
 
+## 0.0.8 (2026-12-16)
+
+- **Windows:** corregido el instalador `.msi`: WiX rechazaba los componentes por no tener un identificador fijo.
+- **macOS:** corregida la creación del `.dmg`, que fallaba con «No space left on device» aunque había disco libre; ahora se fija su tamaño y se reintenta si el sistema lo deja ocupado.
+
 ## 0.0.7 (2026-12-16)
 
 ### Voz e imágenes por canal
