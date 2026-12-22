@@ -2,8 +2,10 @@
 use crate::ui::text;
 mod a2ui;
 mod audio_prefs;
+mod browser;
 mod chat;
 mod computer;
+mod control;
 mod connectors;
 mod conversations;
 mod files;
@@ -400,6 +402,10 @@ struct Msg {
 struct State {
     ocr: ocr::Ocr,
     computer: computer::Computer,
+    /// Quién maneja el ratón y el teclado ahora (franja «Hive tiene el control de tu PC»).
+    control: control::Control,
+    /// El navegador de la persona que maneja el coordinador (ajustes y vista en vivo).
+    browser: browser::Browser,
     shared: Arc<Mutex<Shared>>,
     shown: Shared,
     chat_ready: bool,
@@ -524,6 +530,8 @@ impl State {
         State {
             ocr: Default::default(),
             computer: Default::default(),
+            control: Default::default(),
+            browser: Default::default(),
             webchat: Default::default(),
             shared,
             shown: Shared::default(),
@@ -1449,6 +1457,34 @@ fn apply(s: &mut State, ev: Event) {
             }
         }
     }
+}
+
+/// Los mensajes del historial y, si el último turno falló, el motivo al final: el aviso en vivo se pierde al
+/// recargar, y sin él la persona solo vería su mensaje sin respuesta.
+fn history_msgs(history: &serde_json::Value) -> Vec<Msg> {
+    let mut msgs: Vec<Msg> = history["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            Some(Msg {
+                id: row["id"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| row["id"].to_string()),
+                mine: row["role"] == "user",
+                text: row["content"].as_str()?.to_owned(),
+            })
+        })
+        .collect();
+    if let Some(error) = history["lastFailure"].as_str() {
+        msgs.push(Msg {
+            id: "last-failure".into(),
+            mine: false,
+            text: format!("⚠ {}", i18n::tf("chat.last_failure", &[("err", error)])),
+        });
+    }
+    msgs
 }
 
 /// Superficie de ejemplo (la que `--snap --scene a2ui` dibuja y los tests usan).
@@ -2555,7 +2591,7 @@ fn header_line(s: &State) -> String {
         (Some(Status::Ready { port, .. }), None) => {
             format!("Gateway listo en :{port} · abriendo chat…")
         }
-        _ => "Iniciando gateway…".into(),
+        _ => crate::i18n::t("chat.starting").to_string(),
     }
 }
 
@@ -2626,7 +2662,11 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         // El agente responde en markdown (tablas, código, listas); lo propio se muestra tal cual.
         let last_streaming = s.busy && s.msgs.last().is_some_and(|l| std::ptr::eq(l, m));
         let bubble = if m.mine {
-            text(m.text.clone()).font(type_::BODY).color(t.text).wrap()
+            text(m.text.clone())
+                .font(type_::BODY)
+                .color(t.text)
+                .wrap()
+                .selectable(true)
         } else {
             rune_kit::markdown::Markdown::new(m.text.clone())
                 .scroll_wide(true)
@@ -3048,6 +3088,60 @@ fn webchat_view(s: &State, list: El, field: El, notices: Vec<El>) -> El {
 }
 
 /// El chat: cabecera con el agente, el hilo (o el estado vacío con sugerencias) y la barra de mensaje.
+/// Sin gateway no hay lista ni historial que enseñar: decirlo, en vez de parecer un Hive recién estrenado.
+fn gateway_wait(s: &State) -> Option<El> {
+    use ui::theme as th;
+    let (title, error) = match &s.shown.status {
+        Some(Status::Starting) => ("chat.starting", None),
+        Some(Status::Failed(error)) => ("chat.start_failed", Some(error.clone())),
+        _ => return None,
+    };
+    let line = |value: String, color| {
+        text(value)
+            .font(type_::BODY.lh(20.0))
+            .color(color)
+            .wrap()
+    };
+    let mut body = col()
+        .key("chat/gateway-wait")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .center()
+        .gap(12.0)
+        .padding(24.0)
+        .child(
+            text(crate::i18n::t(title).to_string())
+                .font(type_::TITLE.lh(24.0))
+                .color(th::foreground()),
+        )
+        .child(line(
+            crate::i18n::t("chat.data_is_safe").to_string(),
+            th::muted_foreground(),
+        ));
+    if let Some(error) = error {
+        body = body.child(line(error, th::red())).child(
+            row()
+                .key("chat/gateway-retry")
+                .px(16.0)
+                .py(8.0)
+                .radius(12.0)
+                .fill(th::glass_strong())
+                .child(
+                    text(crate::i18n::t("chat.start_retry").to_string())
+                        .font(type_::LABEL)
+                        .color(th::blue()),
+                )
+                .tap(|s: &mut State| {
+                    s.shared.lock().unwrap().status = Some(Status::Starting);
+                    s.shown.status = Some(Status::Starting);
+                    boot(s.shared.clone());
+                }),
+        );
+    }
+    Some(body)
+}
+
 fn chat_page(s: &State, list: El, field: El, notices: Vec<El>, width: f32) -> El {
     use ui::theme as th;
     let compact = width < 480.0;
@@ -3101,7 +3195,9 @@ fn chat_page(s: &State, list: El, field: El, notices: Vec<El>, width: f32) -> El
                     .color(th::muted_foreground()),
                 ),
         );
-    let body = if empty {
+    let body = if let (true, Some(waiting)) = (empty, gateway_wait(s)) {
+        waiting
+    } else if empty {
         let pill = |key: &str, ico: &'static rune::Icon, label: &str, ask: &'static str| {
             row()
                 .key(key.to_string())
@@ -4099,21 +4195,7 @@ fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
                 if let Some(chat) = CHAT.lock().unwrap().as_mut() {
                     chat.select_thread(loaded.thread);
                 }
-                s.msgs = loaded.history["messages"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|row| {
-                        Some(Msg {
-                            id: row["id"]
-                                .as_str()
-                                .map(str::to_owned)
-                                .unwrap_or_else(|| row["id"].to_string()),
-                            mine: row["role"] == "user",
-                            text: row["content"].as_str()?.to_owned(),
-                        })
-                    })
-                    .collect();
+                s.msgs = history_msgs(&loaded.history);
                 // Las imágenes que cada respuesta entregó siguen ahí al recargar el historial.
                 s.images = history_images(&loaded.history);
                 s.processes.clear();
@@ -4194,6 +4276,10 @@ fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
         }
         changed |= s.ocr.sync();
         changed |= s.computer.sync();
+        s.control.tick(conn.as_ref());
+        changed |= s.control.sync();
+        s.browser.tick(conn.as_ref());
+        changed |= s.browser.sync();
         let synced = s.sys.sync();
         if synced {
             let user = s.sys.shown.user.clone();
@@ -5491,6 +5577,21 @@ mod ui_tests {
     }
 
     #[test]
+    fn without_a_gateway_the_chat_says_the_conversations_are_safe() {
+        let mut st = State::offline();
+        st.shown.status = Some(Status::Starting);
+        assert!(gateway_wait(&st).is_some());
+        assert_eq!(header_line(&st), crate::i18n::t("chat.starting"));
+        st.shown.status = Some(Status::Failed("x".into()));
+        assert!(gateway_wait(&st).is_some());
+        st.shown.status = Some(Status::Ready {
+            port: 1,
+            external: false,
+        });
+        assert!(gateway_wait(&st).is_none());
+    }
+
+    #[test]
     fn without_a_session_every_screen_leads_to_the_login_card() {
         let mut st = State::offline();
         st.shown.status = Some(Status::Ready {
@@ -6761,6 +6862,11 @@ mod ui_tests {
     }
 
     fn agents_rt(port: u16) -> Runtime<State> {
+        agents_rt_sized(port, (1440.0, 900.0))
+    }
+
+    /// The agents screen in a window of this size (the editor, with its engine and prompt, needs a tall one).
+    fn agents_rt_sized(port: u16, size: (f32, f32)) -> Runtime<State> {
         let mut st = State::offline();
         demo_agents(&mut st);
         st.settings.conn = Some(Conn {
@@ -6770,7 +6876,7 @@ mod ui_tests {
         let mut rt = Runtime::new(
             st,
             view,
-            (1440.0, 900.0),
+            size,
             Env {
                 system_dark: true,
                 scale: 1.0,
@@ -6865,7 +6971,7 @@ mod ui_tests {
     #[test]
     fn configuring_a_node_opens_the_editor_validates_and_saves_through_the_gateway() {
         let (port, server) = fake_http(|_, p, _, _| (200, lists(p)), 4);
-        let mut rt = agents_rt(port);
+        let mut rt = agents_rt_sized(port, (1440.0, 1600.0));
         click(&mut rt, "agents/hex/a5");
         click(&mut rt, "agents/configure");
         assert!(
@@ -6935,6 +7041,203 @@ mod ui_tests {
             !rt.state.agents_editing && rt.state.settings.agent_form.is_none(),
             "volver al mapa cierra el editor"
         );
+    }
+
+    /// En el coordinador se elige proveedor y modelo y se dan a todos los especialistas de una vez; el
+    /// prompt del sistema no se edita en el formulario, sino en su diálogo, con aviso de su alcance.
+    #[test]
+    fn a_new_hive_agents_model_shows_a_loader_until_the_server_has_mounted_it() {
+        // Saving: the agent and the 3 lists reread; then the gateway mounts the model, which takes a while.
+        let (port, server) = fake_http(
+            |_, p, _, _| {
+                if p.ends_with("/prepare") {
+                    std::thread::sleep(std::time::Duration::from_millis(400));
+                    return (200, json!({"ok":true,"mounted":true,"elapsedMs":12400}));
+                }
+                (200, lists(p))
+            },
+            5,
+        );
+        let mut rt = agents_rt_sized(port, (1440.0, 1600.0));
+        click(&mut rt, "agents/hex/boss");
+        click(&mut rt, "agents/configure");
+        rt.update_if(|s: &mut State, _| {
+            let f = s.settings.agent_form.as_mut().unwrap();
+            (f.provider, f.model) = ("hiveagents".into(), "Qwen4-35B.gguf".into());
+            true
+        });
+        click(&mut rt, "agents/save");
+        wait_idle(&rt);
+        let frames = |rt: &mut Runtime<State>| {
+            rt.update_if(|s: &mut State, _| s.settings.sync());
+            for _ in 0..5 {
+                rt.frame(1.0 / 60.0);
+            }
+        };
+        frames(&mut rt);
+        assert!(rt.find("agents/f/mount/loading").is_some(), "a loader while the server mounts it");
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while rt.find("agents/f/mount/ready").is_none() && std::time::Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            frames(&mut rt);
+        }
+        assert!(rt.find("agents/f/mount/ready").is_some(), "then it says the model is ready");
+        assert!(rt.find("agents/f/mount/loading").is_none());
+        let seen = server.join().unwrap();
+        assert_eq!(seen.last().map(|r| (r.0.as_str(), r.1.as_str())), Some(("POST", "/api/agents/boss/prepare")));
+    }
+
+    #[test]
+    fn the_node_editor_scrolls_with_the_wheel_down_to_save_in_a_short_window() {
+        // A laptop-sized window: the form is taller than the screen, and the wheel over it must reach «Guardar».
+        let (port, _server) = fake_http(|_, p, _, _| (200, lists(p)), 0);
+        let (w, h) = (1352.0, 696.0);
+        let mut rt = agents_rt_sized(port, (w, h));
+        click(&mut rt, "agents/hex/boss");
+        // «Configurar nodo» also sits below the edge here: the person scrolls to it first.
+        for _ in 0..40 {
+            if rt.find("agents/configure").is_some_and(|(_, y)| y < h - 20.0) {
+                break;
+            }
+            rt.wheel_event(rune::WheelEvent::new(0.0, -120.0).at(422.0, 400.0));
+            rt.frame(1.0 / 60.0);
+        }
+        click(&mut rt, "agents/configure");
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.find("agents/editor").is_some(), "the editor is open");
+        let shown = |rt: &Runtime<State>| rt.find("agents/save").map(|(_, y)| y).filter(|y| *y < h - 20.0);
+        assert!(shown(&rt).is_none(), "the test needs the button out of view to begin with");
+        for _ in 0..60 {
+            if shown(&rt).is_some() {
+                break;
+            }
+            let (x, fy) = rt.find("agents/f/name").or_else(|| rt.find("agents/f/prompt")).unwrap_or((900.0, 400.0));
+            rt.wheel_event(rune::WheelEvent::new(0.0, -120.0).at(x, fy.clamp(150.0, h - 100.0)));
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(
+            shown(&rt).is_some(),
+            "the wheel brings «Guardar» into view: it stays at {:?} in a {h}-px window",
+            rt.find("agents/save")
+        );
+    }
+
+    #[test]
+    fn the_coordinator_gives_its_engine_to_every_specialist_and_the_prompt_changes_only_in_its_dialog() {
+        // Saving: the coordinator, its 9 specialists and the 3 lists reread; then the prompt and the 3 lists.
+        let (port, server) = fake_http(|_, p, _, _| (200, lists(p)), 17);
+        let mut rt = agents_rt_sized(port, (1440.0, 1600.0));
+        rt.update_if(|s: &mut State, _| {
+            s.settings.data.lock().unwrap().providers = serde_json::from_value(json!([
+                {"id":"gemini","name":"Google Gemini","category":"llm","enabled":true,"active":true,"has_api_key":true,
+                 "models":[{"id":"gemini-3.8-flash","name":"Gemini 3.8 Flash","enabled":true}]},
+                {"id":"openai","name":"OpenAI","category":"llm","enabled":true,"active":true,"has_api_key":true,
+                 "models":[{"id":"openai/gpt-4o","name":"gpt-4o","enabled":true},{"id":"openai/tts","name":"tts","model_type":"tts","enabled":true}]}]))
+                .unwrap();
+            s.settings.sync();
+            true
+        });
+        click(&mut rt, "agents/hex/boss");
+        click(&mut rt, "agents/configure");
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.find("agents/f/prompt").is_some(), "the prompt is shown");
+        assert!(rt.find("agents/f/prompt/input").is_none(), "but it is not editable in the form");
+        assert!(rt.find("agents/f/apply-all").is_some(), "the coordinator can give its engine to all");
+
+        click(&mut rt, "agents/f/provider");
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        click(&mut rt, "agents/f/provider/1");
+        let f = rt.state.settings.agent_form.as_ref().unwrap();
+        assert_eq!((f.provider.as_str(), f.model.as_str()), ("openai", ""), "another provider, its model still to pick");
+        click(&mut rt, "agents/f/model");
+        assert!(rt.find("agents/f/model/1").is_none(), "only language models are offered");
+        click(&mut rt, "agents/f/model/0");
+        click(&mut rt, "agents/f/apply-all");
+        click(&mut rt, "agents/save");
+        wait_idle(&rt);
+        assert!(!rt.state.settings.agent_form.as_ref().unwrap().apply_all, "applied once, then off");
+        rt.update_if(|s: &mut State, _| s.settings.sync());
+        for _ in 0..10 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.find("agents/f/apply-all/done").is_some(), "and it says, by the switch, that it was applied: {:?}", rt.state.settings.shown.notice);
+
+        // The prompt: its dialog opens with the text, and saving it sends it with the form.
+        click(&mut rt, "agents/prompt/edit");
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.find("agents/prompt-dialog/text").is_some(), "the dialog is open");
+        rt.update_if(|s: &mut State, _| {
+            let f = s.settings.agent_form.as_mut().unwrap();
+            f.prompt_draft = Some(rune::TextEdit::new("# ROL\nCoordina."));
+            true
+        });
+        rt.frame(1.0 / 60.0);
+        click(&mut rt, "agents/prompt-dialog/apply");
+        wait_idle(&rt);
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.find("agents/prompt-dialog/text").is_none(), "the dialog closed");
+        let f = rt.state.settings.agent_form.as_ref().unwrap();
+        assert!(f.prompt_draft.is_none() && f.prompt.text == "# ROL\nCoordina.", "the prompt was taken from the dialog");
+
+        let seen = bodies(&server.join().unwrap());
+        let puts: Vec<_> = seen.iter().filter(|r| r.0 == "PUT").collect();
+        assert_eq!(puts[0].1, "/api/agents/boss");
+        assert_eq!((puts[0].2["providerId"].as_str(), puts[0].2["modelId"].as_str()), (Some("openai"), Some("openai/gpt-4o")));
+        let workers: Vec<&str> = puts[1..10].iter().map(|r| r.1.as_str()).collect();
+        assert_eq!(workers.len(), 9, "every specialist: {workers:?}");
+        assert!(puts[1..10].iter().all(|r| r.2 == json!({"providerId":"openai","modelId":"openai/gpt-4o"})));
+        let prompt = puts.last().unwrap();
+        assert_eq!((prompt.1.as_str(), prompt.2["systemPrompt"].as_str()), ("/api/agents/boss", Some("# ROL\nCoordina.")));
+    }
+
+    /// Un prompt del sistema largo se desplaza dentro de su caja: no se dibuja encima de los campos,
+    /// el interruptor y los botones que van debajo.
+    #[test]
+    fn a_long_system_prompt_scrolls_inside_its_box_instead_of_covering_the_form() {
+        let (port, _server) = fake_http(|_, p, _, _| (200, lists(p)), 0);
+        let mut rt = agents_rt_sized(port, (1440.0, 1600.0));
+        click(&mut rt, "agents/hex/a5");
+        click(&mut rt, "agents/configure");
+        let below_the_prompt = |rt: &mut Runtime<State>, prompt: &str| {
+            rt.update_if(|s: &mut State, _| {
+                s.settings.agent_form.as_mut().unwrap().prompt = rune::TextEdit::new(prompt);
+                true
+            });
+            for _ in 0..30 {
+                rt.frame(1.0 / 60.0);
+            }
+            let rect = |key: &str| {
+                rt.elements()
+                    .into_iter()
+                    .find(|e| e.key.as_deref() == Some(key))
+                    .unwrap_or_else(|| panic!("no hay {key}"))
+                    .rect
+            };
+            let (b, save) = (rect("agents/f/prompt"), rect("agents/save"));
+            assert!(b[3] <= 300.0, "the box keeps its height: {b:?}");
+            // Glyphs drawn between the box and the buttons, across the box's width. The line cut by
+            // the box's bottom edge is masked there, so the count starts a line (18 pt) below it.
+            rt.instances
+                .iter()
+                .filter(|i| i.params[1] == rune::render::KIND_GLYPH)
+                .map(|i| (i.rect[0] + i.rect[2] / 2.0, i.rect[1] + i.rect[3] / 2.0))
+                .filter(|&(x, y)| x >= b[0] && x <= b[0] + b[2] && y > b[1] + b[3] + 18.0 && y <= save[1] + save[3])
+                .count()
+        };
+        let short = below_the_prompt(&mut rt, "# ROL\nHaz código.");
+        let long: String = (1..=80).map(|n| format!("Línea {n} del prompt del sistema\n")).collect();
+        let long = below_the_prompt(&mut rt, &long);
+        assert_eq!(long, short, "the long prompt drew nothing over the form below it");
     }
 
     #[test]
@@ -10191,14 +10494,196 @@ mod ui_tests {
     fn pump_remote(rt: &mut Runtime<State>, done: fn(&State) -> bool) {
         let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !done(&rt.state) && std::time::Instant::now() < end {
-            rt.update_if(|s: &mut State, _| s.computer.sync());
+            rt.update_if(|s: &mut State, _| s.computer.sync() | s.browser.sync());
             rt.frame(1.0 / 60.0);
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        rt.update_if(|s: &mut State, _| s.computer.sync());
+        rt.update_if(|s: &mut State, _| s.computer.sync() | s.browser.sync());
         for _ in 0..5 {
             rt.frame(1.0 / 60.0);
         }
+    }
+
+    fn pump_control(rt: &mut Runtime<State>, done: fn(&State) -> bool) {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !done(&rt.state) && std::time::Instant::now() < end {
+            rt.update_if(|s: &mut State, _| {
+                let conn = s.settings.conn.clone();
+                s.control.tick(conn.as_ref());
+                s.control.sync()
+            });
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        for _ in 0..5 {
+            rt.frame(1.0 / 60.0);
+        }
+    }
+
+    #[test]
+    fn hive_says_when_it_has_control_and_the_person_takes_it_and_gives_it_back() {
+        let holder = std::sync::Arc::new(std::sync::Mutex::new("agent"));
+        let shared = holder.clone();
+        let (port, server) = fake_http(
+            move |m, p, _, _| {
+                let mut h = shared.lock().unwrap();
+                match (m, p) {
+                    ("POST", "/api/computer/take") => *h = "person",
+                    ("POST", "/api/computer/give") => *h = "agent",
+                    ("GET", "/api/computer/control") => {}
+                    _ => return (404, json!({})),
+                }
+                let reason = if *h == "person" { "manual" } else { "" };
+                (200, json!({"holder":*h,"reason":reason,"last_action":"computer_click"}))
+            },
+            3,
+        );
+        let mut rt = settings_rt_sized(port, Tab::Computer, (1100.0, 1400.0));
+        assert!(rt.find("control/banner").is_none(), "nothing shown before anyone has control");
+        rt.state.control.poll_in_tests = true;
+        pump_control(&mut rt, |s| s.control.shown.holder == "agent");
+        assert!(rt.find("control/banner").is_some(), "«Hive tiene el control de tu PC»");
+        assert!(rt.find("control/take").is_some() && rt.find("control/stop").is_some());
+        rt.state.control.poll_in_tests = false;
+        click(&mut rt, "control/take");
+        pump_control(&mut rt, |s| s.control.shown.holder == "person");
+        assert!(rt.find("control/give").is_some(), "«Tienes el control»: devolverlo");
+        assert!(rt.find("control/take").is_none());
+        click(&mut rt, "control/give");
+        pump_control(&mut rt, |s| s.control.shown.holder == "agent");
+        assert!(rt.find("control/take").is_some());
+        let seen: Vec<String> = server.join().unwrap().into_iter().map(|r| format!("{} {}", r.0, r.1)).collect();
+        assert_eq!(seen, ["GET /api/computer/control", "POST /api/computer/take", "POST /api/computer/give"]);
+    }
+
+    #[test]
+    fn the_browser_tab_picks_an_installed_browser_and_shows_the_agent_browsing_live() {
+        let settings = |kind: &str, on: bool| json!({"settings":{"enabled":on,"browser":kind,"allowed_hosts":[],"max_actions":200,"session_minutes":10},
+            "available":[{"kind":"brave","name":"Brave","how":"flatpak","program":"flatpak run com.brave.Browser"},
+                         {"kind":"chrome","name":"Google Chrome","how":"native","program":"/usr/bin/google-chrome"}],
+            "live":{"active":false,"stopped":false}});
+        let png = {
+            let mut bytes = Vec::new();
+            image::RgbaImage::from_pixel(8, 6, image::Rgba([30, 90, 200, 255]))
+                .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png)
+                .unwrap();
+            use base64::Engine;
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        };
+        let (port, server) = fake_http(
+            move |m, p, _, body| match (m, p) {
+                ("GET", "/api/browser") => (200, settings("auto", false)),
+                ("PUT", "/api/browser") => {
+                    let sent: Value = serde_json::from_str(body).unwrap();
+                    assert_eq!((sent["browser"].as_str(), sent["enabled"].as_bool()), (Some("brave"), Some(true)), "{sent}");
+                    assert_eq!(sent["allowed_hosts"], json!(["wikipedia.org", "example.com"]));
+                    (200, settings("brave", true))
+                }
+                ("POST", "/api/browser/login") => {
+                    let mut out = settings("brave", true);
+                    out["opened"] = json!({"ok":true,"browser":"Brave","signing_in":true});
+                    (200, out)
+                }
+                ("GET", "/api/browser/live") => (200, json!({"active":true,"stopped":false,"seq":3,
+                    "url":"https://es.wikipedia.org/wiki/Abeja","title":"Abeja - Wikipedia","action":"Abriendo https://es.wikipedia.org/wiki/Abeja",
+                    "image":{"mime_type":"image/png","data":png}})),
+                _ => (404, json!({})),
+            },
+            4,
+        );
+        let mut rt = settings_rt_sized(port, Tab::Browser, (1100.0, 2600.0));
+        click(&mut rt, "browser/refresh");
+        pump_remote(&mut rt, |s| s.browser.remote.shown.loaded);
+        assert!(rt.find("browser/kind/auto").is_some() && rt.find("browser/kind/chrome").is_some());
+        assert!(rt.find("browser/banner").is_none(), "nothing live yet");
+        click(&mut rt, "browser/kind/brave");
+        click(&mut rt, "browser/enabled");
+        rt.state.browser.hosts = rune::TextEdit::new("wikipedia.org, example.com");
+        assert!(rt.state.browser.dirty());
+        click(&mut rt, "browser/save");
+        pump_remote(&mut rt, |s| s.browser.remote.shown.value["settings"]["browser"] == json!("brave"));
+        assert!(!rt.state.browser.dirty());
+        // Google refuses sign-in under debugging: the button reopens the window without it.
+        click(&mut rt, "browser/login");
+        pump_remote(&mut rt, |s| s.browser.remote.shown.notice.as_deref().is_some_and(|n| n.contains("sin control del agente")));
+
+        rt.state.browser.poll_in_tests = true;
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !(rt.state.browser.live.active && rt.state.browser.has_frame) && std::time::Instant::now() < end {
+            rt.update_if(|s: &mut State, _| {
+                let conn = s.settings.conn.clone();
+                s.browser.tick(conn.as_ref());
+                s.browser.sync()
+            });
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        rt.state.browser.poll_in_tests = false;
+        for _ in 0..5 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.state.browser.has_frame, "the page's picture arrived");
+        assert!(rt.find("browser/banner").is_some(), "the strip says the agent is browsing");
+        assert!(rt.find("browser/banner/stop").is_some() && rt.find("browser/banner/show").is_some());
+        assert_eq!(rt.state.browser.live.title, "Abeja - Wikipedia");
+        assert_eq!(server.join().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn the_computer_tab_lists_the_detected_monitors_and_saves_the_one_picked() {
+        let monitors = json!({"backend":"x11","chosen_in_dialog":false,"selected":"HDMI-1","screens":[
+            {"id":"DP-1","name":"DP-1","x":0,"y":0,"width":1600,"height":900,"pixel_width":1600,"pixel_height":900,"primary":false},
+            {"id":"HDMI-1","name":"HDMI-1","x":1600,"y":0,"width":1360,"height":768,"pixel_width":1360,"pixel_height":768,"primary":true}]});
+        let status = move |screen: &str| {
+            let mut listed = monitors.clone();
+            if !screen.is_empty() {
+                listed["selected"] = json!(screen);
+            }
+            json!({"settings":{"enabled":true,"allow_input":false,"backend":"auto","screen":screen,"max_dimension":1280,"max_actions":200,"session_minutes":10},
+                "stopped":false,"actions":0,"model_has_vision":true,"monitors":listed})
+        };
+        let (port, server) = fake_http(
+            move |m, p, _, body| match (m, p) {
+                ("GET", "/api/computer") => (200, status("")),
+                ("PUT", "/api/computer") => {
+                    let sent: Value = serde_json::from_str(body).unwrap();
+                    assert_eq!(sent["screen"], "DP-1", "{sent}");
+                    (200, status("DP-1"))
+                }
+                _ => (404, json!({})),
+            },
+            2,
+        );
+        let mut rt = settings_rt_sized(port, Tab::Computer, (1100.0, 2600.0));
+        click(&mut rt, "computer/refresh");
+        pump_remote(&mut rt, |s| s.computer.remote.shown.loaded);
+        assert!(rt.find("computer/screen/primary").is_some());
+        assert!(rt.find("computer/screen/HDMI-1").is_some());
+        assert!(rt.state.computer.screen.is_empty(), "the primary monitor by default");
+        click(&mut rt, "computer/screen/DP-1");
+        assert!(rt.state.computer.dirty() && rt.state.computer.screen == "DP-1");
+        click(&mut rt, "computer/save");
+        pump_remote(&mut rt, |s| s.computer.remote.shown.value["settings"]["screen"] == json!("DP-1"));
+        assert!(!rt.state.computer.dirty());
+        assert_eq!(server.join().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn on_wayland_the_computer_tab_says_the_monitor_is_picked_in_the_system_dialog() {
+        let (port, _server) = fake_http(
+            move |m, p, _, _| match (m, p) {
+                ("GET", "/api/computer") => (200, json!({"settings":{"enabled":true,"allow_input":false,"backend":"auto","screen":"","max_dimension":1280,"max_actions":200,"session_minutes":10},
+                    "stopped":false,"actions":0,"model_has_vision":true,
+                    "monitors":{"backend":"portal","chosen_in_dialog":true,"screens":[],"selected":null}})),
+                _ => (404, json!({})),
+            },
+            1,
+        );
+        let mut rt = settings_rt_sized(port, Tab::Computer, (1100.0, 2600.0));
+        click(&mut rt, "computer/refresh");
+        pump_remote(&mut rt, |s| s.computer.remote.shown.loaded);
+        assert!(rt.find("computer/screen/primary").is_none(), "no choices to make here");
+        assert!(rt.find("computer/card-monitor").is_some());
     }
 
     #[test]
@@ -12437,6 +12922,17 @@ mod ui_tests {
     }
 
     #[test]
+    fn a_reloaded_history_keeps_why_the_last_turn_failed() {
+        let mut history = json!({"messages":[{"id":"1","role":"user","content":"hola"}],
+            "canContinue":true,"lastFailure":"PROVIDER_ERROR: HTTP 400"});
+        let msgs = history_msgs(&history);
+        assert_eq!(msgs.len(), 2);
+        assert!(!msgs[1].mine && msgs[1].text.contains("PROVIDER_ERROR: HTTP 400"));
+        history["lastFailure"] = json!(null);
+        assert_eq!(history_msgs(&history).len(), 1);
+    }
+
+    #[test]
     fn webchat_sidebar_and_narrative_steps_are_scoped_and_update_in_place() {
         let mut state = State::offline();
         state.chat_ready = true;
@@ -12914,5 +13410,43 @@ mod ui_tests {
             seen.iter()
                 .any(|r| r.1 == "/api/connectors/notion/disconnect")
         );
+    }
+
+    /// Lo que se ve en el chat se puede seleccionar arrastrando y copiar con Ctrl+C: la respuesta del
+    /// agente y también lo que escribió la persona.
+    #[test]
+    fn the_chat_text_is_selected_by_dragging_and_copied_with_ctrl_c() {
+        let mut st = State::offline();
+        st.msgs.clear();
+        st.msgs.push(Msg { id: "u1".into(), mine: true, text: "Busca abeja en Wikipedia".into() });
+        st.msgs.push(Msg { id: "b1".into(), mine: false, text: "Las abejas son insectos voladores.".into() });
+        let mut rt = Runtime::new(st, view, (1100.0, 900.0), Env { system_dark: true, scale: 1.0 });
+        rt.frame(0.0);
+        let clipboard = rune::clipboard::memory();
+        rt.use_clipboard(&clipboard);
+        for (bubble, expected) in [("bee-b1", "Las abejas son insectos voladores."), ("me-u1", "Busca abeja en Wikipedia")] {
+            let e = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.path.ends_with(bubble))
+                .unwrap_or_else(|| panic!("no hay burbuja {bubble}"));
+            let (y, x0, x1) = (e.rect[1] + e.rect[3] / 2.0, e.rect[0] + 13.0, e.rect[0] + e.rect[2] - 2.0);
+            rt.pointer_move(x0, y);
+            rt.pointer_down(x0, y);
+            rt.frame(1.0 / 60.0);
+            for k in 1..=6 {
+                rt.pointer_move(x0 + (x1 - x0) * k as f32 / 6.0, y);
+                rt.frame(1.0 / 60.0);
+            }
+            rt.pointer_up(x1, y);
+            rt.frame(1.0 / 60.0);
+            rt.key(rune::KeyEvent {
+                key: rune::Key::Command('c'),
+                mods: rune::Mods { cmd: true, ..rune::Mods::default() },
+            });
+            rt.frame(1.0 / 60.0);
+            let copied = clipboard.text().map(|t| t.to_string()).unwrap_or_default();
+            assert!(copied.contains(expected.trim_end_matches('.')), "{bubble}: copiado {copied:?}");
+        }
     }
 }

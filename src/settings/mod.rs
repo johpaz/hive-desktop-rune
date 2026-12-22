@@ -15,7 +15,7 @@ use std::{
 
 use api::{Agent, ApiError, Channel, Conn, McpServer, Provider, Skill, Tool};
 use rune::TextEdit;
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -27,10 +27,27 @@ pub enum Tab {
     Mcp,
     Ocr,
     Computer,
+    Browser,
     Ethics,
     Profile,
     Display,
     Updates,
+}
+
+/// Cómo va el montaje del modelo de un agente en su servidor (Hive Agents), tras cambiárselo.
+#[derive(Clone, Debug, PartialEq)]
+pub enum MountState {
+    Mounting,
+    /// Listo, tras estos milisegundos.
+    Ready(u64),
+    Failed(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mount {
+    pub agent: String,
+    pub model: String,
+    pub state: MountState,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -60,6 +77,8 @@ pub struct Data {
     pub whatsapp: Option<WhatsApp>,
     /// El loader de la abeja de toda la app (como el de Hive): lo que se está haciendo.
     pub loader: Option<String>,
+    /// El modelo que se está montando (o se montó) tras guardar un agente con Hive Agents.
+    pub mount: Option<Mount>,
     /// El resultado de guardar o verificar la clave de un proveedor, junto a su tarjeta: `(proveedor, bien, texto)`.
     pub key_result: Option<(String, bool, String)>,
 }
@@ -432,6 +451,18 @@ pub struct AgentForm {
     pub tone: TextEdit,
     pub iters: TextEdit,
     pub enabled: bool,
+    /// El motor del agente: proveedor y modelo (vacíos si no tiene uno propio).
+    pub provider: String,
+    pub model: String,
+    /// Lista desplegada: 0 = ninguna, 1 = proveedor, 2 = modelo.
+    pub open: u8,
+    /// Es el coordinador: puede dar su motor a todos los especialistas de una vez.
+    pub coordinator: bool,
+    /// Al guardar el coordinador, poner su proveedor y modelo también a todos los especialistas.
+    pub apply_all: bool,
+    /// El prompt del sistema en edición dentro de su diálogo; `None` con el diálogo cerrado. Cambiarlo
+    /// cambia cómo responde el agente en toda la app, así que no se edita en el formulario.
+    pub prompt_draft: Option<TextEdit>,
 }
 
 impl AgentForm {
@@ -444,7 +475,19 @@ impl AgentForm {
             tone: TextEdit::new(a.tone.clone()),
             iters: TextEdit::new(a.max_iterations.map(|n| n.to_string()).unwrap_or_default()),
             enabled: a.enabled,
+            provider: a.provider_id.clone(),
+            model: a.model_id.clone(),
+            open: 0,
+            coordinator: a.role == "coordinator",
+            apply_all: false,
+            prompt_draft: None,
         }
+    }
+
+    /// Proveedor y modelo, para el `PUT` de este agente o el de cada especialista.
+    pub fn engine(&self) -> Option<serde_json::Value> {
+        (!self.provider.is_empty() && !self.model.is_empty())
+            .then(|| json!({"providerId": self.provider, "modelId": self.model}))
     }
 
     /// El cuerpo del `PUT /api/agents/:id`; el error es lo que se le dice a la persona.
@@ -461,6 +504,12 @@ impl AgentForm {
             "tone": self.tone.text.trim(),
             "enabled": self.enabled,
         });
+        if let Some(engine) = self.engine() {
+            patch["providerId"] = engine["providerId"].clone();
+            patch["modelId"] = engine["modelId"].clone();
+        } else if self.apply_all {
+            return Err(crate::i18n::t("settings.err.agent_engine"));
+        }
         if !iters.is_empty() {
             match iters.parse::<u64>() {
                 Ok(n) if (1..=200).contains(&n) => patch["maxIterations"] = json!(n),
@@ -696,6 +745,36 @@ impl Settings {
         let mut new_prompt = String::new();
         let kind_for_create = self.add_kind.clone();
         let form_target = self.agent_form.as_ref().map(|f| f.id.clone());
+        // «Aplicar a todos»: los especialistas que reciben el proveedor y el modelo del coordinador.
+        let (bulk, engine): (Vec<String>, Option<Value>) = match &self.agent_form {
+            Some(f) if matches!(action, Action::SaveAgentForm) && f.coordinator && f.apply_all => (
+                self.shown
+                    .agents
+                    .iter()
+                    .filter(|a| a.id != f.id && a.role != "coordinator")
+                    .map(|a| a.id.clone())
+                    .collect(),
+                f.engine(),
+            ),
+            _ => (Vec::new(), None),
+        };
+        // Un modelo de Hive Agents nuevo para el agente hay que montarlo en el servidor: tras guardar se
+        // monta y el editor lo muestra cargando hasta que el servidor lo sirve (o dice por qué no).
+        let mount: Option<(String, String)> = match &self.agent_form {
+            Some(f) if matches!(action, Action::SaveAgentForm) && f.provider == "hiveagents" && !f.model.is_empty() => {
+                let before = self.shown.agents.iter().find(|a| a.id == f.id);
+                let changed = engine.is_some()
+                    || before.is_none_or(|a| a.provider_id != f.provider || a.model_id != f.model);
+                changed.then(|| (f.id.clone(), f.model.clone()))
+            }
+            _ => None,
+        };
+        // Se aplica una vez: el siguiente guardado del coordinador ya no toca a los especialistas.
+        if engine.is_some()
+            && let Some(f) = self.agent_form.as_mut()
+        {
+            f.apply_all = false;
+        }
         let demote: Vec<String> = if matches!(action, Action::DemoteExtraCoordinators) {
             api::extra_coordinators(&self.shown.agents)
                 .iter()
@@ -1038,7 +1117,13 @@ impl Settings {
                     form_target.as_deref().unwrap_or(""),
                     patch.clone().unwrap_or_default(),
                 )
-                .map(|_| crate::i18n::t("settings.note.agent_saved")),
+                .and_then(|_| match &engine {
+                    Some(engine) => bulk
+                        .iter()
+                        .try_for_each(|id| api::update_agent(&conn, id, engine.clone()))
+                        .map(|_| crate::i18n::t("settings.note.agents_engine_all")),
+                    None => Ok(crate::i18n::t("settings.note.agent_saved")),
+                }),
             };
             // Tras un cambio, o al refrescar, se vuelven a leer las listas.
             let fresh = (!extras_action && (mutates || matches!(action, Action::Refresh)))
@@ -1054,6 +1139,10 @@ impl Settings {
                     Ok(msg) => (id.clone(), true, msg.to_string()),
                     Err(e) => (id.clone(), false, e.to_string()),
                 });
+            }
+            let mount = mount.filter(|_| result.is_ok());
+            if let Some((agent, model)) = &mount {
+                d.mount = Some(Mount { agent: agent.clone(), model: model.clone(), state: MountState::Mounting });
             }
             match result {
                 Ok(msg) => {
@@ -1092,11 +1181,29 @@ impl Settings {
                 d.loader = None;
             }
             drop(d);
+            if let Some((agent, model)) = mount {
+                prepare_model(conn.clone(), data.clone(), agent, model);
+            }
             if follow {
                 follow_connecting(conn.clone(), data.clone());
             }
         });
     }
+}
+
+/// Monta en su servidor el modelo recién elegido para un agente y deja dicho cómo fue. Si mientras
+/// tanto se eligió otro, el resultado de este ya no se muestra.
+fn prepare_model(conn: Conn, data: Arc<Mutex<Data>>, agent: String, model: String) {
+    thread::spawn(move || {
+        let state = match api::prepare_agent_model(&conn, &agent) {
+            Ok(ms) => MountState::Ready(ms.unwrap_or(0)),
+            Err(e) => MountState::Failed(e.to_string()),
+        };
+        let mut d = data.lock().unwrap();
+        if d.mount.as_ref().is_some_and(|m| m.agent == agent && m.model == model) {
+            d.mount = Some(Mount { agent, model, state });
+        }
+    });
 }
 
 /// ¿La voz local está instalándose o cargando el modelo (y por tanto el estado va a cambiar)?

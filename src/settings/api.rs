@@ -580,6 +580,18 @@ pub fn create_agent(conn: &Conn, body: Value) -> Result<String, ApiError> {
         .ok_or_else(|| ApiError::Net(crate::i18n::t("api.no_agent_id").into()))
 }
 
+/// Le pide al gateway que deje listo el modelo de un agente (Hive Agents lo monta: puede tardar minutos).
+/// Devuelve los milisegundos que tardó; `None` si ese proveedor no monta nada.
+pub fn prepare_agent_model(conn: &Conn, id: &str) -> Result<Option<u64>, ApiError> {
+    let got = request(
+        conn,
+        "POST",
+        &format!("/api/agents/{}/prepare", urlenc(id)),
+        Some(serde_json::json!({})),
+    )?;
+    Ok((got["mounted"] == true).then(|| got["elapsedMs"].as_u64().unwrap_or(0)))
+}
+
 pub fn update_agent(conn: &Conn, id: &str, patch: Value) -> Result<(), ApiError> {
     request(
         conn,

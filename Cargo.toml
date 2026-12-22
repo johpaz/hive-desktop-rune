@@ -26,6 +26,10 @@ keyring = { version = "3", default-features = false, features = ["sync-secret-se
 base64 = "0.22"
 gltf = { version = "1", default-features = false, features = ["utils", "extras", "names"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Notificación «Hive tiene el control de tu PC» con botones (ya en el árbol por keyring).
+dbus = "0.9"
+
 [dev-dependencies]
 pollster = "0.4"
 naga = { version = "~30.0.1", features = ["wgsl-in"] }

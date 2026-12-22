@@ -143,6 +143,7 @@ fn is_active(s: &State, item: &Item) -> bool {
                         | Tab::Mcp
                         | Tab::Ocr
                         | Tab::Computer
+                        | Tab::Browser
                         | Tab::Ethics
                         | Tab::Profile
                         | Tab::Display
@@ -274,6 +275,7 @@ pub fn sidebar(s: &State) -> El {
                         &icons::MONITOR_COG,
                         Tab::Computer,
                     ),
+                    ("nav/browser", "nav.browser", &icons::GLOBE, Tab::Browser),
                     (
                         "nav/ethics",
                         "nav.ethics",
@@ -495,6 +497,8 @@ pub fn frame(s: &State, page: El) -> El {
                 .h_full()
                 .min_w(0.0)
                 .child(topbar(s))
+                .children(crate::control::banner(s))
+                .children(crate::browser::banner(s))
                 .child(page),
         );
     // El loader de la abeja cubre toda la app mientras un canal se conecta (o se vincula WhatsApp).
@@ -514,6 +518,8 @@ pub fn frame(s: &State, page: El) -> El {
         Some(label) => frame.child(crate::settings::view::bee_loader(&label)),
         None => frame,
     };
+    // Los diálogos van sobre todo lo demás.
+    let frame = frame.children(crate::ui::agents::prompt_dialog(s));
     if overlay {
         frame
             .child(

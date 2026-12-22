@@ -232,6 +232,16 @@ fn metadata_matches(
             .is_some_and(|caps| caps.iter().any(|c| c == "chat"))
 }
 
+/// Un equipo cargado puede tardar minutos en abrir la base: mientras el proceso viva se le espera. Matarlo a mitad
+/// solo obligaba a empezar de cero y dejaba la app sin conversaciones.
+const START_PATIENCE: Duration = Duration::from_secs(300);
+/// Lo que puede callar un gateway vivo antes de darlo por colgado: reiniciarlo corta el turno en marcha.
+const SILENCE_PATIENCE: Duration = Duration::from_secs(60);
+
+fn should_restart(exited: bool, silent: Duration) -> bool {
+    exited || silent >= SILENCE_PATIENCE
+}
+
 fn wait_for(
     port: u16,
     home: &std::path::Path,
@@ -266,7 +276,7 @@ fn free_port() -> Result<u16, String> {
 }
 
 impl Gateway {
-    /// Arranca (o se conecta a) el gateway y espera `/health`. Bloquea hasta 30 s.
+    /// Arranca (o se conecta a) el gateway y espera `/health`. Bloquea mientras el proceso siga arrancando.
     pub fn start() -> Result<Gateway, String> {
         let hive_home = resolve_hive_home()?;
         std::fs::create_dir_all(&hive_home)
@@ -288,7 +298,7 @@ impl Gateway {
             free_port()?
         };
         let child = Arc::new(Mutex::new(Some(spawn_sidecar(port, &hive_home)?)));
-        if let Err(error) = wait_for(port, &hive_home, &child, Duration::from_secs(30)) {
+        if let Err(error) = wait_for(port, &hive_home, &child, START_PATIENCE) {
             if let Some(mut process) = child.lock().ok().and_then(|mut c| c.take()) {
                 let _ = process.kill();
                 let _ = process.wait();
@@ -308,18 +318,25 @@ impl Gateway {
     /// del envoltorio, así que la salida del proceso hijo no basta).
     fn watch(port: u16, home: PathBuf, child: Arc<Mutex<Option<Child>>>, down: Arc<AtomicBool>) {
         thread::spawn(move || {
+            let mut silent_since: Option<Instant> = None;
             loop {
                 thread::sleep(Duration::from_secs(5));
                 if down.load(Ordering::SeqCst) {
                     break;
                 }
                 if compatible(port, &home) {
+                    silent_since = None;
                     continue;
                 }
-                thread::sleep(Duration::from_secs(3));
-                if down.load(Ordering::SeqCst) || compatible(port, &home) {
+                let exited = child.lock().is_ok_and(|mut c| {
+                    c.as_mut()
+                        .is_none_or(|c| !matches!(c.try_wait(), Ok(None)))
+                });
+                let silent = silent_since.get_or_insert_with(Instant::now).elapsed();
+                if down.load(Ordering::SeqCst) || !should_restart(exited, silent) {
                     continue;
                 }
+                silent_since = None;
                 eprintln!("[Hive Agents] el gateway dejó de responder — reiniciándolo");
                 if let Some(mut previous) = child.lock().ok().and_then(|mut c| c.take()) {
                     let _ = previous.kill();
@@ -334,7 +351,7 @@ impl Gateway {
                 };
                 match next {
                     Ok(()) => {
-                        if wait_for(port, &home, &child, Duration::from_secs(30)).is_err() {
+                        if wait_for(port, &home, &child, START_PATIENCE).is_err() {
                             eprintln!("[Hive Agents] el gateway reiniciado no respondió a tiempo");
                         }
                     }
@@ -439,6 +456,13 @@ mod tests {
         .unwrap_err();
         assert!(error.contains("terminó durante el arranque"));
         assert!(start.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn a_slow_gateway_is_left_alone_and_a_dead_or_hung_one_is_restarted() {
+        assert!(!should_restart(false, Duration::from_secs(20)));
+        assert!(should_restart(false, Duration::from_secs(61)));
+        assert!(should_restart(true, Duration::ZERO));
     }
 
     #[test]

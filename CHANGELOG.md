@@ -2,6 +2,12 @@
 
 ## Sin publicar
 
+- **Bee trabaja solo y pide relevo si se atasca.** Descubre las herramientas que necesita en cada turno y, si se atasca, un especialista con sus propias herramientas toma el relevo sabiendo lo ya hecho. También puedes pedirlo tú: «pásaselo a un especialista».
+- **Tus conversaciones ya no parecen perdidas al arrancar.** Si el servicio tarda, la app lo dice, espera hasta 5 minutos y ofrece reintentar.
+- **Las conversaciones siguen** después de cambiar el modelo o los ajustes, o de un rechazo del proveedor.
+- **Pestaña Navegador:** Hive navega en tu Brave, Chrome, Chromium o Edge, en una ventana visible, con vista en vivo y «Parar».
+- **Control del equipo:** elige el monitor, y toma o devuelve el control cuando quieras; Hive se pausa solo si usas el ratón o el teclado.
+
 ## 0.0.10 (2026-12-16)
 
 - **Linux:** el AppImage ya no depende de una descarga en caliente sin fijar: el runtime se baja de una versión concreta, con reintentos y verificación SHA-256, y un fallo puntual de GitHub (504) ya no rompe la compilación.

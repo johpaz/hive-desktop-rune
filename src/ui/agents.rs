@@ -806,22 +806,28 @@ fn hive_map(s: &State, current_id: Option<&str>) -> El {
         .child(col().w_full().padding(12.0).items_center().child(fitted))
 }
 
+/// Un campo de varias líneas de altura fija: un texto largo (un prompt del sistema) se desplaza dentro
+/// de la caja, con la rueda o siguiendo el cursor al escribir, en vez de dibujarse sobre lo de debajo.
 fn area(edit: &rune::TextEdit, key: &str, pick: fn(&mut State) -> &mut rune::TextEdit) -> El {
-    row()
+    col()
         .key(key.to_string())
         .w_full()
-        .h(190.0)
-        .px(10.0)
-        .py(8.0)
+        .h(260.0)
         .radius(radius::SM)
         .fill(th::glass_strong())
         .border(1.0, th::border_base())
+        .clip_rounded(radius::SM)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
         .child(
-            text_input(edit, TextStyle::new(12.0, 400.0).mono().lh(18.0))
-                .key(format!("{key}/input"))
-                .grow(1.0)
-                .color(th::foreground())
-                .on_edit(pick),
+            col().w_full().px(10.0).py(8.0).child(
+                text_input(edit, TextStyle::new(12.0, 400.0).mono().lh(18.0))
+                    .key(format!("{key}/input"))
+                    .w_full()
+                    .color(th::foreground())
+                    .on_edit(pick),
+            ),
         )
 }
 
@@ -956,12 +962,8 @@ fn editor(s: &State) -> El {
                 |s: &mut State| &mut s.settings.agent_form.as_mut().expect("formulario").desc,
             ),
         ))
-        .child(labelled(
-            crate::i18n::t("agents.system_prompt"),
-            area(&f.prompt, "agents/f/prompt", |s: &mut State| {
-                &mut s.settings.agent_form.as_mut().expect("formulario").prompt
-            }),
-        ))
+        .child(labelled(crate::i18n::t("agents.new.engine"), engine(s, f)))
+        .child(labelled(crate::i18n::t("agents.system_prompt"), locked_prompt(f)))
         .child(
             row()
                 .flex_wrap()
@@ -998,9 +1000,343 @@ fn editor(s: &State) -> El {
     if let Some(n) = &s.settings.shown.notice {
         c = c.child(text(n.clone()).font(type_::LABEL).color(th::green()).wrap());
     }
-    c.scroll(ScrollSpec {
-        stick_bottom: false,
-    })
+    // Sin scroll propio: el editor crece con su contenido y lo desplaza la página (o, en estrecho, su contenedor).
+    // Un scroll aquí, dentro del de la página, se quedaba con la rueda sin moverse y «Guardar» no llegaba a verse.
+    c
+}
+
+/// El nombre que se muestra de un proveedor o de un modelo.
+fn shown_name(name: &str, id: &str) -> String {
+    if name.is_empty() { id.to_string() } else { name.to_string() }
+}
+
+/// Proveedor y modelo del agente en edición; en el coordinador, además, darlos a todos los especialistas.
+fn engine(s: &State, f: &AgentForm) -> El {
+    let usable = NewAgent::usable(&s.settings.shown.providers);
+    let prov = usable.iter().find(|p| p.id == f.provider);
+    let models: Vec<&crate::settings::api::Model> = prov
+        .map(|p| p.models.iter().filter(|m| m.for_agent()).collect())
+        .unwrap_or_default();
+    let prov_name = match prov {
+        Some(p) => shown_name(&p.name, &p.id),
+        None if !f.provider.is_empty() => f.provider.clone(),
+        None => crate::i18n::t("agents.pick_provider").into(),
+    };
+    let model_name = match models.iter().find(|m| m.id == f.model) {
+        Some(m) => shown_name(&m.name, &m.id),
+        None if !f.model.is_empty() => f.model.clone(),
+        None => crate::i18n::t("agents.pick_model").into(),
+    };
+    let mut c = col()
+        .w_full()
+        .gap(10.0)
+        .child(pick(
+            f.open == 1,
+            "agents/f/provider",
+            crate::i18n::t("agents.new.provider"),
+            prov_name,
+            usable.iter().map(|p| shown_name(&p.name, &p.id)).collect(),
+            |s| {
+                if let Some(f) = s.settings.agent_form.as_mut() {
+                    f.open = if f.open == 1 { 0 } else { 1 }
+                }
+            },
+            |s, i| {
+                let id = NewAgent::usable(&s.settings.shown.providers)
+                    .get(i)
+                    .map(|p| p.id.clone());
+                if let (Some(id), Some(f)) = (id, s.settings.agent_form.as_mut()) {
+                    if f.provider != id {
+                        f.model.clear();
+                    }
+                    f.provider = id;
+                    f.open = 0;
+                }
+            },
+        ))
+        .child(pick(
+            f.open == 2,
+            "agents/f/model",
+            crate::i18n::t("agents.model"),
+            model_name,
+            models.iter().map(|m| shown_name(&m.name, &m.id)).collect(),
+            |s| {
+                if let Some(f) = s.settings.agent_form.as_mut() {
+                    f.open = if f.open == 2 { 0 } else { 2 }
+                }
+            },
+            |s, i| {
+                let provider = s.settings.agent_form.as_ref().map(|f| f.provider.clone()).unwrap_or_default();
+                let id = NewAgent::usable(&s.settings.shown.providers)
+                    .into_iter()
+                    .find(|p| p.id == provider)
+                    .and_then(|p| p.models.iter().filter(|m| m.for_agent()).nth(i))
+                    .map(|m| m.id.clone());
+                if let (Some(id), Some(f)) = (id, s.settings.agent_form.as_mut()) {
+                    f.model = id;
+                    f.open = 0;
+                }
+            },
+        ));
+    if f.coordinator {
+        let workers = s
+            .settings
+            .shown
+            .agents
+            .iter()
+            .filter(|a| a.id != f.id && a.role != "coordinator")
+            .count();
+        c = c.child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .center_y()
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .gap(3.0)
+                        .child(
+                            text(format!("{} ({workers})", crate::i18n::t("agents.apply_all")))
+                                .font(TextStyle::new(13.0, 600.0))
+                                .color(th::foreground())
+                                .wrap(),
+                        )
+                        .child(
+                            text(crate::i18n::t("agents.apply_all_hint"))
+                                .font(TextStyle::new(11.0, 400.0))
+                                .color(th::text_muted())
+                                .wrap(),
+                        ),
+                )
+                .child(crate::settings::view::switch(
+                    "agents/f/apply-all".into(),
+                    f.apply_all,
+                    |s: &mut State| {
+                        if let Some(f) = s.settings.agent_form.as_mut() {
+                            f.apply_all = !f.apply_all
+                        }
+                    },
+                )),
+        );
+        // El interruptor se apaga al guardar (se aplica una vez): aquí queda dicho que se aplicó.
+        let done = crate::i18n::t("settings.note.agents_engine_all");
+        if s.settings.shown.notice.as_deref() == Some(done) {
+            c = c.child(
+                row()
+                    .key("agents/f/apply-all/done")
+                    .w_full()
+                    .gap(8.0)
+                    .px(10.0)
+                    .py(8.0)
+                    .radius(radius::SM)
+                    .center_y()
+                    .fill(th::green().alpha(0.12))
+                    .border(1.0, th::green().alpha(0.35))
+                    .child(rune::icon(&icons::CHECK, 14.0).color(th::green()))
+                    .child(
+                        text(format!("{done} ({workers})"))
+                            .font(TextStyle::new(12.0, 600.0))
+                            .color(th::green())
+                            .wrap()
+                            .grow(1.0)
+                            .shrink(),
+                    ),
+            );
+        }
+    }
+    if let Some(m) = s.settings.shown.mount.as_ref().filter(|m| m.agent == f.id) {
+        c = c.child(mount_status(m));
+    }
+    c
+}
+
+/// Cómo va el montaje del modelo recién elegido en el servidor de Hive Agents: cargando, listo o por qué no.
+fn mount_status(m: &crate::settings::Mount) -> El {
+    use crate::settings::MountState;
+    let model = m.model.strip_suffix(".gguf").unwrap_or(&m.model);
+    let (tone, lead, label) = match &m.state {
+        MountState::Mounting => (
+            th::amber(),
+            rune_kit::Loader::new()
+                .size(14.0)
+                .color(th::amber())
+                .build(&rune_kit::Kit::neutral(!th::is_light())),
+            crate::i18n::tf("agents.mount.loading", &[("model", model)]),
+        ),
+        MountState::Ready(ms) => (
+            th::green(),
+            rune::icon(&icons::CHECK, 14.0).color(th::green()),
+            crate::i18n::tf("agents.mount.ready", &[("model", model), ("secs", &format!("{}", (ms + 500) / 1000))]),
+        ),
+        MountState::Failed(error) => (
+            th::red(),
+            rune::icon(&icons::X, 14.0).color(th::red()),
+            crate::i18n::tf("agents.mount.failed", &[("model", model), ("err", error)]),
+        ),
+    };
+    let key = match m.state {
+        MountState::Mounting => "agents/f/mount/loading",
+        MountState::Ready(_) => "agents/f/mount/ready",
+        MountState::Failed(_) => "agents/f/mount/failed",
+    };
+    row()
+        .key(key)
+        .w_full()
+        .gap(8.0)
+        .px(10.0)
+        .py(8.0)
+        .radius(radius::SM)
+        .center_y()
+        .fill(tone.alpha(0.12))
+        .border(1.0, tone.alpha(0.35))
+        .child(lead)
+        .child(
+            text(label)
+                .font(TextStyle::new(12.0, 600.0))
+                .color(tone)
+                .wrap()
+                .grow(1.0)
+                .shrink()
+                .selectable(true),
+        )
+}
+
+/// El prompt del sistema, atenuado y de solo lectura: cambiarlo afecta a todo lo que hace el agente en la
+/// app, así que se edita en su propio diálogo ([`prompt_dialog`]).
+fn locked_prompt(f: &AgentForm) -> El {
+    col()
+        .w_full()
+        .gap(8.0)
+        .child(
+            // Se puede leer entero desplazándolo, pero no escribir en él.
+            col()
+                .key("agents/f/prompt")
+                .w_full()
+                .h(140.0)
+                .radius(radius::SM)
+                .fill(th::glass_strong())
+                .border(1.0, th::border_base())
+                .clip_rounded(radius::SM)
+                .opacity(0.5)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(
+                    col().w_full().px(10.0).py(8.0).child(
+                        text(f.prompt.text.clone())
+                            .font(TextStyle::new(12.0, 400.0).mono().lh(18.0))
+                            .color(th::foreground())
+                            .wrap(),
+                    ),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .center_y()
+                .child(
+                    text(crate::i18n::t("agents.prompt_locked"))
+                        .font(TextStyle::new(11.0, 400.0))
+                        .color(th::text_muted())
+                        .wrap()
+                        .grow(1.0)
+                        .shrink(),
+                )
+                .child(
+                    row()
+                        .key("agents/prompt/edit")
+                        .gap(6.0)
+                        .px(12.0)
+                        .py(7.0)
+                        .radius(8.0)
+                        .center_y()
+                        .fill(th::glass_strong())
+                        .border(1.0, th::border_base())
+                        .child(rune::icon(&icons::PENCIL, 13.0).color(th::foreground()))
+                        .child(
+                            text(crate::i18n::t("agents.prompt_edit"))
+                                .font(TextStyle::new(12.5, 600.0))
+                                .color(th::foreground()),
+                        )
+                        .tap(|s: &mut State| {
+                            if let Some(f) = s.settings.agent_form.as_mut() {
+                                f.prompt_draft = Some(rune::TextEdit::new(f.prompt.text.clone()));
+                            }
+                        }),
+                ),
+        )
+}
+
+/// El diálogo para cambiar el prompt del sistema del agente en edición, sobre toda la app y con un aviso
+/// de su alcance. «Guardar prompt» lo guarda en el gateway con el resto del formulario.
+pub fn prompt_dialog(s: &State) -> Vec<El> {
+    let mut layer = Vec::new();
+    let Some(draft) = s.settings.agent_form.as_ref().and_then(|f| f.prompt_draft.as_ref()) else {
+        return layer;
+    };
+    let close = |s: &mut State| {
+        if let Some(f) = s.settings.agent_form.as_mut() {
+            f.prompt_draft = None;
+        }
+    };
+    let button = |key: &'static str, label: &str, fill: Color, fg: Color| {
+        row()
+            .key(key)
+            .px(18.0)
+            .py(10.0)
+            .radius(10.0)
+            .fill(fill)
+            .border(1.0, th::border_base())
+            .center()
+            .child(text(label.to_string()).font(TextStyle::new(13.0, 700.0)).color(fg))
+    };
+    let body = col()
+        .w_full()
+        .padding(16.0)
+        .pt(0.0)
+        .gap(12.0)
+        .child(area(draft, "agents/prompt-dialog/text", |s: &mut State| {
+            s.settings
+                .agent_form
+                .as_mut()
+                .expect("formulario")
+                .prompt_draft
+                .as_mut()
+                .expect("diálogo abierto")
+        }))
+        .child(
+            row()
+                .w_full()
+                .gap(10.0)
+                .justify_end()
+                .child(
+                    button("agents/prompt-dialog/cancel", crate::i18n::t("agents.cancel"), th::glass_strong(), th::foreground())
+                        .tap(close),
+                )
+                .child(
+                    button("agents/prompt-dialog/apply", crate::i18n::t("agents.prompt_dialog.apply"), th::amber(), th::on_amber())
+                        .tap(|s: &mut State| {
+                            if let Some(f) = s.settings.agent_form.as_mut()
+                                && let Some(draft) = f.prompt_draft.take()
+                            {
+                                f.prompt = draft;
+                            }
+                            s.settings.dispatch(Action::SaveAgentForm);
+                        }),
+                ),
+        );
+    rune_kit::Dialog::new("agents/prompt-dialog", crate::i18n::t("agents.prompt_dialog.title"))
+        .open(true)
+        .description(crate::i18n::t("agents.prompt_dialog.warning"))
+        .width(760.0)
+        .fit()
+        .click_outside(false)
+        .on_close(close)
+        .child(body)
+        .build(&rune_kit::Kit::neutral(!th::is_light()), &mut layer);
+    layer
 }
 
 /// Una lista desplegable en línea (como la de HiveLive): título, valor actual y, abierta, las opciones.
@@ -1629,7 +1965,10 @@ pub fn view(s: &State) -> El {
             .grow(1.0)
             .min_h(0.0)
             .padding(16.0)
-            .child(editor(s).w_full().min_h(0.0));
+            .child(editor(s).w_full())
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            });
     }
     let body = match cur {
         None => col()
@@ -1662,6 +2001,7 @@ pub fn view(s: &State) -> El {
         }),
     };
     col()
+        .key("agents/page")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
