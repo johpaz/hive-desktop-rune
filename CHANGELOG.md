@@ -2,6 +2,8 @@
 
 ## Sin publicar
 
+## 0.1.11 (2026-12-28)
+
 - **Bee trabaja solo y pide relevo si se atasca.** Descubre las herramientas que necesita en cada turno y, si se atasca, un especialista con sus propias herramientas toma el relevo sabiendo lo ya hecho. También puedes pedirlo tú: «pásaselo a un especialista».
 - **Tus conversaciones ya no parecen perdidas al arrancar.** Si el servicio tarda, la app lo dice, espera hasta 5 minutos y ofrece reintentar.
 - **Las conversaciones siguen** después de cambiar el modelo o los ajustes, o de un rechazo del proveedor.
