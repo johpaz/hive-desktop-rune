@@ -2,6 +2,13 @@
 
 ## Sin publicar
 
+## 0.1.12 (2026-12-28)
+
+- **Gateway 0.1.9.** Adjuntar en el chat una imagen o un archivo de hasta 10 MB ya no corta la conexión (antes fallaba a partir de unos 750 KB).
+- **Hive Agents:** queda un solo modelo de chat, Qwen4 35B, que también lee imágenes y tiene 500.000 de contexto.
+- **Los turnos ya no se cortan** si el modelo pide una herramienta que no tiene o si un especialista usa la calculadora.
+- **NVIDIA:** se reintenta el error 502 y se retiran de la lista los modelos que ya no existen.
+
 ## 0.1.11 (2026-12-28)
 
 - **Bee trabaja solo y pide relevo si se atasca.** Descubre las herramientas que necesita en cada turno y, si se atasca, un especialista con sus propias herramientas toma el relevo sabiendo lo ya hecho. También puedes pedirlo tú: «pásaselo a un especialista».
