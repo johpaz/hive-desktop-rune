@@ -3,7 +3,7 @@
 ## Sin publicar
 
 - **Estudio de video: eliges cuántos segundos dura el reel** (15, 30, 45, 60, 90 u otra duración de 3 a 90), al crearlo y en «Idea y guion». Antes siempre se creaba con 15 s.
-- **Estudio de video: modo nuevo «Primero tu voz».** Tu voz se genera entera y HeyGen mueve los labios del clip para seguirla. Usa los créditos de tu plan de HeyGen, que se ven antes de aprobar. Necesita un gateway posterior al 0.1.9.
+- **Estudio de video: modo nuevo «Primero tu voz».** Tu voz se genera entera y HeyGen mueve los labios del clip para seguirla. Usa los créditos de tu plan de HeyGen, que se ven antes de aprobar. Con el gateway 0.1.10, ya incluido.
 
 ## 0.1.12 (2026-12-28)
 
