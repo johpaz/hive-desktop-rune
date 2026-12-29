@@ -228,7 +228,7 @@ impl Video {
         self.busy.store(true, Ordering::SeqCst);
         {
             let mut d = data.lock().unwrap();
-            d.notice = Some("La IA está escribiendo… puede tardar unos segundos.".into());
+            d.notice = Some("La IA está escribiendo… puede tardar varios minutos.".into());
             d.writing = Some("La IA está escribiendo…".into());
             d.error = None;
         }
@@ -293,7 +293,8 @@ impl Video {
                     .as_str()
                     .ok_or("El gateway no devolvió la investigación.")?
                     .to_string();
-                for _ in 0..150 {
+                // El gateway ya corta si la IA se queda callada: aquí solo se evita esperar para siempre (30 min).
+                for _ in 0..900 {
                     std::thread::sleep(RESEARCH_POLL);
                     let job = request(&conn, "GET", &format!("/api/video/research/{id}"), None)
                         .map_err(failure)?["job"]
