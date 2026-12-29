@@ -45,7 +45,12 @@ const ALL_TRANSITIONS: [(&str, &str); 15] = [
     ("radial", "video.trans.radial"),
     ("smoothleft", "video.trans.smoothleft"),
 ];
-const MODES: [(&str, &str, &str); 3] = [
+const MODES: [(&str, &str, &str); 4] = [
+    (
+        "lips",
+        "video.mode.lips.title",
+        "video.mode.lips.desc",
+    ),
     (
         "sync",
         "video.mode.sync.title",
@@ -475,6 +480,7 @@ pub fn voice_controls(
         .unwrap_or(&model_id)
         .to_string();
     let summary = match mode.as_str() {
+        "lips" => crate::i18n::tf("video.finish.summary_lips", &[("model", &short)]),
         "sync" => crate::i18n::tf("video.finish.summary_sync", &[("model", &short)]),
         "convert" => crate::i18n::t("video.finish.summary_convert").to_string(),
         _ => crate::i18n::tf("video.finish.summary_narration", &[("model", &short)]),
@@ -527,6 +533,13 @@ pub fn voice_controls(
                 move |s: &mut State| a(s, json!({"mode": m})),
             ))
             .child(hint(if mode == m { name_of(desc) } else { "" }));
+    }
+    // «Primero la voz» usa la cuenta de HeyGen: si falta algo en este equipo, se dice aquí y no a mitad de la producción.
+    if let Some(why) = d.status["lips_missing"].as_str().filter(|_| mode == "lips") {
+        c = c.child(note(
+            &crate::i18n::tf("video.finish.lips_missing", &[("why", why)]),
+            th::amber(),
+        ));
     }
     if uses_tts {
         c = c.child(caption(crate::i18n::t("video.finish.model_caps")));

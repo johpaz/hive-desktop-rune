@@ -2,6 +2,8 @@
 
 ## Sin publicar
 
+- **Estudio de video: modo nuevo «Primero tu voz».** Tu voz se genera entera y HeyGen mueve los labios del clip para seguirla. Usa los créditos de tu plan de HeyGen, que se ven antes de aprobar. Necesita un gateway posterior al 0.1.9.
+
 ## 0.1.12 (2026-12-28)
 
 - **Gateway 0.1.9.** Adjuntar en el chat una imagen o un archivo de hasta 10 MB ya no corta la conexión (antes fallaba a partir de unos 750 KB).

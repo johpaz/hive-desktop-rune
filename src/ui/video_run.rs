@@ -306,6 +306,19 @@ pub fn cost_panel(s: &State, id: &str, p: &Value, producing: bool, dirty: bool) 
                 th::muted_foreground(),
             )),
     );
+    // Los créditos de HeyGen van aparte de los dólares: se ven antes de aprobar y antes de rehacer la voz.
+    for (field, text) in [
+        ("lips_credits", "video.run.lips_credits"),
+        ("lips_redub_credits", "video.run.lips_redub_credits"),
+    ] {
+        let credits = cost[field].as_u64().unwrap_or(0);
+        if credits > 0 {
+            r = r.child(hint(&crate::i18n::tf(
+                text,
+                &[("credits", &credits.to_string())],
+            )));
+        }
+    }
     if dirty {
         r = r.child(note(crate::i18n::t("video.run.unsaved"), th::amber()));
     }
