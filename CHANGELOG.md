@@ -2,6 +2,11 @@
 
 ## Sin publicar
 
+- **Estudio de video: el guion cuenta el tema completo.** Primero planea la historia (pregunta, respuesta, cómo se hace, ejemplo y conclusión) y después las escenas. Si queda corto o una frase no cabe, se corrige solo una vez. Con el próximo gateway.
+- **El texto seleccionado y el cursor se ven también en el tema claro.** Antes eran casi invisibles y parecía que los campos no dejaban seleccionar ni copiar.
+- **WhatsApp por QR: la app avisa del riesgo** (conexión no oficial; WhatsApp podría suspender el número) antes de crear el canal y antes de vincular. Usarlo o no lo decides tú.
+- **Estudio de video: tu voz sigue los labios sonido por sonido,** sin cortes y sin el permiso «Forced Alignment» de ElevenLabs. Con el próximo gateway.
+- **Estudio de video: solo habla tu personaje.** Las demás personas de una escena son extras que no hablan, y un personaje agregado dos veces cuenta como uno. Con el próximo gateway.
 - **Estudio de video: escribir el guion ya no se corta a los 3 minutos** si el modelo es lento y sigue escribiendo. «Investigar y escribir» también espera más.
 - **Estudio de video: eliges cuántos segundos dura el reel** (15, 30, 45, 60, 90 u otra duración de 3 a 90), al crearlo y en «Idea y guion». Antes siempre se creaba con 15 s.
 - **Estudio de video: modo nuevo «Primero tu voz».** Tu voz se genera entera y HeyGen mueve los labios del clip para seguirla. Usa los créditos de tu plan de HeyGen, que se ven antes de aprobar. Con el gateway 0.1.11, ya incluido.

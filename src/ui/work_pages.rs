@@ -3,11 +3,12 @@
 
 use crate::ui::Tap;
 use crate::ui::text;
+use crate::ui::text_input;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use rune::tok::{TextStyle, radius, type_};
-use rune::{Color, El, TextEdit, col, row, text_input};
+use rune::{Color, El, TextEdit, col, row};
 use serde_json::json;
 
 use super::{icons, theme as th};

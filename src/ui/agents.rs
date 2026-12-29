@@ -2,8 +2,9 @@
 
 use crate::ui::Tap;
 use crate::ui::text;
+use crate::ui::text_input;
 use rune::tok::{TextStyle, radius, type_};
-use rune::{Color, El, LineCap, ScrollSpec, Shape, col, row, text_input};
+use rune::{Color, El, LineCap, ScrollSpec, Shape, col, row};
 
 use super::icons;
 use super::theme as th;

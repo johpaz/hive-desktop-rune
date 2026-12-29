@@ -4,13 +4,14 @@
 use std::sync::Arc;
 
 use rune::tok::{TextStyle, radius, type_};
-use rune::{Color, El, TextEdit, col, row, text_input};
+use rune::{Color, El, TextEdit, col, row};
 
 use super::theme as th;
 use crate::State;
 use crate::settings::view::{cardx, mono};
 use crate::ui::Tap;
 use crate::ui::text;
+use crate::ui::text_input;
 
 /// Un color `#RRGGBB` de los datos del reel (blanco si no se entiende).
 pub fn color_of(hex: &str) -> Color {

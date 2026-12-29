@@ -39,5 +39,11 @@ impl Tap for rune::El {
 /// Labels may wrap, including long model IDs and paths, inside their allocated width.
 /// Single-line editors keep their own horizontal caret scrolling.
 pub(crate) fn text(content: impl Into<String>) -> rune::El {
-    rune::text(content).wrap_anywhere().shrink()
+    rune::text(content).wrap_anywhere().shrink().selection_color(theme::selection())
+}
+
+/// Todo campo de texto de la app: el cursor y lo seleccionado se ven en los dos temas.
+/// (Los de rune son blancos: sobre un campo claro no se ven y parece que no deja seleccionar.)
+pub(crate) fn text_input(edit: &rune::TextEdit, style: rune::TextStyle) -> rune::El {
+    rune::text_input(edit, style).caret(theme::foreground(), theme::selection())
 }

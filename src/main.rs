@@ -1,5 +1,6 @@
 //! Fase 3: shell de Hive sobre Rune con chat mínimo contra el gateway.
 use crate::ui::text;
+use crate::ui::text_input;
 mod a2ui;
 mod audio_prefs;
 mod browser;
@@ -35,7 +36,7 @@ use chat::{BootError, Chat, Event};
 use gateway::{Gateway, Status};
 use realtime::{REvent, Realtime};
 use rune::tok::{radius, type_};
-use rune::{AppSpec, Cx, El, ScrollSpec, TextEdit, Tx, col, row, text_input};
+use rune::{AppSpec, Cx, El, ScrollSpec, TextEdit, Tx, col, row};
 use std::sync::{Arc, Mutex};
 
 static GATEWAY: Mutex<Option<Gateway>> = Mutex::new(None);
@@ -10074,6 +10075,10 @@ mod ui_tests {
             "vincular por QR no necesita ningún token"
         );
         assert!(rt.find("chan/add/field/allowed_numbers").is_some());
+        assert!(
+            rt.find("chan/add/wa_risk").is_some(),
+            "el riesgo se dice antes de crear el canal"
+        );
         rt.update_if(|s: &mut State, _| {
             s.settings.add_fields.insert(
                 "allowed_numbers",
@@ -13468,6 +13473,44 @@ mod ui_tests {
             rt.frame(1.0 / 60.0);
             let copied = clipboard.text().map(|t| t.to_string()).unwrap_or_default();
             assert!(copied.contains(expected.trim_end_matches('.')), "{bubble}: copiado {copied:?}");
+        }
+    }
+
+    /// Los campos del Estudio de video se seleccionan y se copian: con el ratón, con Ctrl+A y Ctrl+C.
+    #[test]
+    fn the_video_fields_are_selected_and_copied() {
+        let mut st = State::offline();
+        demo_video(&mut st);
+        st.video_ui.editing_basics = true;
+        st.video_ui.title = TextEdit::new("Mi reel de prueba");
+        st.video_ui.brief = TextEdit::new("Una idea con varias palabras para copiar entera sin perder nada.");
+        let mut rt = Runtime::new(st, view, (1100.0, 900.0), Env { system_dark: false, scale: 1.0 });
+        rt.frame(0.0);
+        let clipboard = rune::clipboard::memory();
+        rt.use_clipboard(&clipboard);
+        let ctrl = |c: char| rune::KeyEvent { key: rune::Key::Command(c), mods: rune::Mods { cmd: true, ..rune::Mods::default() } };
+        for (field, whole) in [("video/p1/title", "Mi reel de prueba"), ("video/p1/brief", "Una idea con varias palabras")] {
+            let e = rt.elements().into_iter().find(|e| e.path.ends_with(field)).unwrap_or_else(|| panic!("no hay {field}"));
+            println!("{field} {:?}", e.rect);
+            let (x, y) = (e.rect[0] + 2.0, e.rect[1] + 11.0);
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            for k in 1..=6 {
+                rt.pointer_move(x + 20.0 * k as f32, y);
+                rt.frame(1.0 / 60.0);
+            }
+            rt.pointer_up(x + 120.0, y);
+            rt.frame(1.0 / 60.0);
+            rt.key(ctrl('c'));
+            rt.frame(1.0 / 60.0);
+            let dragged = clipboard.text().map(|t| t.to_string()).unwrap_or_default();
+            println!("arrastrado {dragged:?}");
+            assert!(dragged.len() > 5 && whole.starts_with(&dragged[..5]), "{field}: {dragged:?}");
+            rt.key(ctrl('a'));
+            rt.key(ctrl('c'));
+            rt.frame(1.0 / 60.0);
+            let all = clipboard.text().map(|t| t.to_string()).unwrap_or_default();
+            assert!(all.starts_with(whole), "{field}: {all:?}");
         }
     }
 }

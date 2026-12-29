@@ -10,7 +10,7 @@ BIN="$ROOT/bin/hive-gateway-rust$EXT"
 if [ -x "$BIN" ] && grep -q "\"hive-gateway-rust $VERSION " "$ROOT/.crates2.json" 2>/dev/null; then
   echo "hive-gateway-rust $VERSION ya instalado" >&2
 else
-  # `whatsapp-qr` va apagada por defecto en el crate: la app la necesita para vincular WhatsApp por QR.
+  # `whatsapp-qr` va apagada por defecto en el crate hasta la 0.1.11: la app la necesita para vincular WhatsApp por QR.
   cargo install hive-gateway-rust --version "=$VERSION" --locked --features whatsapp-qr --root "$ROOT" >&2
 fi
 echo "$PWD/$BIN"

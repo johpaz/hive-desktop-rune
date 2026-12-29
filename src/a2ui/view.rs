@@ -6,7 +6,9 @@ use std::collections::{HashMap, HashSet};
 
 use rune::color::hex;
 use rune::tok::{radius, type_};
-use rune::{El, TextEdit, col, el, row, text, text_input};
+use rune::{El, TextEdit, col, el, row, text};
+
+use crate::ui::text_input;
 use serde_json::{Value, json};
 
 use super::model::*;

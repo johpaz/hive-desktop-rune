@@ -102,6 +102,10 @@ pub fn amber() -> Color {
 pub fn blue() -> Color {
     pick(hsl(217.0, 91.0, 60.0), hsl(221.0, 83.0, 45.0))
 }
+/// El resaltado del texto seleccionado.
+pub fn selection() -> Color {
+    blue().alpha(0.35)
+}
 pub fn blue_dark() -> Color {
     hsl(221.0, 83.0, 53.0)
 }

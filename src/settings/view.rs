@@ -3,8 +3,9 @@
 
 use crate::ui::Tap;
 use crate::ui::text;
+use crate::ui::text_input;
 use rune::tok::{TextStyle, radius, type_};
-use rune::{Color, El, ScrollSpec, TextEdit, col, row, text_input};
+use rune::{Color, El, ScrollSpec, TextEdit, col, row};
 
 use super::{Action, Tab, api::Provider};
 use crate::State;
@@ -1809,6 +1810,7 @@ fn channel_config(s: &State, ch: &super::api::Channel, inner_width: f32) -> El {
             .filter(|w| w.channel == ch.id);
         let waiting = wa.is_some_and(|w| matches!(w.status.as_str(), "starting" | "qr"));
         let wid = ch.id.clone();
+        c = c.child(wa_risk(&format!("chan/{}/wa_risk", ch.id)));
         c = c.child(button(
             if waiting {
                 crate::i18n::t("settings.channels.waiting_scan")
@@ -1987,6 +1989,16 @@ fn channel_config(s: &State, ch: &super::api::Channel, inner_width: f32) -> El {
     c
 }
 
+/// Lo que la persona debe saber antes de usar WhatsApp por QR: decide ella, informada.
+fn wa_risk(key: &str) -> El {
+    rune::el().key(key.to_string()).w_full().child(
+        text(crate::i18n::t("settings.channels.wa_risk"))
+            .font(type_::LABEL)
+            .color(th::amber())
+            .wrap(),
+    )
+}
+
 /// Formulario «Nuevo canal»: el tipo y los datos que pide ese tipo.
 fn add_channel(s: &State) -> El {
     let accent = th::amber();
@@ -2019,6 +2031,9 @@ fn add_channel(s: &State) -> El {
         )
         .child(kinds);
     if let Some(kind) = chosen {
+        if kind == "whatsapp_qr" {
+            c = c.child(wa_risk("chan/add/wa_risk"));
+        }
         for f in super::channel_fields(kind) {
             let temp = super::blank(f.secret);
             let edit = s.settings.add_fields.get(f.key).unwrap_or(&temp);

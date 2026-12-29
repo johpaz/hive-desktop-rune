@@ -13,7 +13,7 @@ name: Release
 #
 # El sidecar hive-gateway-rust (versión fijada en el archivo GATEWAY_VERSION) se descarga del release público
 # del SDK y se verifica con su SHA256SUMS; si ese release aún no existe, o su binario no trae WhatsApp por QR (la feature
-# `whatsapp-qr` va apagada por defecto en el crate), se instala desde crates.io con esa feature. Un gateway sin WhatsApp
+# `whatsapp-qr` va apagada por defecto en el crate hasta la 0.1.11), se instala desde crates.io con esa feature. Un gateway sin WhatsApp
 # por QR no llega nunca a un instalador: el paso lo comprueba y falla.
 on:
   push:
