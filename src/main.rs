@@ -8524,6 +8524,7 @@ mod ui_tests {
                         ),
                         (Some("Mi reel"), Some("720p"), Some("swiss"))
                     );
+                    assert_eq!(b["target_seconds"], 45);
                     (201, json!({"ok": true, "project": {"id": "nuevo"}}))
                 }
                 ("GET", "/api/video/status") => {
@@ -8573,8 +8574,19 @@ mod ui_tests {
         );
         rt.update_if(|s: &mut State, _| {
             s.video_ui.new_title = TextEdit::new("Mi reel");
+            s.video_ui.new_target = TextEdit::new("200");
             true
         });
+        // una duración que el gateway no admite se avisa sin crear nada; un toque en un botón la arregla
+        click(&mut rt, "video/new/create");
+        assert_eq!(
+            rt.state.video.shown.error.as_deref(),
+            Some("Escribe una duración para el reel entre 3 y 90 segundos.")
+        );
+        assert_eq!(rt.state.video_ui.new_title.text, "Mi reel");
+        assert!(rt.find("video/new/target/other").is_some());
+        click(&mut rt, "video/new/target/45");
+        assert_eq!(rt.state.video_ui.new_target.text, "45");
         click(&mut rt, "video/new/create");
         settle_video(&mut rt, |s| s.video.shown.projects.len() == 1);
         assert_eq!(rt.state.video.shown.projects[0]["title"], "Mi reel");
@@ -9467,6 +9479,7 @@ mod ui_tests {
         let calls = log.lock().unwrap().clone();
         let sent = calls.iter().find(|(_, p, _)| p == "/api/video/improve").expect("llamó a improve");
         assert!(sent.2.contains("ia para estudiar"), "{}", sent.2);
+        assert!(sent.2.contains("\"target_seconds\":15"), "{}", sent.2);
     }
 
     #[test]
@@ -9534,6 +9547,11 @@ mod ui_tests {
         });
         assert_eq!(rt.state.video_ui.title.text, "Aprende IA hoy");
         assert_eq!(rt.state.video_ui.brief.text, "Una idea clara.");
+        // sin guardar todavía, el guion ya se pide con la duración elegida
+        assert_eq!(rt.state.video_ui.target.text, "15");
+        click(&mut rt, "video/r1/target/60");
+        assert!(rt.state.video_ui.dirty());
+        assert_eq!(rt.state.video_ui.save_body()["target_seconds"], 60);
         click(&mut rt, "video/r1/ai/script");
         settle_video(&mut rt, |s| {
             s.video
@@ -9542,6 +9560,9 @@ mod ui_tests {
                 .as_deref()
                 .is_some_and(|n| n.starts_with("Escenas propuestas"))
         });
+        let calls = log.lock().unwrap().clone();
+        let sent = calls.iter().find(|(_, p, _)| p == "/api/video/script").expect("pidió el guion");
+        assert!(sent.2.contains("\"target_seconds\":60"), "{}", sent.2);
         rt.update_if(|s: &mut State, _| {
             let p = s.video.project("r1").cloned();
             s.video_ui.sync_with(p.as_ref());

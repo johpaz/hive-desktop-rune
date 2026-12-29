@@ -267,6 +267,9 @@ pub struct VideoUi {
     pub new_res: &'static str,
     pub new_aspect: &'static str,
     pub new_preset: &'static str,
+    /// Segundos que se quieren para el reel: al crearlo y en el que está abierto.
+    pub new_target: TextEdit,
+    pub target: TextEdit,
     pub new_narrator: Option<String>,
     pub title: TextEdit,
     pub brief: TextEdit,
@@ -315,6 +318,8 @@ impl Default for VideoUi {
             new_res: "720p",
             new_aspect: "9:16",
             new_preset: "swiss",
+            new_target: TextEdit::new("15"),
+            target: TextEdit::new(""),
             new_narrator: None,
             title: TextEdit::new(""),
             brief: TextEdit::new(""),
@@ -408,6 +413,7 @@ impl VideoUi {
         }
         self.title = TextEdit::new(p["title"].as_str().unwrap_or_default());
         self.brief = TextEdit::new(p["brief"].as_str().unwrap_or_default());
+        self.target = TextEdit::new(&p["target_seconds"].as_f64().unwrap_or(15.0).round().to_string());
         self.mood = TextEdit::new(p["style"]["music"]["mood"].as_str().unwrap_or_default());
         self.scenes = p["scenes"]
             .as_array()
@@ -434,8 +440,11 @@ impl VideoUi {
 
     /// Lo que se guarda al pulsar «Guardar cambios».
     pub fn save_body(&self) -> Value {
+        // Una duración que no sirve se manda tal cual: el gateway la rechaza y dice entre cuánto y cuánto.
+        let target = reel_seconds(&self.target.text).map_or(json!(self.target.text.trim()), |n| json!(n));
         json!({
             "title": self.title.text.trim(), "brief": self.brief.text.trim(),
+            "target_seconds": target,
             "script": self.script.text,
             "style": {"music": {"mood": self.mood.text.trim()}},
             "characters": self.chars.iter().map(CharEdit::to_json).collect::<Vec<_>>(),
@@ -483,9 +492,56 @@ pub(super) fn act(
     }
 }
 
+/// Duraciones que se ofrecen con un toque; cualquier otra se escribe.
+const TARGETS: [&str; 5] = ["15", "30", "45", "60", "90"];
+
+/// Los segundos escritos para el reel, si están entre los que admite el gateway (3 a 90).
+fn reel_seconds(text: &str) -> Option<i64> {
+    let n = text.trim().replace(',', ".").parse::<f64>().ok()?;
+    (3.0..=90.0).contains(&n).then(|| n.round() as i64)
+}
+
+/// Los segundos del reel, o el aviso de que falta una duración válida.
+fn need_seconds(s: &mut State, text: &str) -> Option<i64> {
+    let n = reel_seconds(text);
+    if n.is_none() {
+        s.video.shown.error = Some(crate::i18n::t("video.f.target_bad").into());
+    }
+    n
+}
+
+/// «Duración del reel»: botones con las más usadas y un campo para otra.
+fn target_picker(
+    value: &TextEdit,
+    key: &str,
+    at: impl Fn(&mut State) -> &mut TextEdit + Copy + 'static,
+) -> El {
+    let mut quick = row().gap(8.0).flex_wrap();
+    for n in TARGETS {
+        quick = quick.child(pill(
+            format!("{n} s"),
+            format!("{key}/{n}"),
+            value.text.trim() == n,
+            move |s: &mut State| *at(s) = TextEdit::new(n),
+        ));
+    }
+    col()
+        .w_full()
+        .gap(8.0)
+        .child(label(crate::i18n::t("video.f.target_caps")))
+        .child(quick)
+        .child(hint(crate::i18n::t("video.f.target_custom")))
+        .child(field(value, format!("{key}/other"), "15", at))
+        .child(hint(crate::i18n::t("video.f.target_hint")))
+}
+
 /// Pide a la IA que mejore el título y la idea, o que proponga el guion y las escenas con lo que hay escrito.
 fn ask_ai(s: &mut State, project: &Value, script: bool) {
     let Some(conn) = s.settings.conn.clone() else {
+        return;
+    };
+    let typed = s.video_ui.target.text.clone();
+    let Some(target) = need_seconds(s, &typed) else {
         return;
     };
     let u = &s.video_ui;
@@ -506,7 +562,7 @@ fn ask_ai(s: &mut State, project: &Value, script: bool) {
     };
     let body = json!({
         "title": u.title.text.trim(), "brief": u.brief.text.trim(), "aspect_ratio": project["aspect_ratio"],
-        "target_seconds": project["target_seconds"], "characters": characters, "mode": mode,
+        "target_seconds": target, "characters": characters, "mode": mode,
     });
     let slot = s.video_ui.ai.clone();
     let (path, kind) = if script {
@@ -529,7 +585,11 @@ fn ask_new(s: &mut State, research: bool) {
         s.video.shown.error = Some(crate::i18n::t("video.ai.write_first").into());
         return;
     }
-    let body = json!({"title": title, "brief": brief, "aspect_ratio": u.new_aspect, "target_seconds": 30, "characters": []});
+    let (aspect, typed) = (u.new_aspect, u.new_target.text.clone());
+    let Some(target) = need_seconds(s, &typed) else {
+        return;
+    };
+    let body = json!({"title": title, "brief": brief, "aspect_ratio": aspect, "target_seconds": target, "characters": []});
     let slot = s.video_ui.ai.clone();
     if research {
         s.video.research(&conn, body, slot);
@@ -543,6 +603,10 @@ fn research_ai(s: &mut State, project: &Value) {
     let Some(conn) = s.settings.conn.clone() else {
         return;
     };
+    let typed = s.video_ui.target.text.clone();
+    let Some(target) = need_seconds(s, &typed) else {
+        return;
+    };
     let u = &s.video_ui;
     let names: Vec<Value> = project["characters"]
         .as_array()
@@ -550,7 +614,7 @@ fn research_ai(s: &mut State, project: &Value) {
         .flatten()
         .map(|c| c["name"].clone())
         .collect();
-    let body = json!({"title": u.title.text.trim(), "brief": u.brief.text.trim(), "aspect_ratio": project["aspect_ratio"], "target_seconds": project["target_seconds"], "characters": names});
+    let body = json!({"title": u.title.text.trim(), "brief": u.brief.text.trim(), "aspect_ratio": project["aspect_ratio"], "target_seconds": target, "characters": names});
     let slot = s.video_ui.ai.clone();
     s.video.research(&conn, body, slot);
 }
@@ -956,6 +1020,9 @@ fn new_reel(s: &State) -> El {
             },
             |s| &mut s.video_ui.new_brief,
         ))
+        .child(target_picker(&u.new_target, "video/new/target", |s| {
+            &mut s.video_ui.new_target
+        }))
         .child(label(crate::i18n::t("video.ai.caps")))
         .child(
             row()
@@ -1051,7 +1118,12 @@ fn new_reel(s: &State) -> El {
                 s.video.shown.error = Some(crate::i18n::t("video.need_title").into());
                 return;
             }
-            let body = create_body(
+            let typed = u.new_target.text.clone();
+            let Some(target) = need_seconds(s, &typed) else {
+                return;
+            };
+            let u = &s.video_ui;
+            let mut body = create_body(
                 &title,
                 &u.new_brief.text,
                 u.new_res,
@@ -1059,6 +1131,7 @@ fn new_reel(s: &State) -> El {
                 u.new_preset,
                 u.new_narrator.as_deref(),
             );
+            body["target_seconds"] = json!(target);
             let created = s.video_ui.created.clone();
             if let Some(c) = s.settings.conn.clone() {
                 s.video.create(&c, body, created);
@@ -1369,6 +1442,9 @@ fn editor(s: &State, p: &Value) -> El {
             .max_w((s.content_width() - 96.0).max(0.0)),
         );
     idea = idea
+        .child(target_picker(&u.target, &format!("video/{id}/target"), |s| {
+            &mut s.video_ui.target
+        }))
         .child(label(crate::i18n::t("video.ai.caps")))
         .child(writer)
         .child(label(crate::i18n::t("video.script_caps")))
