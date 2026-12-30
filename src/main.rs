@@ -5956,13 +5956,17 @@ mod ui_tests {
     fn saving_or_verifying_an_empty_key_sends_nothing() {
         let (port, _server) = fake_http(|_, p, _, _| (200, lists(p)), 0);
         let mut rt = settings_rt(port, Tab::Providers);
-        click(&mut rt, "prov/openai/save");
-        click(&mut rt, "prov/openai/verify");
-        let d = rt.state.settings.data.lock().unwrap().clone();
-        assert_eq!(
-            (d.busy, d.notice.as_deref()),
-            (0, Some("Escribe la clave primero"))
-        );
+        let missing = Some((
+            "openai".to_string(),
+            false,
+            "Escribe la clave primero".to_string(),
+        ));
+        for button in ["prov/openai/save", "prov/openai/verify"] {
+            rt.state.settings.data.lock().unwrap().key_result = None;
+            click(&mut rt, button);
+            let d = rt.state.settings.data.lock().unwrap().clone();
+            assert_eq!((d.busy, d.key_result), (0, missing.clone()), "{button}");
+        }
     }
 
     #[test]
@@ -6001,7 +6005,8 @@ mod ui_tests {
     #[test]
     fn a_channel_configuration_is_sent_through_reconnect_and_the_secrets_are_cleared() {
         let (port, server) = fake_http(|_, p, _, _| (200, lists(p)), 4);
-        let mut rt = settings_rt(port, Tab::Channels);
+        // Alta: la tarjeta abierta es larga y el botón de guardar debe quedar a la vista para recibir el clic.
+        let mut rt = settings_rt_sized(port, Tab::Channels, (1100.0, 1600.0));
         assert!(
             rt.find("chan/telegram/field/bot_token").is_some()
                 && rt.find("chan/telegram/field/allowed_chat_ids").is_some(),
@@ -8452,6 +8457,7 @@ mod ui_tests {
         // El servidor falso devolvió la lista vacía: se vuelve a poner la de ejemplo para seguir probando.
         rt.update_if(|s: &mut State, _| {
             demo_work_data_tasks_only(s);
+            s.screen = Screen::Cron; // los datos de ejemplo vuelven al chat
             true
         });
         for _ in 0..30 {
@@ -8464,6 +8470,7 @@ mod ui_tests {
         assert_eq!(rt.state.sys.shown.notice.as_deref(), Some("Tarea lanzada"));
         rt.update_if(|s: &mut State, _| {
             demo_work_data_tasks_only(s);
+            s.screen = Screen::Cron; // los datos de ejemplo vuelven al chat
             true
         });
         for _ in 0..30 {

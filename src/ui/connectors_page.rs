@@ -9,9 +9,9 @@ use std::collections::HashMap;
 
 use super::{icons, theme as th};
 use crate::State;
-use crate::connectors::{CONFIRM_MODES, Confirm, Connector};
+use crate::connectors::{CONFIRM_MODES, Confirm, Connector, StatusFilter};
 use crate::i18n::{t, tn};
-use crate::settings::view::{button, chip, header, pill};
+use crate::settings::view::{button, chip, field, header, pill};
 
 /// Logos de los servicios (ver `assets/connectors/ATTRIBUTION.md`), por id del catálogo. Sin logo, la tarjeta usa la inicial.
 const LOGOS: &[(&str, &[u8])] = &[
@@ -24,21 +24,74 @@ const LOGOS: &[(&str, &[u8])] = &[
         include_bytes!("../../assets/connectors/airtable.png"),
     ),
     (
+        "amplitude",
+        include_bytes!("../../assets/connectors/amplitude.png"),
+    ),
+    (
+        "apollo",
+        include_bytes!("../../assets/connectors/apollo.png"),
+    ),
+    (
         "atlassian",
         include_bytes!("../../assets/connectors/atlassian.png"),
+    ),
+    ("attio", include_bytes!("../../assets/connectors/attio.png")),
+    (
+        "basecamp",
+        include_bytes!("../../assets/connectors/basecamp.png"),
+    ),
+    ("bitly", include_bytes!("../../assets/connectors/bitly.png")),
+    ("brevo", include_bytes!("../../assets/connectors/brevo.png")),
+    (
+        "buffer",
+        include_bytes!("../../assets/connectors/buffer.png"),
+    ),
+    (
+        "buildkite",
+        include_bytes!("../../assets/connectors/buildkite.png"),
+    ),
+    (
+        "calcom",
+        include_bytes!("../../assets/connectors/calcom.png"),
     ),
     ("canva", include_bytes!("../../assets/connectors/canva.png")),
     (
         "clickup",
         include_bytes!("../../assets/connectors/clickup.png"),
     ),
+    ("close", include_bytes!("../../assets/connectors/close.png")),
     (
         "cloudflare",
         include_bytes!("../../assets/connectors/cloudflare.png"),
     ),
     (
+        "cloudinary",
+        include_bytes!("../../assets/connectors/cloudinary.png"),
+    ),
+    (
+        "contentful",
+        include_bytes!("../../assets/connectors/contentful.png"),
+    ),
+    (
+        "context7",
+        include_bytes!("../../assets/connectors/context7.png"),
+    ),
+    ("craft", include_bytes!("../../assets/connectors/craft.png")),
+    (
+        "fathom",
+        include_bytes!("../../assets/connectors/fathom.png"),
+    ),
+    (
         "fireflies",
         include_bytes!("../../assets/connectors/fireflies.png"),
+    ),
+    (
+        "gitlab",
+        include_bytes!("../../assets/connectors/gitlab.png"),
+    ),
+    (
+        "gocardless",
+        include_bytes!("../../assets/connectors/gocardless.png"),
     ),
     (
         "google-calendar",
@@ -53,8 +106,30 @@ const LOGOS: &[(&str, &[u8])] = &[
         include_bytes!("../../assets/connectors/google-gmail.png"),
     ),
     (
+        "grafana",
+        include_bytes!("../../assets/connectors/grafana.png"),
+    ),
+    (
         "granola",
         include_bytes!("../../assets/connectors/granola.png"),
+    ),
+    ("guru", include_bytes!("../../assets/connectors/guru.png")),
+    ("hex", include_bytes!("../../assets/connectors/hex.png")),
+    (
+        "heygen",
+        include_bytes!("../../assets/connectors/heygen.png"),
+    ),
+    (
+        "honeycomb",
+        include_bytes!("../../assets/connectors/honeycomb.png"),
+    ),
+    (
+        "huggingface",
+        include_bytes!("../../assets/connectors/huggingface.png"),
+    ),
+    (
+        "incident-io",
+        include_bytes!("../../assets/connectors/incident-io.png"),
     ),
     (
         "intercom",
@@ -65,12 +140,30 @@ const LOGOS: &[(&str, &[u8])] = &[
         include_bytes!("../../assets/connectors/jotform.png"),
     ),
     (
+        "klaviyo",
+        include_bytes!("../../assets/connectors/klaviyo.png"),
+    ),
+    (
+        "launchdarkly",
+        include_bytes!("../../assets/connectors/launchdarkly.png"),
+    ),
+    (
         "linear",
         include_bytes!("../../assets/connectors/linear.png"),
     ),
+    ("lucid", include_bytes!("../../assets/connectors/lucid.png")),
+    (
+        "mailerlite",
+        include_bytes!("../../assets/connectors/mailerlite.png"),
+    ),
+    ("make", include_bytes!("../../assets/connectors/make.png")),
     (
         "mercado-pago",
         include_bytes!("../../assets/connectors/mercado-pago.png"),
+    ),
+    (
+        "metricool",
+        include_bytes!("../../assets/connectors/metricool.png"),
     ),
     ("miro", include_bytes!("../../assets/connectors/miro.png")),
     (
@@ -90,13 +183,37 @@ const LOGOS: &[(&str, &[u8])] = &[
         "notion",
         include_bytes!("../../assets/connectors/notion.png"),
     ),
+    ("otter", include_bytes!("../../assets/connectors/otter.png")),
     (
         "paypal",
         include_bytes!("../../assets/connectors/paypal.png"),
     ),
+    ("plaid", include_bytes!("../../assets/connectors/plaid.png")),
+    ("plane", include_bytes!("../../assets/connectors/plane.png")),
+    (
+        "planetscale",
+        include_bytes!("../../assets/connectors/planetscale.png"),
+    ),
     (
         "posthog",
         include_bytes!("../../assets/connectors/posthog.png"),
+    ),
+    (
+        "postman",
+        include_bytes!("../../assets/connectors/postman.png"),
+    ),
+    (
+        "prisma",
+        include_bytes!("../../assets/connectors/prisma.png"),
+    ),
+    ("ramp", include_bytes!("../../assets/connectors/ramp.png")),
+    (
+        "readai",
+        include_bytes!("../../assets/connectors/readai.png"),
+    ),
+    (
+        "sanity",
+        include_bytes!("../../assets/connectors/sanity.png"),
     ),
     (
         "semrush",
@@ -107,6 +224,14 @@ const LOGOS: &[(&str, &[u8])] = &[
         include_bytes!("../../assets/connectors/sentry.png"),
     ),
     (
+        "square",
+        include_bytes!("../../assets/connectors/square.png"),
+    ),
+    (
+        "statsig",
+        include_bytes!("../../assets/connectors/statsig.png"),
+    ),
+    (
         "stripe",
         include_bytes!("../../assets/connectors/stripe.png"),
     ),
@@ -115,18 +240,41 @@ const LOGOS: &[(&str, &[u8])] = &[
         include_bytes!("../../assets/connectors/supabase.png"),
     ),
     (
+        "supermetrics",
+        include_bytes!("../../assets/connectors/supermetrics.png"),
+    ),
+    ("tally", include_bytes!("../../assets/connectors/tally.png")),
+    (
+        "ticktick",
+        include_bytes!("../../assets/connectors/ticktick.png"),
+    ),
+    ("tldv", include_bytes!("../../assets/connectors/tldv.png")),
+    (
         "todoist",
         include_bytes!("../../assets/connectors/todoist.png"),
+    ),
+    (
+        "typeform",
+        include_bytes!("../../assets/connectors/typeform.png"),
     ),
     (
         "vercel",
         include_bytes!("../../assets/connectors/vercel.png"),
     ),
+    ("vidiq", include_bytes!("../../assets/connectors/vidiq.png")),
     (
         "webflow",
         include_bytes!("../../assets/connectors/webflow.png"),
     ),
+    (
+        "windsor",
+        include_bytes!("../../assets/connectors/windsor.png"),
+    ),
     ("wix", include_bytes!("../../assets/connectors/wix.png")),
+    (
+        "wordpress",
+        include_bytes!("../../assets/connectors/wordpress.png"),
+    ),
     (
         "zapier",
         include_bytes!("../../assets/connectors/zapier.png"),
@@ -147,6 +295,7 @@ const CATEGORY_ORDER: &[&str] = &[
     "diseno",
     "desarrollo",
     "datos",
+    "ventas",
     "reuniones",
     "soporte",
     "finanzas",
@@ -154,7 +303,9 @@ const CATEGORY_ORDER: &[&str] = &[
     "google",
 ];
 
-fn group_by_category(list: &[Connector]) -> Vec<(String, Vec<&Connector>)> {
+fn group_by_category<'a>(
+    list: impl IntoIterator<Item = &'a Connector>,
+) -> Vec<(String, Vec<&'a Connector>)> {
     let mut groups: Vec<(String, Vec<&Connector>)> = Vec::new();
     for c in list {
         match groups.iter_mut().find(|(k, _)| *k == c.category) {
@@ -477,6 +628,57 @@ fn set_confirm(s: &mut State, id: &str, mode: Confirm) {
     }
 }
 
+/// El buscador y las dos filas de filtros: por estado y por categoría.
+fn filters(s: &State) -> El {
+    let c = &s.connectors;
+    let all = &c.shown.connectors;
+    let on = all.iter().filter(|x| x.connected()).count();
+    let mut status = row().w_full().gap(8.0).flex_wrap();
+    for (filter, code, label, count) in [
+        (StatusFilter::All, "all", "connectors.all", all.len()),
+        (StatusFilter::On, "on", "connectors.status.connected", on),
+        (
+            StatusFilter::Off,
+            "off",
+            "connectors.status.disconnected",
+            all.len() - on,
+        ),
+    ] {
+        status = status.child(pill(
+            format!("{} ({count})", t(label)),
+            format!("connectors/status/{code}"),
+            c.status_filter == filter,
+            move |s: &mut State| s.connectors.status_filter = filter,
+        ));
+    }
+    let mut categories = row().w_full().gap(8.0).flex_wrap();
+    for (category, _) in group_by_category(all) {
+        let active = c.category_filter.as_ref() == Some(&category);
+        let label = category_label(&category);
+        let key = format!("connectors/category/{category}");
+        // Tocar la categoría activa la quita.
+        categories = categories.child(pill(label, key, active, move |s: &mut State| {
+            s.connectors.category_filter = (!active).then(|| category.clone());
+        }));
+    }
+    col()
+        .w_full()
+        .gap(12.0)
+        .child(
+            row()
+                .w(360.0)
+                .max_w((s.content_width() - 56.0).max(0.0))
+                .child(field(
+                    &c.query,
+                    "connectors/search".into(),
+                    t("connectors.search"),
+                    |s: &mut State| &mut s.connectors.query,
+                )),
+        )
+        .child(status)
+        .child(categories)
+}
+
 pub fn view(s: &State) -> El {
     let d = &s.connectors.shown;
     let mut content = col().w_full().gap(22.0).child(header(
@@ -523,7 +725,14 @@ pub fn view(s: &State) -> El {
             "connectors.loading"
         })));
     }
-    for (category, items) in group_by_category(&d.connectors) {
+    let visible = s.connectors.visible();
+    if !d.connectors.is_empty() {
+        content = content.child(filters(s));
+        if visible.is_empty() {
+            content = content.child(super::work_pages::empty(t("connectors.no_match")));
+        }
+    }
+    for (category, items) in group_by_category(visible) {
         let mut grid = row().w_full().gap(16.0).flex_wrap();
         for c in items {
             grid = grid.child(card(s, c));

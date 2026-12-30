@@ -77,6 +77,32 @@ impl Connector {
     }
 }
 
+/// Filtro por estado: `Off` reúne todo lo que aún no se puede usar (sin conectar, sin autorización o con error).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StatusFilter {
+    #[default]
+    All,
+    On,
+    Off,
+}
+
+/// Minúsculas y sin tildes, para que «diseno» encuentre «Diseño».
+fn fold(s: &str) -> String {
+    s.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' => 'a',
+            'é' | 'è' | 'ê' => 'e',
+            'í' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' => 'o',
+            'ú' | 'ü' => 'u',
+            'ñ' => 'n',
+            'ç' => 'c',
+            c => c,
+        })
+        .collect()
+}
+
 fn text(v: &Value, k: &str) -> String {
     v[k].as_str().unwrap_or("").to_string()
 }
@@ -157,6 +183,10 @@ pub struct Connectors {
     pub expanded: BTreeSet<String>,
     /// El conector que está pidiendo confirmación para desconectarse.
     pub confirm_disconnect: Option<String>,
+    /// Buscador y filtros de la página (solo de la vista).
+    pub query: rune::TextEdit,
+    pub status_filter: StatusFilter,
+    pub category_filter: Option<String>,
 }
 
 fn fail(data: &Arc<Mutex<Data>>, e: ApiError) {
@@ -225,6 +255,29 @@ fn wait_connected(conn: &Conn, id: &str, cancel: &AtomicBool) -> Result<(), Stri
 }
 
 impl Connectors {
+    /// Los conectores que pasan el buscador (todas las palabras, en el nombre o la descripción) y los filtros.
+    pub fn visible(&self) -> Vec<&Connector> {
+        let query = fold(&self.query.text);
+        self.shown
+            .connectors
+            .iter()
+            .filter(|c| match self.status_filter {
+                StatusFilter::All => true,
+                StatusFilter::On => c.connected(),
+                StatusFilter::Off => !c.connected(),
+            })
+            .filter(|c| {
+                self.category_filter
+                    .as_ref()
+                    .is_none_or(|k| *k == c.category)
+            })
+            .filter(|c| {
+                let hay = fold(&format!("{} {}", c.name, c.description));
+                query.split_whitespace().all(|w| hay.contains(w))
+            })
+            .collect()
+    }
+
     pub fn sync(&mut self) -> bool {
         let now = self.data.lock().unwrap().clone();
         if now == self.shown {
@@ -377,6 +430,30 @@ mod tests {
             {"id": "linear", "name": "Linear", "description": "Issues", "category": "dev", "kind": "mcp-oauth", "status": "disconnected", "toolsCount": 0, "tools": [], "confirmMode": "writes"},
             {"id": "google-gmail", "name": "Gmail", "description": "Correo", "category": "google", "kind": "nativo", "status": "disconnected", "toolsCount": 0, "tools": [], "confirmMode": "writes", "available": false}
         ]})
+    }
+
+    #[test]
+    fn search_and_filters_combine() {
+        let mut c = Connectors::default();
+        c.seed(Data {
+            connectors: parse(&catalog()),
+            loaded: true,
+            ..Default::default()
+        });
+        let ids = |c: &Connectors| c.visible().iter().map(|x| x.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&c).len(), 3);
+        c.query = rune::TextEdit::new("  LÍNEAR ");
+        assert_eq!(ids(&c), ["linear"]);
+        c.query = rune::TextEdit::new("correo");
+        assert_eq!(ids(&c), ["google-gmail"], "también busca en la descripción");
+        c.status_filter = StatusFilter::On;
+        assert!(ids(&c).is_empty());
+        c.query = Default::default();
+        assert_eq!(ids(&c), ["notion"]);
+        c.status_filter = StatusFilter::Off;
+        assert_eq!(ids(&c), ["linear", "google-gmail"]);
+        c.category_filter = Some("google".into());
+        assert_eq!(ids(&c), ["google-gmail"]);
     }
 
     fn conn(port: u16) -> Conn {
