@@ -2,6 +2,8 @@
 
 ## Sin publicar
 
+## 0.1.13 (2026-12-29)
+
 - **Conectores: buscador y filtros.** Encuentra un conector por su nombre o descripción y filtra por estado y por categoría.
 - **Conectores: 49 servicios nuevos,** entre ellos Windsor.ai (Meta Ads, Google Ads, GA4 y más), Klaviyo, Brevo, Metricool, Typeform, WordPress.com, GitLab, Square y Make, y la categoría «Ventas». Con el próximo gateway.
 - **Estudio de video: el guion cuenta el tema completo.** Primero planea la historia (pregunta, respuesta, cómo se hace, ejemplo y conclusión) y después las escenas. Si queda corto o una frase no cabe, se corrige solo una vez. Con el próximo gateway.
